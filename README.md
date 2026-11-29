@@ -19,7 +19,7 @@ Open the local address printed by Nuxt. For a phone on the same trusted Wi-Fi ne
 - `app/components/` holds navigation, the battle illustration panel, and the Pocket War showcase.
 - `shared/locales.ts` defines the 17 supported locales and drives language selection, pre-rendering, and the sitemap. English uses the root URL (`/`). Other homepages use their BCP 47 tag, including `/zh-CN/` for Simplified Chinese, `/zh-TW/` for Traditional Chinese, and `/pt-BR/` for Brazilian Portuguese.
 - `i18n/locales/` contains one translation file per locale, including navigation, accessibility labels, and search and sharing metadata.
-- `server/routes/` supplies the sitemap and robots.txt during static generation.
+- `@nuxtjs/sitemap` generates the XML sitemap and its stylesheet from the localized Nuxt routes. `@nuxtjs/robots` publishes the crawler policy and sitemap URL in `/robots.txt`.
 
 ## Build and verify
 

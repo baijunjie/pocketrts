@@ -4,6 +4,7 @@ import { principles, questions, site } from '~~/shared/site'
 
 export function useHomepageSeo() {
   const { locale, t } = useI18n()
+  const localeHead = useLocaleHead({ seo: true })
   const active = computed(() => locales.find(item => item.code === locale.value)!)
   const canonical = computed(() => site.origin + homePath(active.value.code))
   const image = computed(() => site.origin + '/og-image-' + active.value.code + '.png')
@@ -38,23 +39,23 @@ export function useHomepageSeo() {
       },
       { '@type': 'VideoGame', '@id': game, name: site.game.name, url: site.game.url, creativeWorkStatus: 'In development' },
     ]
-    const alternates = [...locales.map(l => ({ hreflang: l.code, path: homePath(l.code) })),
-      { hreflang: 'zh', path: homePath('zh-CN') }, { hreflang: 'pt', path: homePath('pt-BR') },
-      { hreflang: 'x-default', path: '/' }]
     return {
-      htmlAttrs: { lang: current.code, dir: current.dir },
+      htmlAttrs: localeHead.value.htmlAttrs,
       link: [
-        { rel: 'canonical', href: canonical.value },
-        ...alternates.map(({ hreflang, path }) => ({ rel: 'alternate' as const, type: 'text/html', hreflang, href: site.origin + path })),
+        ...(localeHead.value.link || []).map(link => ({
+          ...link,
+          href: String(link.href).replace(/\/?$/, '/'),
+          ...(link.rel === 'alternate' && { type: 'text/html' }),
+        })),
         { rel: 'alternate', type: 'text/markdown', href: site.origin + markdownPath(current.code) },
         defineLink({ rel: 'describedby', href: site.origin + '/llms.txt' }),
       ],
       meta: locales.filter(l => l !== current).map(l => ({
         key: 'og-alt-' + l.code, property: 'og:locale:alternate', content: l.ogLocale,
       })),
-      script: [{ key: 'site-schema', type: 'application/ld+json', innerHTML: JSON.stringify({
+      script: [{ key: 'site-schema', type: 'application/ld+json', textContent: {
         '@context': 'https://schema.org', '@graph': graph,
-      }).replaceAll('<', '\\u003c') }],
+      } }],
     }
   })
 }

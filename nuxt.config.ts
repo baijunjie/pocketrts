@@ -6,11 +6,25 @@ import { site } from './shared/site'
 export default defineNuxtConfig({
   compatibilityDate: '2026-09-01',
   devtools: { enabled: false },
-  modules: ['@nuxtjs/i18n'],
+  modules: ['@nuxtjs/i18n', '@nuxtjs/robots', '@nuxtjs/sitemap'],
+  site: { url: site.origin, name: site.name, trailingSlash: true },
+  robots: {
+    groups: [{
+      userAgent: '*',
+      allow: '/',
+      contentSignal: { search: 'yes', 'ai-input': 'yes', 'ai-train': 'yes' },
+      contentUsage: ['train-ai=y'],
+    }],
+  },
+  sitemap: {
+    sitemaps: false,
+    exclude: ['/404', '/404/'],
+    discoverImages: false,
+  },
   css: ['@fontsource-variable/geist', '~/assets/css/main.css'],
   nitro: {
     preset: 'static',
-    prerender: { ignore: ['/200.html'], routes: [...homePaths, '/sitemap.xml', '/robots.txt', '/404/'], failOnError: true },
+    prerender: { ignore: ['/200.html'], routes: [...homePaths, '/404/'], failOnError: true },
   },
   app: { head: {
     viewport: 'width=device-width, initial-scale=1',
