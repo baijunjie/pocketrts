@@ -1,0 +1,22 @@
+export default {
+  "seoTitle": "Pocket RTS · Real-time strategy for phones and friends",
+  "description": "Discover Pocket RTS and our vision for real-time strategy that is easy to pick up, fits on your phone, and brings friends together online.",
+  "games": "Games", "vision": "Our vision", "language": "Language", "menu": "Navigation", "home": "Pocket RTS home", "skip": "Skip to content",
+  "genre": "Real-time strategy",
+  "headline": "Big strategy,", "accent": "pocket-sized.",
+  "intro": "We want real-time strategy to be easy to pick up. Grab your phone, rally your friends, and take command wherever you are.",
+  "browse": "Explore games", "readVision": "Our vision",
+  "map": "Battle at the crossing", "mapAlt": "Blue and red armies clash in a meadow beside a stream and a wooden bridge, in pixel art.",
+  "showcase": "Game showcase", "status": "In development", "placeholder": "Our first game is in development. When the battlefield is ready, you’ll find it here.",
+  "gameSite": "Project website", "visionTitle": "The RTS we want to play",
+  "easy": "Easy to pick up", "easyBody": "Simple controls leave room for interesting choices. Start with a handful of units and find your own way to command.",
+  "mobile": "Made for phones", "mobileBody": "We’re designing around fingertips and small screens, so you can command your troops from the couch.",
+  "friends": "Better with friends", "friendsBody": "Hold a position together or challenge a friend to a duel. We want both kinds of multiplayer fun to fit in your pocket.",
+  "top": "Back to top",
+  "faq": "Frequently asked questions",
+  "aboutQuestion": "What is Pocket RTS?",
+  "mobileQuestion": "How are you designing for phones?",
+  "gameQuestion": "Can I play Pocket War yet?",
+  "notFound": "Page not found",
+  "loadError": "This page could not be loaded."
+}

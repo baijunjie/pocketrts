@@ -1,0 +1,22 @@
+export default {
+  "seoTitle": "口袋 RTS · 在手机上和朋友玩即时战略",
+  "description": "口袋 RTS 想让即时战略游戏更容易上手。在手机上指挥小队，和朋友联机，一起享受调兵遣将的乐趣。",
+  "games": "游戏展区", "vision": "我们的愿景", "language": "语言", "menu": "导航", "home": "口袋 RTS 首页", "skip": "跳到内容",
+  "genre": "即时战略游戏",
+  "headline": "把战场，", "accent": "装进口袋。",
+  "intro": "我们想让即时战略变得轻松一点。掏出手机，约上朋友，随时随地过一把指挥官的瘾。",
+  "browse": "探索游戏", "readVision": "了解愿景",
+  "map": "河畔交锋", "mapAlt": "像素画中，蓝红两军在溪流和木桥旁的草地上交锋。",
+  "showcase": "游戏展区", "status": "开发中", "placeholder": "首款游戏正在开发中。等战场准备就绪，你就能在这里找到它。",
+  "gameSite": "项目网站", "visionTitle": "我们想做的 RTS",
+  "easy": "轻松上手", "easyBody": "把操作做简单，把选择留给你。从第一队士兵开始，慢慢找到自己的打法。",
+  "mobile": "手机也能玩", "mobileBody": "从小屏幕和指尖出发设计操作，让你坐在沙发上也能调兵遣将。",
+  "friends": "和朋友联机", "friendsBody": "想和朋友一起守住据点，也想约一场对决。我们希望这两种乐趣都能装进口袋。",
+  "top": "回到顶部",
+  "faq": "常见问题",
+  "aboutQuestion": "口袋 RTS 想做什么？",
+  "mobileQuestion": "你们如何为手机设计操作？",
+  "gameQuestion": "现在能玩 Pocket War 吗？",
+  "notFound": "找不到这个页面",
+  "loadError": "页面加载失败。"
+}

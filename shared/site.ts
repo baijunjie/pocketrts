@@ -1,0 +1,19 @@
+export const site = {
+  name: 'Pocket RTS',
+  origin: 'https://pocketrts.com',
+  operator: 'Junjie Bai',
+  email: 'bjj19851010@gmail.com',
+  game: { name: 'Pocket War', url: 'https://pocketwar.win/' },
+}
+
+export const principles = [
+  { key: 'easy', body: 'easyBody' },
+  { key: 'mobile', body: 'mobileBody' },
+  { key: 'friends', body: 'friendsBody' },
+] as const
+
+export const questions = [
+  { question: 'aboutQuestion', answer: 'intro' },
+  { question: 'mobileQuestion', answer: 'mobileBody' },
+  { question: 'gameQuestion', answer: 'placeholder' },
+] as const

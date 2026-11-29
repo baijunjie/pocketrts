@@ -1,0 +1,47 @@
+# Pocket RTS
+
+A multilingual home for approachable, mobile-friendly real-time strategy games to play with friends. Pocket War has a reserved showcase slot while it is in development. The pixel-art battle illustration represents the site's vision.
+
+## Local preview
+
+Use Node.js 22.22.3 or later in the 22.x series and pnpm 10.33.2.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open the local address printed by Nuxt. For a phone on the same trusted Wi-Fi network, run `pnpm dev --host 0.0.0.0` and open the printed network address.
+
+## Structure
+
+- `app/pages/index.vue` composes the homepage from the game showcase, vision, and FAQ.
+- `app/components/` holds navigation, the battle illustration panel, and the Pocket War showcase.
+- `shared/locales.ts` defines the 17 supported locales and drives language selection, pre-rendering, and the sitemap. English uses the root URL (`/`). Other homepages use their BCP 47 tag, including `/zh-CN/` for Simplified Chinese, `/zh-TW/` for Traditional Chinese, and `/pt-BR/` for Brazilian Portuguese.
+- `i18n/locales/` contains one translation file per locale, including navigation, accessibility labels, and search and sharing metadata.
+- `server/routes/` supplies the sitemap and robots.txt during static generation.
+
+## Build and verify
+
+```sh
+pnpm typecheck
+pnpm generate
+pnpm check:seo
+pnpm preview
+```
+
+The preview command uses Python 3 to serve the generated files at http://127.0.0.1:4173/.
+
+The production site is pre-rendered to `.output/public/`. Every language has its own HTML, canonical URL, and alternate-language links.
+
+## Search and agent-readable content
+
+The single XML sitemap lists the 17 canonical homepages, with reciprocal language links and English as `x-default`. Open `/sitemap.xml` in a browser to view the table. The compatibility redirects at `/zh/` and `/zh-Hant/`, and the static 404 fallback, request exclusion from indexing. The robots policy allows search, agent retrieval, and model training.
+
+Every homepage advertises its Markdown alternate and the English `/llms.txt` discovery index in its HTML head. GitHub Pages serves these at separate static URLs. The Markdown sitemap is at `/sitemap.md`, with English at `/index.md` and other homepages at `/<locale>.md`. Use `/llms-full-<locale>.txt` for one language or `/llms-full.txt` for all languages. These files are generated from the same translations and section definitions as the visible page. The FAQ and the development status of Pocket War are also present in the homepage JSON-LD.
+
+Each locale has its own 1200 × 630 PNG for Open Graph and Twitter cards. After changing the hero artwork or headline, run `pnpm cards` with Google Chrome installed, or set `CHROME_PATH` to a Chromium executable. The generated images live in `public/`. The Pages workflow checks the generated metadata, cards, sitemap, and agent documents before uploading the site.
+
+## GitHub Pages
+
+The Pages workflow runs only when manually dispatched. To publish after review, enable GitHub Actions as the repository's Pages source, configure `pocketrts.com` as its custom domain, point the domain's DNS to GitHub Pages, and run **Publish Pocket RTS** from the Actions tab on the reviewed branch. The build uses the domain root as its base path.

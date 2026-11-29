@@ -1,0 +1,119 @@
+"""Verify the static files that GitHub Pages will actually serve."""
+import json
+import re
+import struct
+import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+PUBLIC = ROOT / ".output/public"
+ORIGIN = "https://" + (PUBLIC / "CNAME").read_text().strip()
+codes = sorted(p.stem for p in (ROOT / "i18n/locales").glob("*.ts"))
+urls = {code: ORIGIN + ("/" if code == "en" else f"/{code}/") for code in codes}
+alternates = {**urls, "x-default": urls["en"]}
+
+
+class Page(HTMLParser):
+    def __init__(self, path):
+        super().__init__()
+        self.tags = []
+        self.chunks = []
+        self.feed(path.read_text())
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
+
+    def handle_data(self, data):
+        self.chunks.append(data)
+
+    def select(self, tag, **filters):
+        return [attrs for name, attrs in self.tags if name == tag
+                and all(attrs.get(k) == v for k, v in filters.items())]
+
+    def meta(self, key):
+        return [a["content"] for a in self.select("meta") if a.get("name", a.get("property")) == key]
+
+
+def asset(url):
+    parts = urlsplit(url)
+    assert parts.scheme + "://" + parts.netloc == ORIGIN, url
+    return PUBLIC / parts.path.lstrip("/")
+
+
+sitemap = (PUBLIC / "sitemap.xml").read_text()
+assert '/__sitemap__/style.xsl' in sitemap
+ET.parse(PUBLIC / "__sitemap__/style.xsl")
+ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9", "h": "http://www.w3.org/1999/xhtml"}
+entries = ET.fromstring(sitemap).findall("s:url", ns)
+assert sorted(e.findtext("s:loc", namespaces=ns) for e in entries) == sorted(urls.values())
+for entry in entries:
+    links = entry.findall("h:link", ns)
+    assert len(links) == len(alternates)
+    assert {x.get("hreflang"): x.get("href") for x in links} == alternates
+
+robots = (PUBLIC / "robots.txt").read_text().splitlines()
+assert {"User-agent: *", "Allow: /", "Content-Usage: train-ai=y",
+        "Content-Signal: search=yes, ai-input=yes, ai-train=yes", "Sitemap: " + ORIGIN + "/sitemap.xml"} <= set(robots)
+assert not any(line.startswith("Disallow:") for line in robots)
+index = (PUBLIC / "llms.txt").read_text()
+md_map = (PUBLIC / "sitemap.md").read_text()
+combined = (PUBLIC / "llms-full.txt").read_text()
+assert combined.count("**Source:** ") == len(codes)
+assert combined.index("**Source:** ") == combined.index("**Source:** " + urls["en"] + "\n")
+og_languages = set()
+for code, canonical in urls.items():
+    page = Page(asset(canonical) / "index.html")
+    assert page.select("html", lang=code, dir="rtl" if code == "ar" else "ltr"), code
+    assert [a["href"] for a in page.select("link", rel="canonical")] == [canonical], code
+    assert page.meta("og:url") == [canonical]
+    assert page.meta("og:title") == page.meta("twitter:title")
+    assert page.meta("description") == page.meta("og:description") == page.meta("twitter:description")
+    assert "noindex" not in str(page.meta("robots"))
+    html_links = {a["hreflang"]: a["href"] for a in page.select("link", rel="alternate", type="text/html")}
+    assert html_links == {**alternates, "zh": urls["zh-CN"], "pt": urls["pt-BR"]}, code
+    current, = page.meta("og:locale")
+    assert re.fullmatch(r"[a-z]{2}_[A-Z]{2}", current)
+    others = page.meta("og:locale:alternate")
+    assert len(set(others)) == len(codes) - 1 and current not in others
+    og_languages.add(current)
+    assert page.meta("twitter:card") == ["summary_large_image"]
+    image = ORIGIN + f"/og-image-{code}.png"
+    assert page.meta("og:image") == page.meta("twitter:image") == [image]
+    png = asset(image).read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == (1200, 630)
+    assert page.meta("og:image:width") == ["1200"] and page.meta("og:image:height") == ["630"]
+    assert page.meta("og:image:alt") == page.meta("twitter:image:alt")
+    assert page.select("img", src="/art/battle.webp")[0]["alt"] in page.meta("og:image:alt")[0]
+    assert page.select("link", rel="describedby", href=ORIGIN + "/llms.txt")
+    md_url = ORIGIN + ("/index.md" if code == "en" else f"/{code}.md")
+    assert page.select("link", rel="alternate", type="text/markdown", href=md_url)
+    md = asset(md_url).read_text().strip()
+    bundle_url = ORIGIN + f"/llms-full-{code}.txt"
+    bundle = asset(bundle_url).read_text()
+    assert md_url in md_map and md_url in index and bundle_url in index
+    assert "Canonical: " + canonical + "\n" in md and md in bundle and md in combined
+    assert bundle.count("**Source:** ") == 1 and "**Source:** " + canonical + "\n" in bundle
+    assert page.meta("description")[0] in bundle
+    graph, = [json.loads(s)["@graph"] for s in page.chunks if s.startswith('{"@context"')]
+    nodes = {node["@type"]: node for node in graph}
+    assert set(nodes) == {"Person", "WebSite", "FAQPage", "VideoGame"}
+    assert nodes["FAQPage"]["url"] == canonical and nodes["FAQPage"]["inLanguage"] == code
+    assert nodes["VideoGame"]["creativeWorkStatus"] == "In development"
+    assert nodes["VideoGame"]["url"] in md
+    assert len(nodes["FAQPage"]["mainEntity"]) == len(page.select("summary")) == 3
+    for item in nodes["FAQPage"]["mainEntity"]:
+        for value in (item["name"], item["acceptedAnswer"]["text"]):
+            assert value in md and value in page.chunks
+assert len(og_languages) == len(codes)
+for path in ["404.html", "404/index.html", "zh/index.html", "zh-Hant/index.html"]:
+    page = Page(PUBLIC / path)
+    assert page.meta("robots") == ["noindex, nofollow"]
+    assert not page.select("link", rel="canonical") and not page.select("link", rel="alternate")
+    assert not page.select("script", type="application/ld+json")
+assert not Page(PUBLIC / "404.html").select("script")
+for link in re.findall(r"\]\((https://[^)]+)\)", index + md_map + combined):
+    if link.startswith(ORIGIN + "/"):
+        assert asset(link).exists(), link
+print(f"Verified SEO, agent documents, localized cards and sitemap for {len(codes)} locales.")
