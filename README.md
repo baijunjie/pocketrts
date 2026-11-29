@@ -44,4 +44,4 @@ Each locale has its own 1200 × 630 PNG for Open Graph and Twitter cards. After 
 
 ## GitHub Pages
 
-The Pages workflow runs only when manually dispatched. To publish after review, enable GitHub Actions as the repository's Pages source, configure `pocketrts.com` as its custom domain, point the domain's DNS to GitHub Pages, and run **Publish Pocket RTS** from the Actions tab on the reviewed branch. The build uses the domain root as its base path.
+Every push to `main`, including a merged pull request, triggers **Publish Pocket RTS**. The workflow builds the site and runs the SEO checks before deploying to https://pocketrts.com/. The repository uses GitHub Actions as its Pages source and serves the site from the domain root.

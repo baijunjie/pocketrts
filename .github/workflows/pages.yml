@@ -1,6 +1,8 @@
 name: Publish Pocket RTS
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
