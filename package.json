@@ -5,30 +5,12 @@
   "author": "Junjie Bai <bjj19851010@gmail.com>",
   "packageManager": "pnpm@10.33.2",
   "scripts": {
-    "dev": "nuxt dev",
-    "generate": "nuxt generate",
-    "build": "nuxt generate",
-    "preview": "python3 scripts/preview.py",
-    "typecheck": "nuxt prepare && nuxt typecheck",
-    "check:seo": "python3 scripts/check-seo.py",
-    "cards": "node scripts/generate-share-cards.mjs",
-    "postinstall": "nuxt prepare"
-  },
-  "dependencies": {
-    "@fontsource-variable/geist": "5.3.0",
-    "@nuxtjs/i18n": "10.6.0",
-    "@nuxtjs/robots": "6.2.3",
-    "@nuxtjs/sitemap": "8.6.2",
-    "@phosphor-icons/vue": "2.2.1",
-    "@unhead/vue": "3.5.4",
-    "nuxt": "4.6.4",
-    "vue": "3.5.45",
-    "vue-router": "5.4.0"
-  },
-  "devDependencies": {
-    "@types/node": "22.20.4",
-    "playwright-core": "1.64.0",
-    "typescript": "5.9.3",
-    "vue-tsc": "3.3.11"
+    "dev": "pnpm --filter @pocketrts/homepage dev",
+    "generate": "pnpm --filter @pocketrts/homepage generate",
+    "build": "pnpm --filter @pocketrts/homepage build",
+    "preview": "pnpm --filter @pocketrts/homepage preview",
+    "typecheck": "pnpm --filter @pocketrts/homepage typecheck",
+    "check:seo": "pnpm --filter @pocketrts/homepage check:seo",
+    "cards": "pnpm --filter @pocketrts/homepage cards"
   }
 }

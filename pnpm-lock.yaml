@@ -6,7 +6,9 @@ settings:
 
 importers:
 
-  .:
+  .: {}
+
+  apps/homepage:
     dependencies:
       '@fontsource-variable/geist':
         specifier: 5.3.0

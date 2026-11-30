@@ -26,7 +26,7 @@ jobs:
       - run: pnpm check:seo
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .output/public
+          path: apps/homepage/.output/public
   deploy:
     needs: build
     runs-on: ubuntu-latest

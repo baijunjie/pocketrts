@@ -13,7 +13,17 @@ pnpm dev
 
 Open the local address printed by Nuxt. For a phone on the same trusted Wi-Fi network, run `pnpm dev --host 0.0.0.0` and open the printed network address.
 
-## Structure
+## Workspace
+
+The repository is a pnpm workspace with a single lockfile at the root. `pnpm-workspace.yaml` includes `apps/*` for deployable applications and `packages/*` for shared libraries.
+
+- `apps/homepage/` is the Nuxt website, the private workspace package `@pocketrts/homepage`.
+
+Run `pnpm install` once at the root. The root scripts `dev`, `generate`, `build`, `typecheck`, `check:seo`, `preview`, and `cards` forward to the homepage through `pnpm --filter @pocketrts/homepage`, and pass on any extra arguments. To run another homepage script, use `pnpm --filter @pocketrts/homepage <script>`.
+
+## Homepage structure
+
+Paths in this section are relative to `apps/homepage/`.
 
 - `app/pages/index.vue` composes the homepage from the game showcase, vision, and FAQ.
 - `app/components/` holds navigation, the battle illustration panel, and the Pocket War showcase.
@@ -33,7 +43,7 @@ pnpm preview
 
 The preview command uses Python 3 to serve the generated files at http://127.0.0.1:4173/.
 
-The production site is pre-rendered to `.output/public/`. Every language has its own HTML, canonical URL, and alternate-language links.
+The production site is pre-rendered to `apps/homepage/.output/public/`. Every language has its own HTML, canonical URL, and alternate-language links.
 
 ## Search and agent-readable content
 
@@ -41,8 +51,8 @@ The single XML sitemap lists the 17 canonical homepages, with reciprocal languag
 
 Every homepage advertises its Markdown alternate and the English `/llms.txt` discovery index in its HTML head. GitHub Pages serves these at separate static URLs. The Markdown sitemap is at `/sitemap.md`, with English at `/index.md` and other homepages at `/<locale>.md`. Use `/llms-full-<locale>.txt` for one language or `/llms-full.txt` for all languages. These files are generated from the same translations and section definitions as the visible page. The FAQ and the development status of Pocket War are also present in the homepage JSON-LD.
 
-Each locale has its own 1200 × 630 PNG for Open Graph and Twitter cards. After changing the hero artwork or headline, run `pnpm cards` with Google Chrome installed, or set `CHROME_PATH` to a Chromium executable. The generated images live in `public/`. The Pages workflow checks the generated metadata, cards, sitemap, and agent documents before uploading the site.
+Each locale has its own 1200 × 630 PNG for Open Graph and Twitter cards. After changing the hero artwork or headline, run `pnpm cards` with Google Chrome installed, or set `CHROME_PATH` to a Chromium executable. The generated images live in `apps/homepage/public/`. The Pages workflow checks the generated metadata, cards, sitemap, and agent documents before uploading the site.
 
 ## GitHub Pages
 
-Every push to `main`, including a merged pull request, triggers **Publish Pocket RTS**. The workflow builds the site and runs the SEO checks before deploying to https://pocketrts.com/. The repository uses GitHub Actions as its Pages source and serves the site from the domain root.
+Every push to `main`, including a merged pull request, triggers **Publish Pocket RTS**. The workflow installs the workspace at the root, builds the homepage, and runs the SEO checks before deploying `apps/homepage/.output/public/` to https://pocketrts.com/. The repository uses GitHub Actions as its Pages source and serves the site from the domain root.
