@@ -5,7 +5,7 @@ How Pocket War's online play maps onto `@pocketrts/net`, `@pocketrts/lockstep` a
 Related documents:
 
 - [`@pocketrts/net` README](../../packages/net/README.md): interface, reason codes, trust model, limits.
-- [`@pocketrts/lockstep` README](../../packages/lockstep/README.md): interface, minimal usage, reason codes, parameters. The row-by-row mapping of Pocket War's scheduler is in 3.7.
+- [`@pocketrts/lockstep` README](../../packages/lockstep/README.md): interface, minimal usage, reason codes, parameters, freezes. The row-by-row mapping of Pocket War's scheduler is in 3.7.
 - [`apps/signal` README](../../apps/signal/README.md), in particular [Differences from Pocket War's service](../../apps/signal/README.md#differences-from-pocket-wars-service) and [Game registry](../../apps/signal/README.md#game-registry).
 - [`apps/netplay-demo`](../../apps/netplay-demo): the smallest working use of `@pocketrts/net` (config from `import.meta.env`, a room with chat and host state, a code → text table); [`apps/lockstep-demo`](../../apps/lockstep-demo): `@pocketrts/lockstep` wired to a simulated room.
 
@@ -202,6 +202,7 @@ export const SELF_DROP_TEXT: Record<SelfDropReason, string> = {
   load: 'Timed out loading, left the match',
   isolated: 'Lost every other member',
   hidden: 'The page stayed in the background too long, dropped',
+  frozen: 'The page was stuck too long, left the match',
 };
 ```
 
@@ -383,7 +384,7 @@ How Pocket War's `src/net/lockstep.ts`, `src/net/lockstepQueue.ts` and `src/ui/l
 | `Lockstep.isCheckTurn(n)` | `ls.isCheckTurn(n)` (the static `Lockstep.isCheckTurn(n, checkTurns?)` remains) |
 | `LsMsg` | `LockstepMsg` (same messages on the wire) |
 | `LockstepConfig.teamOf` + `takeover` | `LockstepConfig.dropCommands` (see the code below) |
-| `LockstepHooks.selfDropped(text)` | `selfDropped(code)`: `left`, `desync`, `stall`, `load`, `isolated`, `hidden` |
+| `LockstepHooks.selfDropped(text)` | `selfDropped(code)`: `left`, `desync`, `stall`, `load`, `isolated`, `hidden`, `frozen` |
 | `dropText(reason)` and built-in Chinese texts | Removed: map `DropReason` / `SelfDropReason` to text in the game (3.2) |
 | `toText` / `fromText` (lockstepQueue.ts) | `bytesToText` / `textToBytes` |
 | `commandText` / `textCommand` | A `CommandCodec<Command>` (see the code below) |
@@ -476,9 +477,10 @@ Each row was checked in the sources named.
 | Per-game limits | `LIMITS.maxPlayers` / `minPlayers` / `roomsPerNet` in the shared protocol, importable by the client | Configured per game on the service (`vars.GAMES`); the service tells them after every `hello` (`SignalClient.limits`, `onLimits`). A `max` outside them fails with `'limits'` (checked by the client once it knows the limits, and refused by the service otherwise); the connection stays | `protocol.ts` `GameLimits`, `signalClient.ts`, `apps/signal` README |
 | ICE servers configurable | `rtcLinkFactory()` with `STUN_SERVERS` | `NetConfig.iceServers` (default `DEFAULT_ICE_SERVERS`, same STUN server) | `browser.ts` |
 | Message envelope | `{ t: 'app', d: { t: …, … } }` | `{ t: 'app', d: { c: channel, m: … } }`. Old and new builds never share a room anyway (different source hash → `version`) | `channels.ts`, `room.ts` |
-| Lockstep options | Module constants | `LockstepOptions` (same defaults) | `lockstep.ts` |
+| Lockstep options | Module constants | `LockstepOptions` (same defaults, plus `freezeMarginMs`) | `lockstep.ts` |
+| A page frozen for about 10 s in a match | A host frozen that long was replaced by the members, then on thawing dropped them all and played on alone; a member frozen that long was dropped by the host, then on thawing became host of a match of one. Two matches, each side believing the other left | From `@pocketrts/lockstep` 0.2.0: a peer out of touch for `silentMs - freezeMarginMs` (8 s) or more leaves with `selfDropped('frozen')` (`'hidden'` when the page was hidden meanwhile) and the others carry on. A freeze of 8–10 s that the others would have survived now also ends that peer's match. No wiring change; the lockstep wire messages are unchanged | `lockstep.ts` `leaveIfOutOfTouch()` |
 
-Not changed, although it might be expected: room-phase rules, join queueing and timings, heartbeat limits (5 / 10 misses), migration rules, re-registration with a new code, the lockstep algorithm and wire messages. The tests ported from Pocket War (`packages/net/tests/room.test.ts`, `signalClient.test.ts`, `browser.test.ts`, `packages/lockstep/tests/lockstep.test.ts`) are the evidence.
+Not changed, although it might be expected: room-phase rules, join queueing and timings, heartbeat limits (5 / 10 misses), migration rules, re-registration with a new code, the lockstep algorithm and wire messages (the `frozen` rule above is decided locally on each peer). The tests ported from Pocket War (`packages/net/tests/room.test.ts`, `signalClient.test.ts`, `browser.test.ts`, `packages/lockstep/tests/lockstep.test.ts`) are the evidence.
 
 ## 5. Check against Pocket War's `docs/product/multiplayer.md`
 
@@ -589,6 +591,7 @@ Headings follow that document's sections in order, translated.
 | Dropped / lagging / desynced side taken over by AI | `dropCommands` | `takeover` command in the simulation |
 | Others see who and why, "the computer takes over" unless eliminated | `dropped(id, reason)` | `DROP_TEXT`, elimination check |
 | Detection: page close (`bye`), 10 s link silence, 10 s host silence, 10 s stall, 60 s load, 10 s background | `leave()`; `PLAY_PING_MISSES`; `silentMs`; `stallMs`; `loadMs`; `visibility()` + `SelfDropReason 'hidden'` | `visibilitychange` → `ls.visibility(document.hidden)` |
+| The peer that was frozen or hidden long enough to be replaced or dropped is the one that leaves ("left the match" for the old host), so the match never splits in two | `SelfDropReason 'frozen'` (or `'hidden'`), `freezeMarginMs` | Text for `frozen` |
 | Checksums every 10 turns, host wins | `checkTurns`, `isCheckTurn`, `checksum`, `DropReason 'desync'` | `world.checksum` |
 | Host drop: smallest id, missing turns refilled, old host's side to AI | Session migration + `Lockstep.hostChanged`; `dropCommands(oldHost, 'left')` | — |
 | "the host dropped, switching" / "you are now the host" / "waiting for the host" | `Lockstep.migrating`, `isHost`, `hostSilentFor()` | Texts, `HOST_QUIET_MS` |

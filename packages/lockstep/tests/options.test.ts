@@ -15,8 +15,8 @@ describe('LockstepOptions', () => {
   it('defaults equal the Pocket War constants', () => {
     expect(DEFAULT_LOCKSTEP_OPTIONS).toEqual({
       turnTicks: 3, turnMs: 100, lead: 2, keepTurns: 600, lagTurns: 8, waitShowMs: 600, waitKeepMs: 1500, waitBeatMs: 500,
-      stallMs: 10_000, silentMs: 10_000, staleMs: 1500, migrateMs: 5000, checkTurns: 10, frozenMs: 2000, loadMs: 60_000,
-      loadBeatMs: 500, turnBytes: 40_000, entryBytes: 32, maxFrameSteps: 24,
+      stallMs: 10_000, silentMs: 10_000, staleMs: 1500, migrateMs: 5000, checkTurns: 10, frozenMs: 2000, freezeMarginMs: 2000,
+      loadMs: 60_000, loadBeatMs: 500, turnBytes: 40_000, entryBytes: 32, maxFrameSteps: 24,
     });
     expect(Object.isFrozen(DEFAULT_LOCKSTEP_OPTIONS)).toBe(true);
     expect(catchupSlots()).toBe((2 + 1) * 3);
@@ -36,7 +36,7 @@ describe('LockstepOptions', () => {
       for (const v of [0, -1, 1.5, NaN, Infinity]) expect(() => lockstepOptions({ [k]: v }), `${k}=${v}`).toThrow(RangeError);
     }
     for (const k of ['waitShowMs', 'waitKeepMs', 'waitBeatMs', 'stallMs', 'silentMs', 'staleMs', 'migrateMs', 'frozenMs',
-      'loadMs', 'loadBeatMs', 'entryBytes'] as const) {
+      'freezeMarginMs', 'loadMs', 'loadBeatMs', 'entryBytes'] as const) {
       for (const v of [-1, NaN, Infinity]) expect(() => lockstepOptions({ [k]: v }), `${k}=${v}`).toThrow(RangeError);
       expect(lockstepOptions({ [k]: 0 })[k]).toBe(0);
       expect(lockstepOptions({ [k]: 2.5 })[k]).toBe(2.5);

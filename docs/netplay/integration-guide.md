@@ -72,6 +72,8 @@ The meaning of every code is in `docs/product/netplay-rooms.md` ("Reason codes")
 - `limits` means the room size passed to `createRoom` is outside the game's registered limits. Read them from `SignalClient.limits` (told by the service after connecting) rather than hard-coding them.
 - `link` means two devices could not connect directly (NAT type, client isolation on the router). There is no relay to fall back on.
 
+Lockstep's `frozen` (`selfDropped`) means this page was stuck (a long blocking task, a long garbage collection, a busy device) for so long that the others may already have replaced or dropped it, so it left rather than play on alone next to them; show something like "the page was stuck too long". It relies on the connection layer's link timeout in a match being at least `silentMs`, which holds for `@pocketrts/net` with the default options; keep that in mind before shortening `silentMs` or lengthening the link timeout with `setLinkTimeout` outside loading.
+
 ## Registering the game and deploying
 
 1. Pick a game id. Add it to the Node service while developing: `SIGNAL_GAMES='{"demo":{},"my-game":{"maxPlayers":4}}' pnpm --filter @pocketrts/signal dev` (or `--games <file>`). Per-game limits are `maxPlayers`, `minPlayers` and `roomsPerNet`.

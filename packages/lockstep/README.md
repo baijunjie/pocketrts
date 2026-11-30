@@ -70,7 +70,7 @@ const ls = new Lockstep({
 |------|------|
 | `send(to, msg)` | Deliver `msg` reliably and in order to member `to` or to all other members (`'all'`). Messages are plain JSON. It may throw for a turn (for example over a size limit): the scheduler logs it and carries on. |
 | `dropped(id, reason)` | The host's verdict reached this peer: close the link to `id` and remove it from your member list. Called once per dropped member on every remaining peer. |
-| `selfDropped(reason)` | This peer is out of the match. Called once; the scheduler is closed afterwards. Show the reason and leave. |
+| `selfDropped(reason)` | This peer is out of the match (dropped by the host, isolated, or hidden or frozen too long). Called once; the scheduler is closed afterwards. Show the reason and leave. |
 | `dropHost()` | The host was silent for `silentMs`, or proved gone after someone else claimed to be host: ask the connection layer to drop the host. The connection layer then picks the new host and you call `hostChanged`. |
 | `status()` | Something the UI may show changed: `phase`, `waiting`, `migrating`, `loaded`. |
 
@@ -188,11 +188,12 @@ Games turn these codes into their own text.
 | `stall` | `DropReason` | It blocked everyone and made no progress for `stallMs`. |
 | `load` | `DropReason` | It was not ready within `loadMs`. |
 | `isolated` | `SelfDropReason` only | This peer became host, but no other member reported within `migrateMs` (it cannot tell "everyone else left at once" from "I am cut off", so it leaves). Two-peer matches are not affected. |
-| `hidden` | `SelfDropReason` only | The page stayed in the background for `silentMs` or longer. |
+| `hidden` | `SelfDropReason` only | The page stayed in the background for `silentMs` or longer, or its `update` stopped for the freeze limit (see "Freezes" below) while it was hidden. |
+| `frozen` | `SelfDropReason` only | This peer was out of touch for the freeze limit (see "Freezes" below) with the page not hidden: the others may already have replaced or dropped it, so it leaves instead of playing on alone. |
 
 ## Parameters
 
-Every peer in a match must use the same values. Defaults are Pocket War's. `lockstepOptions()` and the `Lockstep` constructor throw a `RangeError` when `turnTicks`, `turnMs`, `lead`, `keepTurns`, `lagTurns`, `checkTurns`, `maxFrameSteps` or `turnBytes` is not a positive finite integer, when any other option is not a non-negative finite number, or when `keepTurns` is not greater than `lead`.
+Every peer in a match must use the same values, except `freezeMarginMs`. Defaults are Pocket War's. `lockstepOptions()` and the `Lockstep` constructor throw a `RangeError` when `turnTicks`, `turnMs`, `lead`, `keepTurns`, `lagTurns`, `checkTurns`, `maxFrameSteps` or `turnBytes` is not a positive finite integer, when any other option is not a non-negative finite number, or when `keepTurns` is not greater than `lead`.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
@@ -205,11 +206,12 @@ Every peer in a match must use the same values. Defaults are Pocket War's. `lock
 | `waitKeepMs` | 1500 | Members that blocked this recently stay in `waiting`. |
 | `waitBeatMs` | 500 | Wait-list broadcast interval while halted (also the host heartbeat). |
 | `stallMs` | 10000 | A blocker without progress this long is dropped (`stall`). |
-| `silentMs` | 10000 | Host silence before members drop the host; background time before `hidden`. |
+| `silentMs` | 10000 | Host silence before members drop the host; background time before `hidden`; with `freezeMarginMs`, the freeze limit. |
 | `staleMs` | 1500 | How long a rival host claim is held while our host may still speak. |
 | `migrateMs` | 5000 | Time a new host waits for member reports. |
 | `checkTurns` | 10 | Checksums compared at the end of turn n when (n + 1) is a multiple of this. |
 | `frozenMs` | 2000 | A gap between `update` calls above this means this peer was frozen; timers are not charged for it. |
+| `freezeMarginMs` | 2000 | Margin below `silentMs` for the freeze limit (see "Freezes"). Unlike the others, it need not match across peers. |
 | `loadMs` | 60000 | Loading deadline; peers not ready are dropped (`load`). |
 | `loadBeatMs` | 500 | Loading-status broadcast interval (also the host heartbeat). |
 | `turnBytes` | 40000 | Command bytes per turn; the rest waits. Keep it below your transport's message limit (64 KB in `@pocketrts/net`). |
@@ -225,6 +227,18 @@ Every peer in a match must use the same values. Defaults are Pocket War's. `lock
 - Each peer reports finished turns. The host halts while someone lags more than `lagTurns`; the wait list goes to everyone after `waitShowMs`.
 - The host's verdicts travel inside turns (`drop`), so every peer applies them at the same point in the command stream, together with the `dropCommands` inserted in that turn.
 - When the host goes, the connection layer picks the next host (Pocket War: the lowest remaining id). The new host asks everyone for their last turn, fills the gaps, announces the old host's drop, and continues. A peer that only lost its own link to the host is told `stale` by the others and leaves.
+
+## Freezes
+
+A page can stop running (blocked main thread, long garbage collection, a hidden tab) long enough for the others to replace or drop it. Such a peer would otherwise carry on alone once it thaws, and the match would split into two that each believe the other left. So a peer that was out of touch for the freeze limit leaves with `frozen` (or `hidden`, when `visibility(true)` was called meanwhile).
+
+- Limit: `silentMs` − `freezeMarginMs`, but never below the host's longest normal gap between broadcasts plus `frozenMs`. 8 s with the defaults.
+- Host: leaves when the time since its last broadcast to everyone reaches the limit, while loading or running (also as a new host during migration). It does not leave in `over` or when it is the only member left.
+- Member: leaves only while running, when the time since its last `update()` (above `frozenMs`) reaches the limit. A freeze while loading is not judged (the connection layer's timeout is relaxed then and `loadMs` rules), except that a `memberLost` / `hostChanged` report right after such a freeze counts it.
+- Checked in `update()`, at the start of `memberLost()` and `hostChanged()`, and on the host at the start of `receive()`, since after a freeze those can run before the first `update()`. A member does not check in `receive()`, so a queued `kicked` still gives its real reason.
+- Keep calling `visibility()` so a hidden page reports `hidden`; a game that drives `update()` only from the render loop is still covered on the host, which counts from its last broadcast.
+- It guarantees no split only while the connection layer's link timeout in a match is at least `silentMs` and `silentMs` − `freezeMarginMs` is above the floor. A freeze between the limit and `silentMs` ends that peer's match although the others might not have replaced it yet; this is accepted.
+- The wire format is unchanged, so peers with and without this behaviour can share a match; only the ones that have it protect themselves.
 
 ## Limitations
 

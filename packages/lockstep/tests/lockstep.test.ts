@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_LOCKSTEP_OPTIONS, Lockstep, catchupSlots, frameSteps, lockstepOptions,
-  type DropReason, type LockstepConfig, type LockstepMsg, type SelfDropReason,
+  type DropReason, type LockstepConfig, type LockstepMsg, type LockstepOptions, type SelfDropReason,
 } from '../src/lockstep.js';
 
 const {
@@ -11,6 +11,14 @@ const {
 const CATCHUP_SLOTS = catchupSlots();
 
 const DT = 1 / 30;
+/** Pocket War's link heartbeat over `@pocketrts/net` in a match: a ping every second, lost after 10 s of silence. */
+const PING_MS = 1000;
+const LINK_MS = 10_000;
+const LOAD_LINK_MS = DEFAULT_LOCKSTEP_OPTIONS.loadMs + 5000;
+/** The member's frozen threshold: silentMs minus freezeMarginMs. */
+const FREEZE_LIMIT_MS = DEFAULT_LOCKSTEP_OPTIONS.silentMs - DEFAULT_LOCKSTEP_OPTIONS.freezeMarginMs;
+/** Marks a closed link in the simulated network's queue. */
+const CLOSED = { k: 'closed' } as unknown as LockstepMsg;
 const TAKEOVER = (team: number): string => `takeover:${team}`;
 /** Pocket War's AI takeover expressed with the drop hook: the dropped member's side (if any) goes to the AI. */
 const takeoverHook = (teamOf: (id: number) => number): LockstepConfig['dropCommands'] => id => {
@@ -32,10 +40,29 @@ class Sim {
   readonly cut = new Set<string>();
   readonly lag = new Map<number, number>();
   delay = 5;
+  /**
+   * Model the connection layer's links as Pocket War wires them over `@pocketrts/net`: a link closes when one side
+   * hears nothing (no message, no ping) from the other for longer than LINK_MS, or when one side drops the other
+   * (`dropHost`, `dropped`); the far side learns of the close after the messages already sent on it. A frozen peer
+   * sends no pings and handles nothing until it thaws.
+   */
+  links = false;
+  /** Peers that run their first frame after a thaw before handling what queued up (a timer firing first). */
+  readonly updateFirst = new Set<number>();
+  /** When each peer last sent a heartbeat (every PING_MS while not frozen). */
+  private readonly pinged = new Map<number, number>();
 
-  constructor(n: number, readonly teams: (id: number) => number = id => id + 1) {
+  constructor(n: number, readonly teams: (id: number) => number = id => id + 1, readonly options?: Partial<LockstepOptions>) {
     const members = [...Array(n).keys()];
     for (const id of members) this.nodes.set(id, new Node(this, id, members));
+  }
+
+  /** Close the link between a and b: a learns at once, b after the messages already on their way. */
+  close(a: number, b: number): void {
+    if (this.cut.has(`${a}>${b}`)) return;
+    this.cut.add(`${a}>${b}`).add(`${b}>${a}`);
+    this.queue.push({ at: this.now + this.delay, from: a, to: b, m: CLOSED });
+    this.nodes.get(a)!.lost(b);
   }
 
   send(from: number, to: number | 'all', m: LockstepMsg): void {
@@ -55,11 +82,37 @@ class Sim {
       this.now += 10;
       const due = this.queue.filter(q => q.at <= this.now);
       this.queue = this.queue.filter(q => q.at > this.now);
+      for (const id of this.updateFirst) {
+        const n = this.nodes.get(id)!;
+        if (n.alive && !n.frozen && n.thawing) n.frame(0);
+      }
+      for (const n of this.nodes.values()) n.thawing = n.frozen;
       for (const q of due) {
         const n = this.nodes.get(q.to);
-        if (n?.alive && this.nodes.get(q.from)?.alive) n.ls.receive(q.from, q.m);
+        // A frozen peer handles its messages after it thaws, in order
+        if (n?.frozen) this.queue.push(q);
+        else if (q.m === CLOSED) {
+          if (n?.alive) n.lost(q.from);
+        } else if (n?.alive && this.nodes.get(q.from)?.alive) n.ls.receive(q.from, q.m);
       }
-      for (const n of this.nodes.values()) if (n.alive) n.frame(10);
+      this.queue.sort((a, b) => a.at - b.at);
+      if (this.links) this.heartbeats();
+      for (const n of this.nodes.values()) if (n.alive && !n.frozen) n.frame(10);
+    }
+  }
+
+  private heartbeats(): void {
+    for (const n of this.nodes.values()) {
+      if (!n.alive || n.frozen) continue;
+      if (this.now - (this.pinged.get(n.id) ?? 0) >= PING_MS) this.pinged.set(n.id, this.now);
+    }
+    for (const n of this.nodes.values()) {
+      if (!n.alive || n.frozen) continue;
+      for (const id of [...n.view]) {
+        // Pocket War relaxes the link timeout while its own scheduler is loading
+        const limit = n.ls.phase === 'loading' ? LOAD_LINK_MS : LINK_MS;
+        if (id !== n.id && this.now - (this.pinged.get(id) ?? 0) > limit) this.close(n.id, id);
+      }
     }
   }
 
@@ -101,6 +154,10 @@ class Sim {
 class Node {
   readonly ls: Lockstep;
   alive = true;
+  /** The page is frozen: no frames, no messages handled (they wait), no heartbeats. */
+  frozen = false;
+  /** Frozen at the previous tick: the first tick after a thaw has not run yet. */
+  thawing = false;
   dead: SelfDropReason | null = null;
   /** Commands run: [slot, command]. */
   readonly log: [number, string][] = [];
@@ -125,17 +182,19 @@ class Node {
         authorize: (from, d) => !d.startsWith('takeover') && d.startsWith(`${from}:`),
         dropCommands: takeoverHook(m => sim.teams(m)),
         now: () => sim.now,
+        options: sim.options,
       },
       {
         send: (to, m) => sim.send(id, to, m),
         dropped: (m, reason) => {
           this.drops.push([m, reason]);
+          if (sim.links) sim.close(id, m);
           this.view.delete(m);
         },
         selfDropped: reason => {
           this.dead = reason;
         },
-        dropHost: () => this.lost(this.ls.host),
+        dropHost: () => (sim.links ? sim.close(id, this.ls.host) : this.lost(this.ls.host)),
         status: () => {},
       },
     );
@@ -1032,5 +1091,217 @@ describe('Peers taken over by the AI are reported exactly once everywhere', () =
       expect(count(sim.nodes.get(id)!, 3), `node ${id} / 3`).toBe(1);
       expect(count(sim.nodes.get(id)!, 0), `node ${id} / 0`).toBe(1);
     }
+  });
+});
+
+describe('A page frozen in the foreground', () => {
+  /** Peers still playing that consider themselves host (more than one is a split match). */
+  const playingHosts = (sim: Sim): number[] => sim.alive().filter(n => n.ls.isHost).map(n => n.id);
+
+  /** Start a linked match, freeze `id` for `ms`, thaw it and let things settle. */
+  function freeze(n: number, id: number, ms: number, setup?: (sim: Sim) => void): Sim {
+    const sim = new Sim(n);
+    sim.links = true;
+    sim.start();
+    setup?.(sim);
+    sim.go(1000);
+    sim.nodes.get(id)!.frozen = true;
+    sim.go(ms);
+    sim.nodes.get(id)!.frozen = false;
+    sim.go(MIGRATE_MS + 3000);
+    return sim;
+  }
+
+  for (const n of [2, 3, 4]) {
+    it(`${n} peers: the host freezes past the threshold: it leaves as frozen, the others change host and continue`, () => {
+      const sim = freeze(n, 0, 10_500);
+      // Without leaving, the old host plays on alone next to the new one
+      expect(playingHosts(sim)).not.toEqual([0, 1]);
+      expect(sim.nodes.get(0)!.dead).toBe('frozen');
+      expect(playingHosts(sim)).toEqual([1]);
+      const rest = sim.alive();
+      expect(rest.map(r => r.id)).toEqual([...Array(n).keys()].slice(1));
+      for (const r of rest) expect(r.ls.host).toBe(1);
+      expectSameHistory(rest);
+      expect(rest[0].log.filter(e => e[1] === TAKEOVER(1))).toHaveLength(1);
+      const t = rest[rest.length - 1].slots;
+      sim.go(500);
+      expect(rest[rest.length - 1].slots).toBeGreaterThan(t);
+    });
+  }
+
+  it('the host freezes just past silentMs - freezeMarginMs even though nobody replaced it yet: it still leaves', () => {
+    const sim = freeze(3, 0, FREEZE_LIMIT_MS + 100);
+    expect(sim.nodes.get(0)!.dead).toBe('frozen');
+    expect(playingHosts(sim)).toEqual([1]);
+    expectSameHistory(sim.alive());
+  });
+
+  it('a host freeze below the threshold: nobody leaves, the host keeps the match', () => {
+    const sim = freeze(3, 0, FREEZE_LIMIT_MS - 1000);
+    expect(sim.alive().map(r => r.id)).toEqual([0, 1, 2]);
+    expect(playingHosts(sim)).toEqual([0]);
+    expect(sim.nodes.get(1)!.drops).toEqual([]);
+    expectSameHistory(sim.alive());
+  });
+
+  it('a host that was halted for a slow member when it froze still leaves before the members replace it', () => {
+    const sim = freeze(3, 0, SILENT_MS - 1000, s => {
+      s.nodes.get(2)!.speed = 0;
+    });
+    expect(sim.nodes.get(0)!.dead).toBe('frozen');
+    expect(playingHosts(sim).length).toBeLessThanOrEqual(1);
+  });
+
+  it('around the threshold, with slow or fast links, there is never more than one playing host', () => {
+    for (const n of [2, 3]) {
+      for (const delay of [5, 150, 400]) {
+        for (let ms = SILENT_MS - 3500; ms <= SILENT_MS + 1500; ms += 250) {
+          const sim = freeze(n, 0, ms, s => {
+            s.delay = delay;
+          });
+          const hosts = playingHosts(sim);
+          expect(hosts.length, `${n} peers, delay ${delay}, freeze ${ms}`).toBe(1);
+          for (const r of sim.alive()) expect(r.ls.host, `${n} peers, delay ${delay}, freeze ${ms}`).toBe(hosts[0]);
+          expectSameHistory(sim.alive());
+        }
+      }
+    }
+  });
+
+  for (const n of [2, 3]) {
+    it(`${n} peers: a member freezes past the threshold: it leaves as frozen instead of continuing on its own`, () => {
+      const sim = freeze(n, 1, 10_500);
+      expect(playingHosts(sim)).not.toEqual([0, 1]);
+      expect(sim.nodes.get(1)!.dead).toBe('frozen');
+      expect(playingHosts(sim)).toEqual([0]);
+      expect(sim.nodes.get(0)!.drops.map(d => d[0])).toEqual([1]);
+      expectSameHistory(sim.alive());
+    });
+  }
+
+  it('a member freeze below the threshold: nobody leaves', () => {
+    const sim = freeze(3, 1, FREEZE_LIMIT_MS - 1000);
+    expect(sim.alive().map(r => r.id)).toEqual([0, 1, 2]);
+    expect(playingHosts(sim)).toEqual([0]);
+    expectSameHistory(sim.alive());
+  });
+
+  it('a new host freezes right after asking for reports: on thaw it handles the queued reports but still leaves', () => {
+    for (const n of [3, 4]) {
+      const sim = new Sim(n);
+      sim.links = true;
+      sim.start();
+      sim.go(500);
+      sim.kill(0);
+      // Peer 1 becomes host 50 ms later and sends mig; freeze it right after
+      sim.go(60);
+      expect(sim.nodes.get(1)!.ls.isHost).toBe(true);
+      sim.nodes.get(1)!.frozen = true;
+      sim.go(11_000);
+      sim.nodes.get(1)!.frozen = false;
+      sim.go(MIGRATE_MS + 3000);
+      expect(sim.nodes.get(1)!.dead, `${n} peers`).toBe('frozen');
+      const hosts = playingHosts(sim);
+      expect(hosts, `${n} peers`).toEqual([2]);
+      for (const r of sim.alive()) expect(r.ls.host).toBe(2);
+      expectSameHistory(sim.alive());
+    }
+  });
+
+  it('a member that freezes after ready() while the host starts the match leaves, even when its timer runs before its queued messages', () => {
+    const sim = new Sim(2);
+    sim.links = true;
+    sim.updateFirst.add(1);
+    const m = sim.nodes.get(1)!;
+    sim.go(100);
+    m.ls.update();
+    sim.nodes.get(0)!.ls.ready();
+    m.ls.ready();
+    m.frozen = true;
+    sim.go(11_000);
+    expect(sim.nodes.get(0)!.ls.phase).toBe('running');
+    m.frozen = false;
+    sim.go(MIGRATE_MS + 3000);
+    expect(m.dead).toBe('frozen');
+    expect(playingHosts(sim)).toEqual([0]);
+  });
+
+  it('a member frozen while the host is still loading stays in the match', () => {
+    const sim = new Sim(3);
+    sim.links = true;
+    sim.updateFirst.add(1);
+    sim.go(100);
+    for (const id of [0, 1]) sim.nodes.get(id)!.ls.ready();
+    sim.nodes.get(1)!.frozen = true;
+    sim.go(11_000);
+    sim.nodes.get(1)!.frozen = false;
+    sim.go(1000);
+    sim.nodes.get(2)!.ls.ready();
+    sim.go(3000);
+    expect(sim.alive().map(r => r.id)).toEqual([0, 1, 2]);
+    for (const r of sim.alive()) expect(r.ls.phase).toBe('running');
+    expectSameHistory(sim.alive());
+  });
+
+  it('a short silentMs does not make a healthy host leave between its heartbeats', () => {
+    const sim = new Sim(3, undefined, { silentMs: 1000 });
+    sim.go(3000);
+    for (const id of [0, 1]) sim.nodes.get(id)!.ls.ready();
+    sim.go(3000);
+    sim.nodes.get(2)!.ls.ready();
+    sim.go(1000);
+    sim.nodes.get(2)!.speed = 0;
+    sim.go(1500);
+    expect(sim.nodes.get(0)!.dead).toBeNull();
+    expect(sim.nodes.get(0)!.ls.isHost).toBe(true);
+  });
+
+  it('a freeze that included time hidden in the background counts as hidden', () => {
+    const sim = new Sim(2);
+    sim.start();
+    const h = sim.nodes.get(0)!;
+    h.ls.visibility(true);
+    h.frozen = true;
+    sim.go(FREEZE_LIMIT_MS + 500);
+    h.frozen = false;
+    h.ls.visibility(false);
+    expect(h.dead).toBeNull();
+    sim.go(20);
+    expect(h.dead).toBe('hidden');
+  });
+
+  it('a host whose first update comes past the threshold (built its world before driving the scheduler) leaves', () => {
+    const sim = new Sim(2);
+    const h = sim.nodes.get(0)!;
+    h.frozen = true;
+    sim.nodes.get(1)!.ls.ready();
+    sim.go(FREEZE_LIMIT_MS + 100);
+    h.frozen = false;
+    h.ls.ready();
+    sim.go(20);
+    expect(h.dead).toBe('frozen');
+  });
+
+  it('a lone host or a finished match never leaves over a freeze', () => {
+    const sim = new Sim(2);
+    sim.start();
+    sim.kill(1);
+    sim.go(500);
+    const h = sim.nodes.get(0)!;
+    h.frozen = true;
+    sim.go(SILENT_MS * 2);
+    h.frozen = false;
+    sim.go(100);
+    expect(h.dead).toBeNull();
+
+    const done = new Sim(2);
+    done.start();
+    for (const p of done.nodes.values()) p.ls.finish();
+    done.nodes.get(0)!.frozen = true;
+    done.go(SILENT_MS * 2);
+    done.nodes.get(0)!.frozen = false;
+    done.go(100);
+    expect(done.nodes.get(0)!.dead).toBeNull();
   });
 });

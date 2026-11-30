@@ -61,6 +61,7 @@ export const dropText: Record<SelfDropReason, string> = {
   load: 'did not finish loading in time',
   isolated: 'took over as host, but nobody else reported, so it could not tell whether it was the one cut off',
   hidden: 'stayed in the background too long',
+  frozen: 'froze for so long that the others may already have replaced or dropped it',
 };
 
 export class Match {

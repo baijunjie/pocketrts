@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/lockstep",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Deterministic lockstep turn scheduler for small peer-to-peer games: host-ordered turns, catch-up, checksums and host migration",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",

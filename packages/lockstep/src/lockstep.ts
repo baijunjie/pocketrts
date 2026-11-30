@@ -21,6 +21,8 @@
  *   host's drop (and its `dropCommands`) goes into the first new turn. If a peer claims to be the new host while the
  *   old host is still alive for others (only the claimant lost the old host), they answer `stale` and the claimant
  *   drops itself.
+ * - Freezes: a peer out of touch long enough that the others may already have replaced or dropped it (a page frozen
+ *   or hidden for about `silentMs`) leaves on its own instead of playing on alone next to them.
  */
 
 /** Global in browsers, Node.js and Workers; declared here so the package builds without DOM or Node typings. */
@@ -47,8 +49,8 @@ export interface LockstepOptions {
   /** A blocking member with no progress for this long (ms) is dropped. */
   stallMs: number;
   /**
-   * A member that hears nothing from the host for this long (ms) treats the host as gone; a page hidden longer than
-   * this drops itself.
+   * A member that hears nothing from the host for this long (ms) treats the host as gone; a page hidden this long
+   * drops itself (a freeze or hidden time noticed by `update` drops it sooner, see `freezeMarginMs`).
    */
   silentMs: number;
   /** Someone claims to be the new host while ours is still known: wait this long (ms) to see if ours still talks. */
@@ -59,6 +61,15 @@ export interface LockstepOptions {
   checkTurns: number;
   /** Two `update` calls further apart than this (ms) mean this peer was frozen. */
   frozenMs: number;
+  /**
+   * Safety margin (ms) for leaving after a freeze: a peer out of touch so long that the others may already have
+   * replaced or dropped it leaves on its own (`frozen`, or `hidden`) once that lasted `silentMs` minus this margin.
+   * The margin covers the gap between the host's messages and network delay. The limit never goes below the host's
+   * longest normal gap between broadcasts plus `frozenMs`. Need not match across peers. No split is guaranteed only
+   * while the connection layer's link timeout in a match is at least `silentMs` and `silentMs - freezeMarginMs` is
+   * above that floor.
+   */
+  freezeMarginMs: number;
   /** Time (ms) to wait for everyone to load at the start; peers not ready by then are dropped. */
   loadMs: number;
   /** Interval (ms) of the load status broadcast during loading (doubles as the host heartbeat). */
@@ -86,6 +97,7 @@ export const DEFAULT_LOCKSTEP_OPTIONS: Readonly<LockstepOptions> = Object.freeze
   migrateMs: 5000,
   checkTurns: 10,
   frozenMs: 2000,
+  freezeMarginMs: 2000,
   loadMs: 60_000,
   loadBeatMs: 500,
   turnBytes: 40_000,
@@ -130,9 +142,10 @@ export const DROP_REASONS: readonly DropReason[] = ['left', 'desync', 'stall', '
 
 /**
  * Why this peer left the match: a `DropReason` announced by the host, `isolated` (became host but no member reported),
- * or `hidden` (the page stayed in the background longer than `silentMs`).
+ * `hidden` (the page stayed in the background long enough that the others may have dropped it), or `frozen` (the page
+ * froze in the foreground that long).
  */
-export type SelfDropReason = DropReason | 'isolated' | 'hidden';
+export type SelfDropReason = DropReason | 'isolated' | 'hidden' | 'frozen';
 
 /** Unknown reasons from the wire count as `left`. */
 const dropReason = (r: unknown): DropReason => (DROP_REASONS.includes(r as DropReason) ? (r as DropReason) : 'left');
@@ -178,7 +191,7 @@ export interface LockstepHooks {
   send(to: number | 'all', msg: LockstepMsg): void;
   /** The host dropped a member (a turn's `drop`): close the link to it and remove it from the member list. */
   dropped(id: number, reason: DropReason): void;
-  /** This peer is out: dropped by the host, isolated, or hidden too long. Called once; the scheduler is closed. */
+  /** This peer is out: dropped by the host, isolated, or hidden or frozen too long. Called once; the scheduler is closed. */
   selfDropped(reason: SelfDropReason): void;
   /** The host was silent too long or proved gone: ask the connection layer to treat it as gone (then call `hostChanged`). */
   dropHost(): void;
@@ -240,7 +253,13 @@ export class Lockstep {
   private selfReady = false;
   private closed = false;
   private hiddenAt = -1;
+  /** The page was hidden at some point since the last `update` (a freeze it caused counts as `hidden`). */
+  private hiddenSinceUpdate = false;
   private lastUpdate = -1;
+  /** The last freeze `update` noticed (any phase): its length and when it ended. */
+  private lastFreeze = { ms: 0, end: -Infinity };
+  /** When this peer last sent to everyone (as host: what members measure its silence from). */
+  private lastSentAll: number;
 
   // ---- host ----
   private nextTurn = 0;
@@ -289,6 +308,7 @@ export class Lockstep {
     for (const m of cfg.members) this.members.add(m);
     const now = cfg.now();
     this.lastHost = now;
+    this.lastSentAll = now;
     this.loadUntil = now + this.options.loadMs;
   }
 
@@ -379,7 +399,7 @@ export class Lockstep {
   /** Host: everyone ready (or timed out), start. */
   private go(now: number): void {
     for (const m of this.members) if (!this.loaded.has(m)) this.drop(m, 'load');
-    this.hooks.send('all', { k: 'go' });
+    this.sendAll({ k: 'go' });
     this.startRunning(now);
     for (const m of this.members) this.progress.set(m, { n: -1, at: now });
     for (let n = 0; n <= this.options.lead; n++) this.broadcast();
@@ -393,9 +413,14 @@ export class Lockstep {
     if (this.closed) return;
     const o = this.options;
     const now = this.cfg.now();
+    if (this.leaveIfOutOfTouch(now)) return;
+    this.hiddenSinceUpdate = false;
     // This peer was frozen (loading, background page, a long frame): take the backlog first, and do not count the
     // frozen time against others' silence or progress
-    if (this.lastUpdate >= 0 && now - this.lastUpdate > o.frozenMs) this.thaw(now);
+    if (this.lastUpdate >= 0 && now - this.lastUpdate > o.frozenMs) {
+      this.lastFreeze = { ms: now - this.lastUpdate, end: now };
+      this.thaw(now);
+    }
     this.lastUpdate = now;
     if (this.claim && now - this.claim.at >= o.staleMs && now - this.lastHost >= o.staleMs) {
       // Our host has said nothing since someone else claimed to be host: treat it as gone
@@ -419,8 +444,8 @@ export class Lockstep {
       // members know the new host is alive, and the UI shows whom it waits for
       if (now >= this.migBeat) {
         this.migBeat = now + o.loadBeatMs;
-        if (this.phase === 'loading') this.hooks.send('all', { k: 'load', done: [...this.loaded] });
-        else this.hooks.send('all', { k: 'wait', ids: [...this.mig.left] });
+        if (this.phase === 'loading') this.sendAll({ k: 'load', done: [...this.loaded] });
+        else this.sendAll({ k: 'wait', ids: [...this.mig.left] });
       }
       if (now >= this.mig.until) {
         // Not a single report: from here "everyone else dropped at once" and "we lost the network / froze and were
@@ -437,7 +462,7 @@ export class Lockstep {
       if ([...this.members].every(m => this.loaded.has(m) || gone.has(m)) || now >= this.loadUntil) return this.go(now);
       if (now >= this.loadBeat) {
         this.loadBeat = now + o.loadBeatMs;
-        this.hooks.send('all', { k: 'load', done: [...this.loaded] });
+        this.sendAll({ k: 'load', done: [...this.loaded] });
       }
       return;
     }
@@ -455,7 +480,7 @@ export class Lockstep {
     if (changed || (show.length && now - this.waitSent >= o.waitBeatMs)) {
       this.waitSent = now;
       this.setWaiting(show);
-      this.hooks.send('all', { k: 'wait', ids: show });
+      this.sendAll({ k: 'wait', ids: show });
     }
     if (blockers.length) {
       this.halted = true;
@@ -478,6 +503,36 @@ export class Lockstep {
     }
   }
 
+  /**
+   * Leave (`frozen`, or `hidden` when the page was hidden meanwhile) when this peer was out of touch long enough that
+   * the others may already have dropped it: carrying on could split the match into two that each believe the other
+   * left. Checked in `update`, before acting on a connection layer report, and on the host before handling a message:
+   * after a freeze those can be handled before the first `update` (and a host's reply would make it look fresh).
+   * - The host is replaced when members hear nothing from it for `silentMs` (or the connection layer's link to it
+   *   times out, assumed no sooner), so its silence counts from its last broadcast. Unless frozen it broadcasts at
+   *   least every `loadBeatMs` or so; this also covers a host frozen before its first `update`.
+   * - A member is dropped when the host's link to it times out; only a running member's freeze is judged (while
+   *   loading the link timeout is relaxed and `loadMs` rules), by the time since its last `update`. A connection
+   *   layer report (`report`) shortly after a freeze also counts that freeze when it ended before the match started:
+   *   the host may have started meanwhile, restored its link timeout and dropped this member.
+   */
+  private leaveIfOutOfTouch(now: number, report = false): boolean {
+    if (this.closed || this.phase === 'over' || this.members.size < 2) return false;
+    const o = this.options;
+    // Never below the host's longest normal silence: a halt shows the wait list only after waitShowMs, and a frame
+    // up to frozenMs long does not count as a freeze
+    const floor = Math.max(o.loadBeatMs, o.waitBeatMs, o.waitShowMs + o.turnMs) + o.frozenMs;
+    const limit = Math.max(o.silentMs - o.freezeMarginMs, floor);
+    let frozenFor = this.lastUpdate >= 0 ? now - this.lastUpdate : 0;
+    if (report && now - this.lastFreeze.end <= o.frozenMs) frozenFor = Math.max(frozenFor, this.lastFreeze.ms);
+    const out = this.isHost
+      ? now - this.lastSentAll >= limit
+      : this.phase === 'running' && frozenFor > o.frozenMs && frozenFor >= limit;
+    if (!out) return false;
+    this.die(this.hiddenSinceUpdate || this.hiddenAt >= 0 ? 'hidden' : 'frozen');
+    return true;
+  }
+
   private thaw(now: number): void {
     this.lastHost = Math.max(this.lastHost, now);
     for (const p of this.progress.values()) p.at = Math.max(p.at, now);
@@ -486,11 +541,15 @@ export class Lockstep {
     this.lastCheck = now;
   }
 
-  /** The page went to the background / came back: away longer than `silentMs` drops this peer (`hidden`). */
+  /**
+   * The page went to the background / came back: away for `silentMs` or longer drops this peer (`hidden`). When the
+   * game's `update` stopped meanwhile, `update` may drop it sooner (see `freezeMarginMs`).
+   */
   visibility(hidden: boolean): void {
     const now = this.cfg.now();
     if (hidden) {
       this.hiddenAt = now;
+      this.hiddenSinceUpdate = true;
       return;
     }
     const away = this.hiddenAt >= 0 ? now - this.hiddenAt : 0;
@@ -529,7 +588,7 @@ export class Lockstep {
     const t: Turn = { n: this.nextTurn++, c: this.inbox.splice(0, k) };
     if (this.drops.length) t.drop = this.drops.splice(0);
     try {
-      this.hooks.send('all', { k: 'turn', t });
+      this.sendAll({ k: 'turn', t });
     } catch (e) {
       // A failed send (for example over the connection layer's message limit) must not throw into the main loop;
       // the turn is still recorded, members that missed it fall behind and are eventually dropped
@@ -610,6 +669,8 @@ export class Lockstep {
   /** A lockstep message from member `from` (validated here; malformed messages are ignored). */
   receive(from: number, m: LockstepMsg): void {
     if (this.closed || typeof m !== 'object' || m === null) return;
+    // A thawed host could answer queued messages with a broadcast; a member reads its queued verdict (kicked) first
+    if (this.isHost && this.leaveIfOutOfTouch(this.cfg.now())) return;
     if (from === this.host) this.lastHost = this.cfg.now();
     if (this.claim && from === this.host && !this.isHost) {
       // Our host still talks: the claimant is the one that lost the old host
@@ -717,6 +778,7 @@ export class Lockstep {
 
   /** The connection layer lost a member (host changes go through `hostChanged`): the host drops it, members await the verdict. */
   memberLost(id: number): void {
+    if (this.leaveIfOutOfTouch(this.cfg.now(), true)) return;
     if (this.isHost) {
       this.drop(id, 'left');
       if (this.mig) this.finishMigration();
@@ -731,6 +793,7 @@ export class Lockstep {
   /** The connection layer's host changed (the old host is already removed from its member list). */
   hostChanged(id: number): void {
     if (this.closed || id === this.host) return;
+    if (this.leaveIfOutOfTouch(this.cfg.now(), true)) return;
     const old = this.host;
     this.host = id;
     // The old host left but its drop is not in a turn yet: remember it, whoever becomes host announces it (none is
@@ -758,7 +821,7 @@ export class Lockstep {
       // Migration while loading: members say again whether they are ready when they report
       this.loaded = new Set(this.selfReady ? [this.self] : []);
       this.nextTurn = this.recv + 1;
-      this.hooks.send('all', { k: 'mig', last: this.recv });
+      this.sendAll({ k: 'mig', last: this.recv });
       // Members gone but unannounced (the old host and earlier hosts that dropped together): announce them with
       // their drop commands in the first new turn (sent after migration completes)
       for (const gone of this.unannounced) {
@@ -822,11 +885,17 @@ export class Lockstep {
     this.migrating = false;
     // Migration heartbeats carried a wait list (members yet to report): clear it explicitly so members stop showing it
     this.waiting = [];
-    this.hooks.send('all', { k: 'wait', ids: [] });
+    this.sendAll({ k: 'wait', ids: [] });
     this.hooks.status();
   }
 
   // ------------------------------------------------------------------ misc
+
+  /** Send to everyone and note when (members measure the host's silence from its messages). */
+  private sendAll(msg: LockstepMsg): void {
+    this.lastSentAll = this.cfg.now();
+    this.hooks.send('all', msg);
+  }
 
   private setWaiting(ids: number[]): void {
     if (ids.length === this.waiting.length && ids.every((v, i) => v === this.waiting[i])) return;

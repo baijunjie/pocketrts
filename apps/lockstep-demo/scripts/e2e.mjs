@@ -5,9 +5,9 @@
  *
  * Starts a Vite dev server on a free port and checks, each from a fresh match: the three players report the same
  * checksums while the ships move; latency keeps them identical; a desynced player is dropped by the host; a frozen
- * player is waited for and then dropped for stalling; a frozen host is replaced by the next player; a player cut off
- * leaves while the others carry on. Everything it starts is stopped before it exits. Screenshots go to E2E_OUT
- * (default: a temp directory).
+ * player is waited for and then dropped for stalling; a frozen host is replaced by the next player and leaves once
+ * thawed; a player cut off leaves while the others carry on. Everything it starts is stopped before it exits.
+ * Screenshots go to E2E_OUT (default: a temp directory).
  *
  * Environment: CHROME_PATH (required), E2E_OUT, HEADED=1 to watch.
  */
@@ -125,6 +125,13 @@ try {
   await until(async () => (await isHost(1)) && (await textOf(2, '.status')).includes('sees P1, P2'), 'P1 takes over');
   await page.waitForTimeout(1500);
   ok(`a frozen host is replaced by the next player (${await sameChecks([1, 2])})`);
+  // Thawed, the old host leaves instead of playing on alone next to the new one
+  await player(0).getByRole('button', { name: 'Unfreeze' }).click();
+  await until(() => isOut(0), 'P0 leaves after thawing');
+  if (!(await textOf(0, '.status')).includes('froze for so long')) throw new Error(`P0 status: ${await textOf(0, '.status')}`);
+  await page.waitForTimeout(1500);
+  if (!(await isHost(1)) || (await isOut(1)) || (await isOut(2))) throw new Error('P1 and P2 should carry on with P1 as host');
+  ok(`once thawed, the replaced host leaves as frozen; the others carry on (${await sameChecks([1, 2])})`);
 
   await restart();
   await player(2).getByRole('button', { name: 'Cut off' }).click();

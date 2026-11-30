@@ -13,7 +13,7 @@
 - [product/netplay-rooms.md](product/netplay-rooms.md) — `@pocketrts/net` behaviour: configuration, creating and joining rooms, members and host migration (waiting on an unreachable successor, unruled broken links after a host change), room and match phases, heartbeats, room codes and registration retries, occupancy, `max` and the host's full check, messages, channels (closing and reopening), `HostState` (direct host changes, quiet host change, pure hooks), reason codes.
 - [product/algorithms-determinism.md](product/algorithms-determinism.md) — `@pocketrts/determinism` behaviour: the determinism it promises, results as part of the contract (both algorithm packages), `dmath` error bounds and special values, the math fingerprint, `RNG` and noise, what `Hasher` / `StateHasher` hash, the byte codec and its errors, the nondeterminism source check.
 - [product/algorithms-grid.md](product/algorithms-grid.md) — `@pocketrts/grid` behaviour: grid conventions, flow fields (costs, budget, refresh, eviction, defaults), local A*, line reach, nearest cell, distance field, bucket grid, field of view, polygons, wall chains, line formation.
-- [product/netplay-lockstep.md](product/netplay-lockstep.md) — `@pocketrts/lockstep` behaviour: when it applies, phases, turns, waiting, checksums, drops, host migration, options and defaults, reason codes.
+- [product/netplay-lockstep.md](product/netplay-lockstep.md) — `@pocketrts/lockstep` behaviour: when it applies, phases, turns, waiting, checksums, drops, host migration, leaving after a freeze, options and defaults, reason codes.
 
 ## Development memory
 

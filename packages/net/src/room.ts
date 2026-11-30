@@ -150,7 +150,11 @@ export const JOIN_MS = HANDSHAKE_MS * 3;
 /** Heartbeat interval; this many missed heartbeats in a row count as a lost link. */
 export const PING_MS = 1000;
 export const PING_MISSES = 5;
-/** In a match the heartbeat timeout is relaxed to this many: starting a match can freeze a page for seconds, longer on phones. */
+/**
+ * In a match the heartbeat timeout is relaxed to this many: starting a match can freeze a page for seconds, longer on
+ * phones. `@pocketrts/lockstep` assumes this timeout is at least its `silentMs` (10 s by default) when it decides that a
+ * frozen peer may have been dropped (docs/product/netplay-lockstep.md, "Leaving after a freeze").
+ */
 export const PLAY_PING_MISSES = 10;
 /**
  * While waiting on an unreachable successor (see Room.migrate), ask the other members again this often whether it is
