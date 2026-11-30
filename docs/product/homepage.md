@@ -59,7 +59,7 @@ The homepage and the package catalog share these navigation controls:
 
 The hero pairs a pixel-art battle illustration and caption with the genre, headline, introduction and links to the game showcase and vision sections.
 
-- **Game showcase**: one card for the game in the [homepage configuration](../../apps/homepage/shared/site.ts), with the status "in development", a short text saying the first game is being developed and will appear here when ready, and a "project website" link that opens the game's website in a new tab.
+- The **game showcase** features Pocket War with its pixel-art knight on horseback. The card labels the game as in development and opens the project website in a new tab. The [homepage configuration](../../apps/homepage/shared/site.ts) supplies the game name and URL.
 - **Vision** ("The RTS we want to play"): three principles in this order, each with a title and a paragraph: easy to pick up, made for phones, better with friends.
 - **FAQ**: three questions, each expandable to show its answer:
 

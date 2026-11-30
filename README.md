@@ -1,6 +1,6 @@
 # Pocket RTS
 
-A multilingual home for approachable, mobile-friendly real-time strategy games to play with friends. Pocket War has a reserved showcase slot while it is in development. The pixel-art battle illustration represents the site's vision.
+A multilingual home for approachable, mobile-friendly real-time strategy games to play with friends. The homepage features [Pocket War](https://war.pocketrts.com/) with an “In development” label. The pixel-art battle illustration represents the site's vision.
 
 ## Local preview
 
