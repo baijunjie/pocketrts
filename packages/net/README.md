@@ -1,0 +1,229 @@
+# @pocketrts/net
+
+Peer-to-peer rooms for small browser games. Players find each other through a tiny signaling service, then every member links directly to every other member over WebRTC data channels (full mesh). Room messages and game data never pass through a server.
+
+On top of the room session the package offers named channels, so several parts of a game can share one session, and `HostState`, a host-authoritative state store that keeps working when the host leaves.
+
+It was extracted from Pocket War's online play. It contains no game rules and no user-facing text: failures are string codes your game turns into words.
+
+- ES modules, TypeScript types included, no runtime dependencies.
+- Runs in browsers. The transports are injected, so tests and other runtimes can provide their own.
+- Needs a signaling service that speaks `@pocketrts/net/protocol`. `apps/signal` in the [pocketrts repository](https://github.com/baijunjie/pocketrts) is the reference service, with Node and Cloudflare Workers entries.
+
+## Install
+
+```sh
+npm install @pocketrts/net
+```
+
+## Minimal usage
+
+```ts
+import { browserRoomDeps, channels, createRoom, joinRoom, HostState, JoinError, type NetConfig } from '@pocketrts/net';
+
+const config: NetConfig = {
+  signalUrl: 'wss://signal.example.com',
+  game: 'my-game',            // registered on the signaling service
+  version: BUILD_VERSION,     // only identical versions share a room
+};
+
+// Host a room, or join one by its 6-character code
+const session = await createRoom(browserRoomDeps(config), { name: 'Friday night', hostName: 'Ada', max: 4 });
+// const session = await joinRoom(browserRoomDeps(config), { code: 'K7Q2MX' }, 'Grace');
+console.log(session.code); // share this with friends
+
+// Open every channel right away, before awaiting anything else
+const mux = channels(session);
+const chat = mux.channel('chat');
+chat.onMessage = (from, text) => console.log(session.members.get(from)?.name, text);
+chat.send('all', 'hello');
+
+// Host-authoritative lobby state
+type Lobby = { ready: Record<number, boolean> };
+type Req = { ready: boolean };
+const lobby = new HostState<Lobby, Req>(mux.channel('lobby'), {
+  initial: () => ({ ready: {} }),
+  reduce: (s, from, r) => (typeof r?.ready === 'boolean' ? { ready: { ...s.ready, [from]: r.ready } } : null),
+  memberLeft: (s, id) => { const { [id]: _, ...ready } = s.ready; return { ready }; },
+  reconcile: (s, members) => ({ ready: Object.fromEntries(Object.entries(s.ready).filter(([id]) => members.has(Number(id)))) }),
+  isState: (v): v is Lobby => typeof v === 'object' && v !== null && typeof (v as Lobby).ready === 'object',
+});
+lobby.onChange = s => render(s);
+lobby.request({ ready: true });
+```
+
+Errors from `createRoom` and `joinRoom` are `JoinError`s; map `reason` to your own text:
+
+```ts
+try {
+  await joinRoom(browserRoomDeps(config), { code }, name);
+} catch (e) {
+  if (e instanceof JoinError) showError(t(`join.${e.reason}`, { member: e.member }));
+}
+```
+
+To list the rooms on the same network, keep a `SignalClient` of your own and call `watch()`:
+
+```ts
+const lobbyClient = new SignalClient(config, { socket: webSocketFactory });
+lobbyClient.onRooms = list => renderRooms(list); // RoomInfo[]
+lobbyClient.watch();
+// join with { room: info.room }; close lobbyClient when leaving the lobby
+```
+
+## Interface
+
+### Configuration
+
+| Name | Purpose |
+|------|---------|
+| `NetConfig` | `{ signalUrl, game, version, iceServers? }`. The package reads no environment variables. |
+| `signalEndpoint(config)` | The lobby address `${signalUrl}/${game}`. A trailing slash on `signalUrl` is tolerated. |
+
+### Room session
+
+| Name | Purpose |
+|------|---------|
+| `createRoom(deps, opts)` | Register a room and become member 0 and host. `opts` is `HostOptions` `{ name, hostName, max, password? }`. |
+| `joinRoom(deps, target, name, password?)` | Join by `{ code }` or `{ room }`. Resolves once linked to every member. |
+| `RoomDeps` | `{ signal: SignalClient, links: LinkFactory, version }`. The session owns `signal` and closes it when the room is left or the match starts. It sets the client's callbacks it uses; `onGameRefused` only once `createRoom` has registered the room or `joinRoom` has joined, so a lobby's own handler stays while either can still fail. |
+| `browserRoomDeps(config)` | `RoomDeps` for browsers: a new `SignalClient` over WebSocket, WebRTC links with `config.iceServers`, `config.version`. |
+| `RoomSession` | `self`, `host`, `members` (id → `{ name, rtt }`, ordered by id), `code`; `send(to, msg)`; callbacks `onMessage`, `onMember`, `onHost`, `onClosed`, `onCode`, `onRegisterFailed`; `enterMatch()`, `backToRoom(signal)`, `setOccupancy(players, capacity)`, `drop(id)`, `setLinkTimeout(ms)`, `leave()`. |
+| `JoinError` | `reason: JoinReason`; `member` names the unreachable member for `link`. |
+| `MAX_MSG_BYTES`, `HANDSHAKE_MS`, `JOIN_MS`, `PING_MS`, `PING_MISSES`, `PLAY_PING_MISSES`, `REGISTER_RETRY_MS` | Session limits and timings. |
+
+Behaviour worth knowing:
+
+- Member ids grow in join order and are never reused. When the host leaves, the remaining member with the smallest id becomes host, and every peer reaches that conclusion on its own.
+- In the room phase the host rules the member list. When a link between two members breaks, the host removes the one that joined later. A member that can reach nobody leaves with `onClosed('link')`.
+- `enterMatch()` marks the room as playing and disconnects everybody from the signaling service; existing links stay. In a match a broken link between members removes nobody: your game decides (for example with `@pocketrts/lockstep`) and calls `drop(id)`. The heartbeat timeout grows from 5 to 10 seconds.
+- `backToRoom(signal)` returns to the room phase with a new signaling client. The host registers the room again, which gives it a new code.
+- When registering again fails (after a host change, after `backToRoom`, or when the signaling client registers the room by itself after reconnecting), the host gets `onRegisterFailed(reason)`, for example `rooms` when the network already has as many rooms as the game allows. The room stays unlisted with `code === null` while the session keeps working, and registration is retried every `REGISTER_RETRY_MS` (5 s) while this peer stays host in the room phase (not after `game`, `limits` or `text`, which cannot clear up). The host also gets `onRegisterFailed('game')`, once, when the service closes its signaling connection with `CLOSE.game` in the room phase, and `code` becomes `null`. The event fires on the first failure and again only if the reason changes; `onCode` fires once a retry succeeds. Retrying stops on `enterMatch()`, `leave()` and when the session closes.
+- `setOccupancy(players, capacity)` tells the room list how many places are taken and offered. The list shows `capacity` as the maximum, and the room counts as full when `players >= capacity`: the service refuses joins with `full`, and so does the host's own join check, so a joiner never gets in only to find no place. Without it the member count is reported against `max`. Both values must be integers with `1 <= players <= capacity <= max`; anything else throws a `RangeError` and nothing is sent: the signaling client and the service silently drop such values, so the list would keep showing the old numbers.
+
+### Channels
+
+| Name | Purpose |
+|------|---------|
+| `channels(session)` | The session's multiplexer (one per session; calling it again returns the same one). It takes over the session callbacks. |
+| `Channels.channel(name)` | Open a named `Channel`. A name can be open once at a time; opening an open name throws. |
+| `Channel` | `send(to, msg)`, `close()`, `closed`, `onMessage`, and its own copy of every session event: `onMember`, `onHost`, `onClosed`, `onCode`, `onRegisterFailed`. |
+
+Messages travel as `{ c: name, m: msg }`. A message for a channel this peer has not opened is dropped, so open all channels synchronously right after the session is created. Session events reach open channels in the order they were opened.
+
+`close()` ends one channel without touching the session: it gets no more messages or events, its `send` does nothing, and the name can be opened again, which gives a new `Channel`. Use it to run one channel per match in a session that plays several matches: close the `'lockstep'` channel when this peer's match ends, and open it again when the next match starts (all peers have left the previous match by then, because a match starts from the room phase). Messages for the name that arrive while it is closed are dropped.
+
+### Host-authoritative state
+
+| Name | Purpose |
+|------|---------|
+| `new HostState<S, R>(channel, hooks)` | Takes over the channel's callbacks. Give it a channel of its own, and keep it for the whole session (see below). |
+| `HostStateHooks` | `initial()`, `reduce(state, from, req) => S \| null`, optional `memberJoined(state, id)`, `memberLeft(state, id)`, `reconcile(state, members) => S \| null`, and `isState(value)`. Every hook must be a pure function without side effects. |
+| `HostState.state` | The current state, or `null` on a member until the first broadcast. |
+| `HostState.request(req)` | The host applies the request at once. A member sends it to the host and sees the result when the broadcast returns. |
+| `HostState.set(state)`, `HostState.update(fn)` | Host only (throw on a member): change the state directly and broadcast it whole. `update` passes the current state to `fn`, which returns the new state, the same state or `null` for no change. |
+| `HostState.resync()` | Host: reconcile with the current members and broadcast. Member: ask for a fresh copy. |
+| `HostState.onChange` | The state changed. |
+| `MAX_PENDING_REQUESTS` | Requests a member keeps while waiting for the host (64). Beyond that the oldest is dropped. |
+
+The host holds the whole state, applies requests with `reduce`, and broadcasts the whole new state. Members accept a state only from the peer they consider host, and only if `isState` passes. `reduce` must not mutate the state, and must validate requests because they come from other peers. Return the same object for "no change" and `null` to reject. The host can also change the state by itself with `set` / `update` (for example from a timer, or to store the new room code from `onCode`); that is broadcast the same way.
+
+**Hooks must be pure.** `initial`, `reduce`, `memberJoined`, `memberLeft` and `reconcile` must compute a state from their arguments and do nothing else: no sending, no UI, no timers, no mutation. They run only on whoever is host at the time, and after a host change the new host computes transitions again from the last state it received, so a side effect could happen twice or not at all. React to changes in `onChange`, or in the channel callbacks (for example kick a member that got no seat from `onMember` on another channel).
+
+When the host changes, the new host adopts the last state it received (or `initial()` if it has none). It runs `reconcile` with the current members and broadcasts the result. If `reconcile` returns `null`, the new host keeps the adopted state as it is and does not broadcast it (use this while a match runs and the room state should stay quiet); members that ask for a copy still get one, and the next change or `resync()` broadcasts as usual. On `resync()` and at creation, `null` from `reconcile` means "no change" and the state is broadcast anyway. The other members ask the new host for a copy once they see the change themselves. Each request is applied at most once, and requests survive a host change:
+
+- A member numbers its requests. The host broadcasts the last number it handled for each member with the state, and those numbers move to the next host with it.
+- A member keeps a request until a broadcast shows it was handled, or until the host acknowledges a rejection.
+- After a host change, a member holds new requests until the new host's first broadcast. It then sends every request still unhandled, in order, and the new host skips numbers it has already handled.
+- A member that becomes host applies its own unhandled requests on top of the adopted state.
+
+Keep the state well below `MAX_MSG_BYTES`: it travels whole in one message.
+
+**Each member's `HostState` lives as long as the room session.** Create it once, right after the session, and do not replace it midway: request numbers and the host's record of what it handled live only in the instance, so a new instance would reuse numbers the host has already handled (and its requests would be skipped as duplicates) or lose requests still waiting. To start over, call `resync()`, or `set()` / `update()` on the host.
+
+### Signaling client
+
+| Name | Purpose |
+|------|---------|
+| `SignalClient(config, { socket, reconnect? })` | Connection to the game's lobby, with reconnects (1 s doubling to 10 s) and heartbeat. `watch()` / `unwatch()` with `onRooms` and `rooms`; `onStatus`, `connected`, `ready()`; `onRehostRefused` when its own re-registration after a reconnect is refused, and `rehostPending` while that re-registration awaits its answer; the game's `limits` and `onLimits`; `gameRefused` and `onGameRefused` when the service does not serve the game. `host()`, `join()`, `update()` and `signal()` are used by the room session. |
+| `RefusedError` | `reason: SignalReason`, from `host()` or `join()`. |
+| `REQUEST_MS` | Time limit for a host or join request, including the wait for the connection (12 s). |
+
+### Transports
+
+| Name | Purpose |
+|------|---------|
+| `SocketLike`, `SocketFactory`, `Link`, `LinkFactory` | The injected transports: a text WebSocket subset, and a reliable ordered link with handshake data passed through `onsignal` / `signal()`. |
+| `webSocketFactory`, `rtcLinkFactory(iceServers?)` | Browser implementations. Each link is one negotiated, ordered data channel. |
+| `DEFAULT_ICE_SERVERS` | `[{ urls: 'stun:stun.cloudflare.com:3478' }]`: STUN only, no TURN. Frozen (`readonly RTCIceServer[]`). |
+
+### Protocol (`@pocketrts/net/protocol`)
+
+These are the wire types and constants shared with the signaling service: `ClientMsg`, `ServerMsg`, `RoomInfo`, `RoomState`, `RefuseReason`, `PING` / `PONG`, `CLOSE`, `CODE_ALPHABET`, `CODE_LEN`, `GAME_ID`. Limits come in two sets:
+
+- `LIMITS` holds the global transport limits: `msgBytes`, `burst`, `perSecond`, `passwordTries`, `textLen`.
+- `GameLimits` / `DEFAULT_GAME_LIMITS` hold the per-game limits, which default to `{ maxPlayers: 8, minPlayers: 2, roomsPerNet: 8 }`.
+
+The pure checks the service and the client share are here too, so both apply the same rules: `isText(value, min?)`, `validHostText(host)`, `validJoinText(join)`, `validRoomSize(max, limits)` and `validUpdate(update, max)`.
+
+The subpath has no dependencies and no environment access.
+
+## Reason codes
+
+`JoinError.reason` (`JoinReason`) explains why `createRoom` or `joinRoom` failed. `RefusedError.reason` (`SignalReason`) can be any of these codes except `closed`, `link`, `host-left`, `cancelled` and `join-timeout`.
+
+| Code | Source | Meaning |
+|------|--------|---------|
+| `no-room` | service | No such room, or it was closed (its host left while you were joining). |
+| `full` | service or host | The room is full. |
+| `playing` | service or host | The match has started; this includes joins still in progress when the host started it. |
+| `password` | service | Wrong password. The 5th wrong password in a row on one connection disconnects it instead, and that request fails with `disconnected`; the client reconnects and the count restarts. |
+| `version` | service or host | The room runs a different build version. |
+| `rooms` | service | The network already has as many rooms as the game allows (hosting only). |
+| `limits` | service or client | The room size (`max`) is not an integer within the game's `minPlayers`..`maxPlayers` (hosting only; see "Game limits and unregistered games"). |
+| `text` | client or service | The configured version, a name, the password, the room id or the code is empty where it must not be, or longer than `LIMITS.textLen` (32 UTF-16 code units). Checked before anything is sent. |
+| `no-hello` | service | The connection had not introduced itself yet (should not happen with this client). |
+| `disconnected` | client | The connection to the service dropped, or the signaling client was closed, while the request was pending. |
+| `timeout` | client | No answer within `REQUEST_MS`, including the wait for the connection. |
+| `game` | client | The game is not served: `config.game` is not a valid `GAME_ID` (no connection was attempted), or the service closed the connection with `CLOSE.game` because the game is not registered there. The client stops reconnecting, and `SignalClient.gameRefused` turns `true` (`onGameRefused` fires on the close). |
+| `closed` | client | The signaling client was closed while the request still waited for the connection, or a newer request replaced this one. |
+| `link` | session | No direct link with the host or with the member named in `JoinError.member` within `HANDSHAKE_MS`: NAT type or client isolation on the router. |
+| `host-left` | session | The link to the host closed during the join. |
+| `cancelled` | host | The host gave up on the join (it did not complete in time on the host's side). |
+| `join-timeout` | session | The whole join did not finish within `JOIN_MS`. |
+
+`RoomSession.onClosed(reason)` (`CloseReason`) explains how a session ended:
+
+| Code | Meaning |
+|------|---------|
+| `left` | You called `leave()`. |
+| `link` | You lost the room in the room phase: all your links broke, the new host was unreachable, or the host removed you after a broken link. |
+
+### Game limits and unregistered games
+
+- The service answers every `hello` with the game's limits (`{ t: 'limits', limits }`). `SignalClient.limits` holds them (`null` until the first answer, kept across reconnects) and `onLimits` reports each answer. Use `limits.maxPlayers` to bound the room size your game offers instead of hard-coding the registry's value.
+- `host()` fails with `limits` without sending anything when `max` is not an integer or lies outside the known limits. Before the limits arrive the service refuses such a size with `limits` too, keeping the connection: the room is not remembered, so the client never reconnects to register it again.
+- An upgrade to a game the service does not serve is accepted and closed at once with `CLOSE.game` (4003). The client then stops reconnecting, the pending request fails with `game`, and every later request fails with `game`. It also sets `gameRefused` and fires `onGameRefused` once, so a lobby that only watches the room list can show it too. `SocketLike.onclose` passes the close code for this.
+
+## Trust model
+
+- **Members trust each other.** There is no cheat protection. Each member's id comes from the link the message arrived on, so members cannot impersonate each other. Beyond that, any member can send anything. Validate every message you receive. `HostState` validates broadcasts with `isState`; validating requests in `reduce` is your job.
+- **The host's word wins.** The host decides the member list in the room phase, the state of a `HostState`, and who may join. It checks version, capacity and room state itself and does not trust the service's answer.
+- **Access is the room code plus an optional password.** Anyone who can reach the service and knows the code (and the password, if set) can join. The service stores passwords only as salted hashes and limits wrong guesses.
+- **Every member can read the room password.** The host hands the room settings, password included, to every member that joins, so that whoever becomes host can register the room again with the same password.
+- **The signaling service sees the handshake.** It sees room names, host names, passwords and WebRTC session descriptions, which include network addresses. Joiners' names travel only over the direct links. After the handshake it sees nothing; game traffic is end-to-end encrypted by WebRTC (DTLS).
+- **Same network means the same public address.** The service groups devices by public IP address (IPv4, or the IPv6 /64) to list nearby rooms. Browsers cannot discover each other on a LAN by themselves.
+
+## Limits
+
+- Rooms are small: the full mesh needs n(n−1)/2 links (28 for 8 players). The service allows `maxPlayers` per game (default 8).
+- STUN only, no relay. Peers behind symmetric NAT, some mobile networks and some corporate networks cannot link, and the join fails with `link`. Pass TURN servers in `NetConfig.iceServers` if you run one.
+- One message is at most `MAX_MSG_BYTES` (64 KiB) after encoding, channel envelope included. `send` throws a `RangeError` beyond that.
+- A room accepts joins only before `enterMatch()`. A dropped member cannot rejoin the same match.
+- Only peers with the same `version` share a room.
+- The room code changes whenever the room is registered again: after a host change in the room phase, after `backToRoom`, and after the host's signaling connection drops and reconnects.
+- Heartbeats run every second. A link counts as gone after 5 missed heartbeats in the room phase and 10 in a match, or after `setLinkTimeout(ms)`.
+
+## License
+
+MIT

@@ -1,0 +1,109 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.4;
+}
+body {
+  margin: 0 auto;
+  max-width: 44rem;
+  padding: 1rem;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: baseline;
+}
+h1 {
+  font-size: 1.3rem;
+  margin: 0;
+}
+h2 {
+  font-size: 1.05rem;
+  margin: 0 0 0.5rem;
+}
+.card {
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0;
+  /* Room titles and names can be long unbroken strings: wrap them instead of widening the page on a phone */
+  overflow-wrap: anywhere;
+}
+/* Groups a form's controls so they can be disabled together; lays them out as if they sat in the form itself */
+fieldset {
+  display: contents;
+}
+form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0.4rem 0;
+}
+form h2 {
+  flex-basis: 100%;
+}
+input,
+select,
+button {
+  font: inherit;
+  padding: 0.25rem 0.5rem;
+}
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0;
+}
+.list li {
+  padding: 0.15rem 0;
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.list li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat {
+  max-height: 12rem;
+  overflow-y: auto;
+}
+.system {
+  font-style: italic;
+  opacity: 0.75;
+}
+.room-name {
+  font-weight: 600;
+}
+.badge {
+  font-size: 0.8em;
+  border-radius: 4px;
+  padding: 0 0.35rem;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.badge.host {
+  background: #e8a33a;
+  color: #000;
+}
+.badge.ready {
+  background: #4caf50;
+  color: #000;
+}
+.counter {
+  font-size: 1.2rem;
+}
+.muted {
+  opacity: 0.65;
+}
+.error {
+  color: #d33;
+  min-height: 1.4em;
+}
+.busy {
+  opacity: 0.6;
+  pointer-events: none;
+}

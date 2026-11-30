@@ -1,0 +1,240 @@
+# @pocketrts/lockstep
+
+Deterministic lockstep turn scheduler for small peer-to-peer games. The host orders every player's commands into turns and broadcasts them on a fixed beat; each peer simulates up to the end of a turn only after receiving it. The package also handles loading, catch-up and waiting for slow peers, checksum comparison, drops, and host migration.
+
+It is pure logic: no DOM, no timers, no connections, no game rules. You give it messages, the current time and membership changes; it calls your hooks to send messages and report events. It has no runtime dependencies and does not import `@pocketrts/net`. Extracted from the online play of Pocket War.
+
+## When to use it
+
+Use it only when **every peer runs the same deterministic simulation and only commands are synchronized**:
+
+- The simulation must produce bit-identical results on every device from the same commands (fixed-point or carefully controlled floating point, deterministic iteration order, seeded randomness, no wall-clock reads).
+- The whole match runs at the pace of the slowest device.
+- Commands run about `lead` turns after being issued (0.2 s with the defaults).
+- No joining mid-match and no reconnecting: a dropped peer is out for good.
+
+In exchange, bandwidth stays tiny whatever the size of the world, and there is no separate state-sync format to maintain. For turn-based games, lobbies or any game where one peer can own the state, use a host-authoritative model instead (for example `HostState` in `@pocketrts/net`).
+
+## Install
+
+```sh
+pnpm add @pocketrts/lockstep
+```
+
+ES module, TypeScript types included. Needs `btoa` / `atob` (browsers, Node.js 16+, Workers) only for the text helpers.
+
+## Interface
+
+| Export | Role |
+|--------|------|
+| `Lockstep` | The scheduler, one per peer per match. |
+| `LockstepConfig` | Start-up data: `self`, `host`, `members`, `authorize`, `dropCommands`, `now`, `options`. |
+| `LockstepHooks` | Callbacks: `send`, `dropped`, `selfDropped`, `dropHost`, `status`. |
+| `LockstepOptions`, `DEFAULT_LOCKSTEP_OPTIONS`, `lockstepOptions()` | Parameters, their defaults, and defaults filled in for a partial object. |
+| `frameSteps()`, `catchupSlots()`, `FrameOptions` | How many slots to advance in a render frame, with catch-up. |
+| `DropReason`, `SelfDropReason`, `DROP_REASONS` | Reason codes. |
+| `LockstepMsg`, `Turn` | Wire messages (plain JSON). |
+| `LockstepQueue<C>`, `CommandCodec<C>` | Optional typed command queue over a `Lockstep`, with your encoder. |
+| `bytesToText()`, `textToBytes()` | Binary command data to base64 text and back (`null` for invalid text). |
+
+### `LockstepConfig`
+
+| Field | Meaning |
+|-------|---------|
+| `self`, `host` | This peer's member id and the current host's id (from the room session). |
+| `members` | Every member at the start of the match, including `self`. Spectators may be members too. |
+| `authorize(from, data)` | Runs on the host for each member command. Return `false` to drop it (for example: a member may only command its own side, system commands are host-only). The host's own commands and `dropCommands` results are not checked. |
+| `dropCommands?(id, reason)` | Returns system commands to insert into the same turn that announces `id`'s drop. Also called with `(oldHost, 'left')` on the peer that becomes host after a migration. Runs only on the (new) host. It may be called and its result discarded when the drop turns out to be announced already, so keep it free of side effects. Default: no commands. |
+| `now()` | Monotonic clock in milliseconds, for example `() => performance.now()`. |
+| `options?` | `Partial<LockstepOptions>`; every peer must use the same values. |
+
+Example: hand a dropped player's side to the computer. `sideOf` and `encodeCommand` are the game's; `authorize` keeps the system command host-only, and the scheduler puts the result in the same turn as the drop, never passes it through `authorize`, and withdraws it if a migration finds the drop already announced, so each side is taken over exactly once on every peer.
+
+```ts
+const ls = new Lockstep({
+  self, host, members,
+  now: () => performance.now(),
+  // Members may only command their own side; system commands such as takeover are host-only
+  authorize: (from, d) => game.mayIssue(from, d),
+  // Called on the host for every drop, and on a new host for the old host (reason 'left')
+  dropCommands: id => {
+    const side = sideOf(id); // 0 = the member controls no side
+    return side ? [bytesToText(encodeCommand({ kind: 'takeover', side }))] : [];
+  },
+}, hooks);
+```
+
+### `LockstepHooks`
+
+| Hook | When |
+|------|------|
+| `send(to, msg)` | Deliver `msg` reliably and in order to member `to` or to all other members (`'all'`). Messages are plain JSON. It may throw for a turn (for example over a size limit): the scheduler logs it and carries on. |
+| `dropped(id, reason)` | The host's verdict reached this peer: close the link to `id` and remove it from your member list. Called once per dropped member on every remaining peer. |
+| `selfDropped(reason)` | This peer is out of the match. Called once; the scheduler is closed afterwards. Show the reason and leave. |
+| `dropHost()` | The host was silent for `silentMs`, or proved gone after someone else claimed to be host: ask the connection layer to drop the host. The connection layer then picks the new host and you call `hostChanged`. |
+| `status()` | Something the UI may show changed: `phase`, `waiting`, `migrating`, `loaded`. |
+
+### `Lockstep`
+
+Inputs:
+
+| Method | Call when |
+|--------|-----------|
+| `ready()` | This peer finished building its world. The host starts when everyone is ready or `loadMs` has passed. |
+| `update()` | Every frame, and on a timer (for example every 100 ms) while there is no render loop (loading, background). |
+| `receive(from, msg)` | A lockstep message arrived from member `from`. Malformed messages are ignored. |
+| `memberLost(id)` | The connection layer lost a member that is not the host. |
+| `hostChanged(id)` | The connection layer chose a new host (the old one is gone). |
+| `submit(data)` | A local command (opaque string). |
+| `take()` | Before each simulation step: the commands to run in this slot, or `null` when the next turn has not arrived (do not step). |
+| `stepped()` | After each step: returns the turn number when a turn was just completed, else `null`. |
+| `isCheckTurn(n)` / `checksum(n, v)` | When `stepped()` returned `n` and `isCheckTurn(n)`, compute an integer checksum of your world and pass it. The host drops peers whose value differs from its own. |
+| `visibility(hidden)` | The page was hidden or shown again. |
+| `drop(id, reason)` | Host only: drop a member yourself (for example a kick). Ignored on non-hosts. |
+| `finish()` | This peer's match is over (results screen): stop ordering and stop watching the host. |
+| `close()` | Tear down; nothing is sent or processed afterwards. |
+
+State for the UI: `phase` (`'loading' | 'running' | 'over'`), `isHost`, `host`, `members`, `waiting` (members the host is halted for), `migrating`, `loaded` (ready members while loading), `turn`, `available()`, `hostSilentFor()`, `options`.
+
+## Minimal usage
+
+Run the scheduler on its own sub-channel of a room session, so it can share the session with host state and game messages. This uses `channels(session)` from `@pocketrts/net`; any reliable ordered transport with the same shape works. To play several matches in one session, close the channel when this peer's match ends (`ch.close()`) and open `'lockstep'` again for the next match.
+
+Every member must open the `'lockstep'` channel in the same synchronous callback in which it learns that the match starts (for example the handler of your start message), with no `await` in between. A message for a channel name that is not open yet is dropped, so a member that opens it later loses the host's `go` and the first turns, never catches up, and is finally dropped for `stall`. If the scheduler itself is created later (after an `await`, or once your UI has switched screens), open the channel at once anyway and buffer what arrives until then:
+
+```ts
+// In the start handler, synchronously:
+const ch = channels(session).channel('lockstep');
+const early: [number, unknown][] = [];
+ch.onMessage = (from, msg) => void early.push([from, msg]);
+// Later, right after creating the scheduler:
+ch.onMessage = (from, msg) => ls.receive(from, msg as LockstepMsg);
+for (const [from, msg] of early.splice(0)) ls.receive(from, msg as LockstepMsg);
+```
+
+```ts
+import { channels, type RoomSession } from '@pocketrts/net';
+import { Lockstep, LockstepQueue, frameSteps, type LockstepMsg } from '@pocketrts/lockstep';
+
+const STEP = 1 / 30; // simulation step (s); with turnTicks 3 one turn is 0.1 s
+
+function startMatch(session: RoomSession, game: MyGame) {
+  const ch = channels(session).channel('lockstep');
+  const ls = new Lockstep(
+    {
+      self: session.self,
+      host: session.host,
+      members: [...session.members.keys()],
+      authorize: (from, data) => game.mayIssue(from, data),
+      dropCommands: (id, reason) => game.commandsOnDrop(id, reason),
+      now: () => performance.now(),
+    },
+    {
+      send: (to, msg) => ch.send(to, msg),
+      dropped: id => session.drop(id),
+      selfDropped: reason => game.showLeft(reason),
+      dropHost: () => session.drop(session.host),
+      status: () => game.renderStatus(ls),
+    },
+  );
+  ch.onMessage = (from, msg) => ls.receive(from, msg as LockstepMsg);
+  ch.onMember = (id, joined) => {
+    // The old host leaving is followed by onHost
+    if (!joined && id !== ls.host) ls.memberLost(id);
+  };
+  ch.onHost = id => ls.hostChanged(id);
+
+  const queue = new LockstepQueue(ls, game.codec); // or call ls.submit / ls.take with strings yourself
+  let acc = 0;
+  const timer = setInterval(() => { if (ls.phase !== 'running') ls.update(); }, 100);
+  const onVisibility = () => ls.visibility(document.hidden);
+  document.addEventListener('visibilitychange', onVisibility);
+
+  game.build().then(() => ls.ready());
+
+  game.onFrame = (dt: number) => {
+    ls.update();
+    const r = frameSteps(acc + dt, STEP, ls.available(), ls.options);
+    acc = r.acc;
+    for (let k = 0; k < r.steps; k++) {
+      const cmds = queue.take();
+      if (!cmds) break;
+      game.step(cmds);
+      const n = ls.stepped();
+      if (n !== null && ls.isCheckTurn(n)) ls.checksum(n, game.checksum());
+    }
+  };
+  game.onCommand = cmd => queue.submit(cmd);
+  game.onEnd = () => { ls.finish(); }; // results screen: the match is over for this peer
+  game.onClose = () => {
+    ls.close();
+    ch.close();
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', onVisibility);
+  };
+}
+```
+
+Loading a world can freeze a page for many seconds. Let the scheduler's `loadMs` decide who failed to load, and relax the connection layer's heartbeat timeout meanwhile (Pocket War calls `session.setLinkTimeout(loadMs + 5000)` at the start and `setLinkTimeout(null)` once `phase` leaves `'loading'`).
+
+## Reason codes
+
+Games turn these codes into their own text.
+
+| Code | Type | Meaning |
+|------|------|---------|
+| `left` | `DropReason` | The peer left or its connection was lost (also: an old host announced by its successor, a member that never reported to a new host). As `selfDropped`: this peer lost the host (it was the only one cut off). Unknown codes from the wire are read as `left`. |
+| `desync` | `DropReason` | Its checksum differed from the host's. |
+| `stall` | `DropReason` | It blocked everyone and made no progress for `stallMs`. |
+| `load` | `DropReason` | It was not ready within `loadMs`. |
+| `isolated` | `SelfDropReason` only | This peer became host, but no other member reported within `migrateMs` (it cannot tell "everyone else left at once" from "I am cut off", so it leaves). Two-peer matches are not affected. |
+| `hidden` | `SelfDropReason` only | The page stayed in the background for `silentMs` or longer. |
+
+## Parameters
+
+Every peer in a match must use the same values. Defaults are Pocket War's. `lockstepOptions()` and the `Lockstep` constructor throw a `RangeError` when `turnTicks`, `turnMs`, `lead`, `keepTurns`, `lagTurns`, `checkTurns`, `maxFrameSteps` or `turnBytes` is not a positive finite integer, when any other option is not a non-negative finite number, or when `keepTurns` is not greater than `lead`.
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `turnTicks` | 3 | Simulation slots per turn. A paused world still consumes slots. |
+| `turnMs` | 100 | Beat length (ms): one turn per beat. Match it to `turnTicks` × your step length. |
+| `lead` | 2 | Turns sent ahead of the beat; commands run about `lead` turns after issue. |
+| `keepTurns` | 600 | Recent turns kept for resending during migration. |
+| `lagTurns` | 8 | The host halts while someone is more than this many turns behind. |
+| `waitShowMs` | 600 | Accumulated halt time before `waiting` is shown. |
+| `waitKeepMs` | 1500 | Members that blocked this recently stay in `waiting`. |
+| `waitBeatMs` | 500 | Wait-list broadcast interval while halted (also the host heartbeat). |
+| `stallMs` | 10000 | A blocker without progress this long is dropped (`stall`). |
+| `silentMs` | 10000 | Host silence before members drop the host; background time before `hidden`. |
+| `staleMs` | 1500 | How long a rival host claim is held while our host may still speak. |
+| `migrateMs` | 5000 | Time a new host waits for member reports. |
+| `checkTurns` | 10 | Checksums compared at the end of turn n when (n + 1) is a multiple of this. |
+| `frozenMs` | 2000 | A gap between `update` calls above this means this peer was frozen; timers are not charged for it. |
+| `loadMs` | 60000 | Loading deadline; peers not ready are dropped (`load`). |
+| `loadBeatMs` | 500 | Loading-status broadcast interval (also the host heartbeat). |
+| `turnBytes` | 40000 | Command bytes per turn; the rest waits. Keep it below your transport's message limit (64 KB in `@pocketrts/net`). |
+| `entryBytes` | 32 | Per-command overhead counted toward `turnBytes`. |
+| `maxFrameSteps` | 24 | Upper bound of `frameSteps` per frame. |
+
+`frameSteps(acc, dt, avail, options)` advances by accumulated time, takes extra steps when more than `catchupSlots(options)` = (lead + 1) × turnTicks slots are in hand, and never builds up debt while starved.
+
+## How it works
+
+- Turn n's commands run in its first slot. At the start the host sends turns 0..`lead`, then one turn per beat, so peers normally hold `lead` turns of margin.
+- Members send commands to the host at any time with a per-member sequence number; the host puts them in the next turn. Members keep unconfirmed commands and resend them after a migration; the host deduplicates by sequence number.
+- Each peer reports finished turns. The host halts while someone lags more than `lagTurns`; the wait list goes to everyone after `waitShowMs`.
+- The host's verdicts travel inside turns (`drop`), so every peer applies them at the same point in the command stream, together with the `dropCommands` inserted in that turn.
+- When the host goes, the connection layer picks the next host (Pocket War: the lowest remaining id). The new host asks everyone for their last turn, fills the gaps, announces the old host's drop, and continues. A peer that only lost its own link to the host is told `stale` by the others and leaves.
+
+## Limitations
+
+- Determinism is your job: the scheduler only guarantees that every peer runs the same commands in the same slot. Use checksums to catch divergence; a diverging peer is dropped, it is never resynchronized.
+- No late join, no reconnect, no spectator catch-up from a snapshot.
+- The connection layer must provide reliable, ordered delivery per peer pair, detect lost peers (`memberLost`) and choose the same new host on every peer (`hostChanged`).
+- With three or more peers, if all others really drop at the same moment, the new host leaves (`isolated`) instead of continuing alone.
+- Commands are strings and travel inside JSON; encode binary data with `bytesToText`. A single command larger than `turnBytes` still goes out alone in one turn, and may exceed the transport's limit.
+- Membership is fixed at the start; members can only leave.
+
+## Migrating from Pocket War
+
+How Pocket War's scheduler maps onto this package is in [docs/netplay/pocket-war-migration.md](../../docs/netplay/pocket-war-migration.md).

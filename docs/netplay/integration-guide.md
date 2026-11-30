@@ -1,0 +1,105 @@
+# Adding online play to a new game
+
+How to put a new browser game on the Pocket RTS netplay layer. The working reference is [`apps/netplay-demo`](../../apps/netplay-demo): every snippet below is taken from it.
+
+## The three pieces
+
+| Piece | What it is | Where it runs |
+|-------|------------|---------------|
+| [`apps/signal`](../../apps/signal) (`@pocketrts/signal`, private) | The signaling service. It keeps each game's room list per network, hands out room codes, checks passwords and passes WebRTC handshakes between a joiner and the host. One deployment serves many games, each in its own lobby at `${signalUrl}/${game}`. | Node (development, self-hosting) or Cloudflare Workers |
+| [`@pocketrts/net`](../../packages/net) | The client: signaling client, room session over a full mesh of WebRTC data channels, named `channels()` over one session, and `HostState`, a host-authoritative state store that survives a host change. | Browser |
+| [`@pocketrts/lockstep`](../../packages/lockstep) (optional) | A deterministic lockstep turn scheduler. Pure logic, no network code: you route its messages over a channel. | Browser |
+
+A game always needs the service and `@pocketrts/net`. It adds `@pocketrts/lockstep` only for a deterministic simulation.
+
+## When to use lockstep
+
+Use `@pocketrts/lockstep` only when **every peer runs the same deterministic simulation and only commands are exchanged**: bit-identical results from the same commands (no `Math.random` without a shared seed, no wall-clock reads, deterministic iteration order, carefully controlled floating point). In return bandwidth stays tiny whatever the size of the world. The price: the match runs at the pace of the slowest device, commands take effect about 0.2 s after they are issued, and a dropped peer cannot come back.
+
+For everything else (turn-based games, card games, lobbies, menus, anything where one peer can own the state) use `HostState`: the host holds the whole state, members send requests, the host applies them and broadcasts the result. Most games use `HostState` for the room and lockstep for the match, as the demo does.
+
+## Minimal usage
+
+1. **Config.** Build a `NetConfig` from your bundler's environment ([`src/config.ts`](../../apps/netplay-demo/src/config.ts)):
+
+   ```ts
+   export const config: NetConfig = {
+     signalUrl: import.meta.env.VITE_SIGNAL_URL || `ws://${location.hostname || 'localhost'}:8787`,
+     game: 'demo',
+     version: import.meta.env.VITE_BUILD_VERSION || 'dev',
+   };
+   ```
+
+2. **Lobby.** Keep a `SignalClient` of your own while the lobby is on screen, call `watch()` and render `onRooms`. Close it when you enter a room.
+3. **Create or join.** `createRoom(browserRoomDeps(config), { name, hostName, max, password })` or `joinRoom(browserRoomDeps(config), { code } | { room }, name, password)`. Both reject with a `JoinError` whose `reason` is a code.
+4. **Channels, synchronously.** Right after the promise resolves, before any other `await`, open every channel you will use. A message for a channel that is not open yet is dropped.
+
+   ```ts
+   const mux = channels(session);
+   const state = new HostState<RoomData, RoomRequest>(mux.channel('room'), hooks);
+   const chat = mux.channel('chat');
+   const lockstepCh = mux.channel('lockstep');
+   ```
+
+5. **Room state.** Put everything the room shares (title, seats, teams, ready flags, "the match has started") into one `HostState`. Validate every request in `reduce`, and validate broadcasts in `isState`; `reconcile` aligns the state with the member list after a host change (return `null` from it to skip the new host's broadcast, for example during a match). Keep every hook a pure function: no sending, UI or timers inside, because a new host can compute a transition again; react in `onChange` or in channel callbacks. The host can also change the state by itself with `update(fn)` / `set(state)`. See `roomState()` in [`src/main.ts`](../../apps/netplay-demo/src/main.ts).
+   If seats differ from members (computer players, closed seats), report them with `session.setOccupancy(players, capacity)` from `onChange` on the host: the room list shows them and the host refuses joiners with `full` when no place is left. Show a notice on `onRegisterFailed(reason)`: after a host change or a return from a match the room may stay unlisted for a while (for example `rooms`), and the session retries by itself.
+6. **Match.** When the room state says the match started, every peer calls `session.enterMatch()` and starts its scheduler on the `lockstep` channel. A game that plays several matches in one session closes that channel when its match ends (`close()`) and opens the name again for the next match. [`src/counter.ts`](../../apps/netplay-demo/src/counter.ts) is the "Minimal usage" of the lockstep README in working form: `authorize`, `dropCommands`, `memberLost` / `hostChanged`, the frame loop with `frameSteps`, and checksums.
+
+Run the demo to see it all: two commands in [the demo README](../../apps/netplay-demo/README.md#run).
+
+## Configuration and versions
+
+- `NetConfig` is `{ signalUrl, game, version, iceServers? }`. The packages read no environment variables; your game passes the values.
+- `signalUrl` is the service's **base** address; the client appends `/${game}`. A trailing slash is fine.
+- `game` must be lowercase letters, digits and hyphens (1–32 characters, not starting with a hyphen) **and** registered on the service.
+- `version` must be identical on every peer that may share a room. The service lists rooms of other versions but refuses joins, and the host checks again. For lockstep games the version must change whenever the simulation code can change. Do what Pocket War and the demo do: in a production build, define `VITE_BUILD_VERSION` as a hash of the sources that end up in the bundle plus the lockfile, by POSIX relative path, skipping dot files; let an explicit `VITE_BUILD_VERSION` win; use a fixed `dev` in the dev server. See [`apps/netplay-demo/vite.config.ts`](../../apps/netplay-demo/vite.config.ts). In this monorepo, hash the netplay package sources too, because they are bundled from source.
+- In this monorepo, Vite must resolve workspace packages from source: `resolve: { conditions: ['@pocketrts/source', ...defaultClientConditions] }`. Games that install the packages from npm need nothing special.
+
+## Reason codes and text
+
+The packages contain no user-facing text. Every failure is a string code, and the game keeps a table of its own words, typed as `Record<Code, string>` so the compiler reports a missing entry ([`src/text.ts`](../../apps/netplay-demo/src/text.ts)):
+
+| Type | Where it comes from |
+|------|---------------------|
+| `JoinReason` | `JoinError.reason` from `createRoom` / `joinRoom`. `JoinError.member` names the unreachable member for `link`. |
+| `SignalReason` | `RefusedError.reason` from `SignalClient.host()` / `join()` (a subset of `JoinReason`). |
+| `CloseReason` | `RoomSession.onClosed` / `Channel.onClosed`: `left` (you called `leave()`) or `link` (you lost the room). |
+| `DropReason`, `SelfDropReason` | Lockstep `dropped(id, reason)` and `selfDropped(reason)`. |
+
+The meaning of every code is in `docs/product/netplay-rooms.md` ("Reason codes") and `docs/product/netplay-lockstep.md` ("Reason codes"). Three cases surprise people:
+
+- A **game the service does not serve** fails as `game`: a malformed id at once without connecting, a well-formed but unregistered one as soon as the service closes the connection with 4003. The client then stops reconnecting, so a lobby screen should show the `game` text rather than a "retrying…" hint. A lobby that only watches the room list never sees a request fail: check `SignalClient.gameRefused`, or listen to `onGameRefused`, which fires once when the service closes the connection with 4003.
+- `limits` means the room size passed to `createRoom` is outside the game's registered limits. Read them from `SignalClient.limits` (told by the service after connecting) rather than hard-coding them.
+- `link` means two devices could not connect directly (NAT type, client isolation on the router). There is no relay to fall back on.
+
+## Registering the game and deploying
+
+1. Pick a game id. Add it to the Node service while developing: `SIGNAL_GAMES='{"demo":{},"my-game":{"maxPlayers":4}}' pnpm --filter @pocketrts/signal dev` (or `--games <file>`). Per-game limits are `maxPlayers`, `minPlayers` and `roomsPerNet`.
+2. For production, add the id to `vars.GAMES` in `apps/signal/wrangler.jsonc` and deploy the Worker by hand. The steps, the costs and the constraints not to break are in the [signaling service README](../../apps/signal/README.md) ("Game registry", "Deploy to Cloudflare").
+3. Build the game with `VITE_SIGNAL_URL=wss://pocketrts-signal.<subdomain>.workers.dev` (the base address, without the game id).
+4. Check with two real devices on the same network: host, see the room in the list, join by code, exchange a message.
+
+Removing a game from the registry refuses new connections to it with close code 4003; its clients then fail with `game` and stop reconnecting.
+
+## Design choices
+
+- **Matchmaking only, no relay.** The service never carries game data, which keeps it within the free Cloudflare plan: each game's lobby is one hibernating Durable Object, heartbeats are answered without waking it, and members disconnect from it when the match starts.
+- **STUN only, no TURN.** Devices behind symmetric NAT, some mobile networks and some corporate networks cannot link. A game that runs its own TURN server can pass it in `NetConfig.iceServers`.
+- **Full mesh.** Every member links to every other member (28 links for 8 players), so rooms stay small and any member can become host.
+- **Different versions never share a room.** This is what makes lockstep safe and saves every game from protocol negotiation.
+- **Same network = same public address.** The room list shows only rooms whose host has the caller's public IPv4 address or IPv6 /64. Other rooms are reached by code.
+
+## Trust model and known limits
+
+Read `docs/product/netplay-overview.md` ("Trust model", "Known limits") before designing the game's online rules. In short:
+
+- Members trust each other: validate every message (`reduce`, `isState`, lockstep `authorize`, your own handlers). The host's word wins.
+- A room is protected only by knowing its code or id and the optional password, and every member can read the password.
+- No reconnect, no joining mid-match, and some networks cannot connect at all.
+- The room code changes whenever the room is registered again, and only the host knows it.
+
+The exact behaviour of the service, the room session, `HostState` and the scheduler, with every default and limit, is in `docs/product/netplay-signaling.md`, `docs/product/netplay-rooms.md` and `docs/product/netplay-lockstep.md`.
+
+## Publishing the packages
+
+Games outside this repository install `@pocketrts/net` and `@pocketrts/lockstep` from npm. They are prepared but not published; the owner publishes them by hand following [publishing.md](publishing.md). Publishing needs the `@pocketrts` organization on npm.

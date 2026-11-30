@@ -1,0 +1,22 @@
+// Cloudflare Workers configuration of the signaling service. Local: pnpm --filter @pocketrts/signal dev:worker;
+// deploy: pnpm --filter @pocketrts/signal deploy (after `pnpm exec wrangler login`). See README.md.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Never rename this to pocket-war-signal: that is Pocket War's own, separately deployed service.
+  "name": "pocketrts-signal",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-27",
+  "durable_objects": {
+    // One Lobby object per game (idFromName(game)), holding that game's connections and rooms
+    "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }]
+  },
+  // The free plan only offers SQLite-backed Durable Objects; the service writes no storage, room state lives in
+  // each connection's attachment
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }],
+  "vars": {
+    // Game registry (allowlist): JSON object of game id → limits (maxPlayers, minPlayers, roomsPerNet; missing fields
+    // use 8, 2, 8). Connections to unlisted games are accepted and closed at once with close code 4003 (CLOSE.game).
+    "GAMES": "{\"demo\":{}}"
+  },
+  "observability": { "enabled": false }
+}

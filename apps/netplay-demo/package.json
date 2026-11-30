@@ -1,0 +1,25 @@
+{
+  "name": "@pocketrts/netplay-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimal browser demo of the Pocket RTS netplay layer: rooms, chat, host-authoritative state and a lockstep counter",
+  "license": "MIT",
+  "author": "Junjie Bai <bjj19851010@gmail.com>",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "pnpm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "e2e": "node scripts/e2e.mjs"
+  },
+  "dependencies": {
+    "@pocketrts/lockstep": "workspace:*",
+    "@pocketrts/net": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "playwright-core": "1.64.0",
+    "vite": "7.3.8"
+  }
+}

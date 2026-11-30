@@ -1,0 +1,155 @@
+# Netplay: signaling service
+
+The signaling service (`apps/signal`) does matchmaking for every game on the netplay layer: it keeps each game's room list per network, hands out room codes, checks room passwords, and passes WebRTC handshake messages between a joiner and the room's host. It never relays game data. It runs on Node or on Cloudflare Workers with the same behaviour. Terms (game id, network, room id, room code, room phase) are defined in `docs/product/netplay-overview.md` "Terms".
+
+## Lobbies per game
+
+- One deployment serves several games. A client connects with a WebSocket to `${signalUrl}/${game}`; the game id is the **last non-empty path segment**, so the service may sit under a base path and a trailing slash is tolerated.
+- Each game has its own lobby: its own room table, room codes, network room lists and limits. Rooms, codes and room ids of one game do not exist for another game.
+- A game id is 1–32 characters of lowercase letters, digits and hyphens, not starting with a hyphen (`GAME_ID = /^[a-z0-9][a-z0-9-]{0,31}$/`).
+- A WebSocket upgrade to a game that is not registered, or to a path whose last segment is not a valid game id, is **accepted and closed at once with close code 4003** (`CLOSE.game`, reason `game`); nothing is sent before the close. Browsers cannot read the HTTP status of a refused upgrade, but they do see a close code, so clients can tell an unserved game from a network failure and stop reconnecting (`SignalClient` in `@pocketrts/net` then fails requests with `game` and reports it through `gameRefused` / `onGameRefused`, which a lobby that only watches the room list can show). On Workers this happens in the Worker itself: no lobby is woken and no Durable Object duration is billed.
+- Any request that is not a WebSocket upgrade gets HTTP 200 with the text `pocketrts signal`.
+
+## Game registry
+
+The registry is an allowlist mapping each game id to that game's limits. Missing fields use the defaults.
+
+| Limit | Default | Meaning |
+|-------|---------|---------|
+| `maxPlayers` | 8 | Largest room size (`max`) a host may ask for. |
+| `minPlayers` | 2 | Smallest room size a host may ask for. |
+| `roomsPerNet` | 8 | Rooms allowed at once per network in this game. |
+
+```json
+{ "demo": {}, "duel": { "maxPlayers": 2, "roomsPerNet": 4 } }
+```
+
+- Every limit must be a positive integer, no other fields are allowed, game ids must be valid, and `minPlayers` must not exceed `maxPlayers` after defaults.
+- Node: the registry comes from `--games <file>` (JSON file), else the `SIGNAL_GAMES` environment variable (JSON), else the development default `{"demo":{}}`. An invalid registry stops the service at startup.
+- Workers: the registry is `vars.GAMES` (a JSON string) in `apps/signal/wrangler.jsonc`. While it is invalid, every WebSocket upgrade is answered with HTTP 500 (`invalid games config`).
+- Removing a game from the registry refuses new connections to it with close code 4003.
+
+## Networks and the room list
+
+- The service groups connections by network key, computed from the client's public address: an IPv4 address as a whole; an IPv6 address by its first 64 bits; an IPv4-mapped IPv6 address as the IPv4 address. A connection whose address is missing or cannot be parsed gets a network of its own.
+- Client address: on Workers the `CF-Connecting-IP` header; on Node the socket's remote address, or the first `X-Forwarded-For` entry when started with `TRUST_PROXY=1` (only behind a trusted reverse proxy).
+- After `watch`, a connection receives the full room list of its network at once and again every time it changes (a room registered, withdrawn, or its players, capacity or state updated). `unwatch` stops the updates.
+- Each room list entry (`RoomInfo`):
+
+| Field | Meaning |
+|-------|---------|
+| `room` | Room id, usable to join. |
+| `name`, `hostName` | Room name and host name as registered. |
+| `players` | Places taken, as last reported by the host; 1 until the host reports. |
+| `max` | Places offered: the capacity last reported by the host, else the `max` given when hosting. |
+| `state` | `lobby` (room phase, joinable) or `playing` (match phase). |
+| `version` | The host's version. Rooms of other versions are listed but cannot be joined. |
+| `locked` | The room has a password. |
+
+## Hosting a room
+
+- A connection must send `hello` with its version before hosting or joining; otherwise it is refused with `no-hello`. A `hello` whose version is empty or longer than 32 characters is refused with `text` and leaves the connection without a version.
+- The service answers every `hello` with the game's limits (`limits`: `maxPlayers`, `minPlayers`, `roomsPerNet`, defaults filled in), so clients can check a room size before hosting. This adds an outgoing message only; outgoing messages are not billed as requests and the lobby is already awake for the `hello`.
+- `host` carries the room name, host name, `max` and an optional password. `max` must be a number (anything else is a malformed message and closes the connection). A `max` that is not an integer within the game's `minPlayers`..`maxPlayers` is refused with `limits`; the connection stays open. (Closing the connection would make a client reconnect and register the same room again.)
+- A connection hosts at most one room. A `host` from a connection that already hosts one withdraws that room first, before any check, and then registers a new one (new room id and new code); if the request is refused (`no-hello`, `text`, `limits`, `rooms`), the connection is left with no room. The client forgets its room on a refusal too. The withdrawn room does not count against `roomsPerNet`.
+- When the network already has `roomsPerNet` rooms in this game, hosting is refused with `rooms`. The connection stays open and can still watch and join, and may host later.
+- On success the host receives `hosted` with the room id and the room code.
+- A room lives as long as its host's connection. When that connection closes, the room is withdrawn: it leaves the list, and joiners still handshaking with it receive `gone`.
+- `update` reports places taken (`players`, at least 1), the room state (`lobby` or `playing`) and optionally the capacity (`seats`, at least 1). An `update` whose values are out of range (not whole numbers of at least 1, above the `max` given when hosting, or an unknown state) is dropped and changes nothing; the connection stays (an `update` has no answer, and a disconnect would only make the client reconnect and report the same values). Fields of the wrong type are a malformed message. An `update` from a connection without a room is ignored.
+
+## Room codes and room ids
+
+- A room code is 6 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, O, 1, I, L), unique within the game while the room exists.
+- Codes are matched ignoring case, whitespace and hyphens (`k7q-2mx` finds `K7Q2MX`).
+- A room id is 10 characters of lowercase letters and digits, unique within the game.
+- Both are assigned at registration. A room registered again (by a new host, by a host returning from a match, or after its host reconnects) gets a new id and a new code; the old ones stop resolving.
+
+## Joining a room
+
+A `join` names the room by id or by code (exactly one of them) and may carry a password. The service checks, in this order, and refuses with the first reason that applies:
+
+| Check | Refusal |
+|-------|---------|
+| The connection sent `hello` | `no-hello` |
+| The room exists in this game and is not the connection's own room | `no-room` |
+| The host's version equals the joiner's | `version` |
+| The room is in the room phase | `playing` |
+| Places taken < capacity (capacity: last reported `seats`, else `max`) | `full` |
+| The password matches (rooms with a password only) | `password` |
+
+When every check passes, the host receives `peer` (the joiner's connection id) and the joiner receives `joining` (the room id and the host's connection id). The two then exchange WebRTC handshake messages through the service. The service's checks are advisory: the host checks version, capacity and phase again itself.
+
+### Refusal reasons
+
+`RefuseReason`, the reasons the service sends in `refused`:
+
+| Code | Meaning |
+|------|---------|
+| `no-hello` | The connection has not sent `hello` yet. |
+| `no-room` | No such room (or it was withdrawn), or it is the connection's own room. |
+| `full` | Places taken have reached the capacity. |
+| `playing` | The room is in the match phase. |
+| `password` | Wrong password. |
+| `version` | The room's host runs a different version. |
+| `rooms` | Hosting only: the network already has as many rooms as the game allows. |
+| `limits` | Hosting only: `max` is not an integer within the game's `minPlayers`..`maxPlayers`. |
+| `text` | A text field of `hello`, `host` or `join` (version, room name, host name, password, room id, room code) is empty where it must not be, or longer than 32 characters. Checked after `no-hello` and before every other check; a too long password does not count as a wrong one. |
+
+## Room passwords
+
+- An empty password means no password.
+- The service stores only `sha256(salt + password)` with a random salt per room, never the password.
+- Each connection counts consecutive wrong passwords (across rooms). A correct password resets the count. The **5th** wrong password in a row closes the connection with close code 4002 instead of answering `password`; a new connection starts counting from zero.
+
+## Handshake forwarding
+
+- `signal` messages are forwarded only between a host and a connection currently joining that host's room, in either direction. Anything else (unknown target, unrelated connections, a join already withdrawn) is dropped silently.
+- The service does not look into handshake data and never forwards game data.
+
+## Transport limits and disconnects
+
+Global limits, the same for every game (`LIMITS`):
+
+| Limit | Value | When exceeded |
+|-------|-------|---------------|
+| Message size | 16 KiB (UTF-8) | Connection closed, code 4001 |
+| Message rate | Burst of 40, refilled at 10 per second, per connection | Connection closed, code 4001 |
+| Text fields (room name, host name, version, password, room id, code) | 32 characters (UTF-16 code units); name, host name and version at least 1 | Refused with `text`, connection kept |
+| Connection id in `signal` | 1–32 characters | Malformed message |
+| Consecutive wrong passwords | 5 | Connection closed, code 4002 |
+
+- A malformed message (invalid JSON, unknown type, a field of the wrong type, `join` with both or neither of room id and code) or a binary frame closes the connection with code 4000. Content a well-behaved client may get wrong (text lengths, room sizes, counts) is refused or dropped instead, so that a client never reconnects over it.
+- Close codes (`CLOSE`): 4000 `protocol` (malformed message), 4001 `limit` (rate or size exceeded), 4002 `password` (too many wrong passwords), 4003 `game` (the game named by the path is not served; sent right after the upgrade, see "Lobbies per game").
+- Heartbeats do not count against the rate limit.
+
+## Heartbeat
+
+The client sends the text frame `ping`; the service answers `pong`. On Workers the answer is an automatic response that does not wake the lobby, so idle lobbies cost nothing.
+
+## Wire protocol
+
+WebSocket text frames carrying JSON (`@pocketrts/net/protocol`). The game is never named in a message; it is fixed by the connection's path.
+
+Client → service:
+
+| Message | Meaning |
+|---------|---------|
+| `{ t: 'hello', version }` | Introduce the connection with its version. |
+| `{ t: 'host', name, hostName, max, password? }` | Register a room (replaces this connection's previous room). |
+| `{ t: 'update', players, state, seats? }` | Host: report places taken, room state, and capacity. |
+| `{ t: 'watch' }` / `{ t: 'unwatch' }` | Start / stop receiving this network's room list. |
+| `{ t: 'join', room?, code?, password? }` | Ask to join by room id or by code. |
+| `{ t: 'signal', to, data }` | Handshake data for the host or the joiner. |
+
+Service → client:
+
+| Message | Meaning |
+|---------|---------|
+| `{ t: 'hosted', room, code }` | The room is registered. |
+| `{ t: 'rooms', list }` | This network's room list. |
+| `{ t: 'peer', peer }` | Host: someone asks to join; `peer` is its connection id. |
+| `{ t: 'joining', room, peer }` | Joiner: the join was accepted; `peer` is the host's connection id. |
+| `{ t: 'limits', limits }` | Answer to every `hello`: the game's `GameLimits` (`maxPlayers`, `minPlayers`, `roomsPerNet`). Clients that do not know it ignore it. |
+| `{ t: 'refused', reason }` | A host or join request was refused (see "Refusal reasons"). |
+| `{ t: 'signal', from, data }` | Handshake data from the host or the joiner. |
+| `{ t: 'gone', room }` | Joiner: the room being joined was withdrawn (its host disconnected). |

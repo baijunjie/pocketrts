@@ -1,0 +1,328 @@
+#!/usr/bin/env node
+/**
+ * End-to-end check of the demo in a real Chrome, over a real local signaling service and real WebRTC links.
+ * Not part of `pnpm test`: run `CHROME_PATH=/path/to/chrome pnpm --filter @pocketrts/netplay-demo e2e`.
+ *
+ * Starts the Node signaling service and a Vite dev server on free ports, opens three isolated browser contexts,
+ * and checks: hosting with a password, the room list, joining by code and from the list (wrong password first),
+ * chat both ways, HostState changes seen alike, host migration in the room phase after the host's page closes,
+ * the lockstep counter showing the same count and checksum on both remaining pages, room sizes following the
+ * service limits, the name field locked in a room, leaving shown as a notice, a long default room name cut to fit, and
+ * (from a second dev server built with VITE_GAME) a page whose game the service does not serve.
+ * Everything it starts is stopped before it exits. Screenshots go to E2E_OUT (default: a temp directory).
+ *
+ * Environment: CHROME_PATH (required), E2E_OUT, HEADED=1 to watch.
+ */
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { createServer as createNetServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { createServer as createViteServer } from 'vite';
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = resolve(appDir, '../..');
+const chromePath = process.env.CHROME_PATH;
+const outDir = process.env.E2E_OUT || join(tmpdir(), 'pocketrts-netplay-e2e');
+const TIMEOUT = 30_000;
+
+if (!chromePath) {
+  console.error('Set CHROME_PATH to a Chrome or Chromium executable.');
+  process.exit(2);
+}
+
+function freePort() {
+  return new Promise((ok, fail) => {
+    const s = createNetServer();
+    s.once('error', fail);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => ok(port));
+    });
+  });
+}
+
+function startSignal(port) {
+  const child = spawn('pnpm', ['--filter', '@pocketrts/signal', 'dev'], {
+    cwd: repoRoot,
+    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true, // own process group, so pnpm and its children stop together
+  });
+  const ready = new Promise((ok, fail) => {
+    const timer = setTimeout(() => fail(new Error('signaling service did not start')), TIMEOUT);
+    let out = '';
+    const onData = d => {
+      out += d;
+      if (out.includes('listening')) {
+        clearTimeout(timer);
+        ok();
+      }
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', d => process.stderr.write(`[signal] ${d}`));
+    child.once('exit', code => {
+      clearTimeout(timer);
+      fail(new Error(`signaling service exited (${code}): ${out}`));
+    });
+  });
+  const stop = () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    try {
+      process.kill(-child.pid, 'SIGTERM');
+    } catch {
+      // already gone
+    }
+  };
+  return { ready, stop };
+}
+
+let step = 0;
+function ok(text) {
+  console.log(`  ok ${++step} - ${text}`);
+}
+
+function assertEqual(actual, expected, text) {
+  if (actual !== expected) throw new Error(`${text}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+
+const text = (page, sel) => page.locator(sel).innerText();
+
+async function openPage(browser, name) {
+  const context = await browser.newContext({ viewport: { width: 640, height: 900 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(TIMEOUT);
+  page.on('pageerror', e => console.error(`[${name}] page error: ${e.message}`));
+  page.on('console', m => {
+    if (m.type() === 'error' || m.type() === 'warning') console.error(`[${name}] ${m.type()}: ${m.text()}`);
+  });
+  await page.goto(baseUrl);
+  await page.fill('#name', name);
+  return { context, page };
+}
+
+/** Wait until every page shows the same text in `sel`, and return it. */
+async function sameText(pages, sel, accept = () => true) {
+  const deadline = Date.now() + TIMEOUT;
+  let seen = [];
+  while (Date.now() < deadline) {
+    seen = await Promise.all(pages.map(p => text(p, sel)));
+    if (seen.every(t => t === seen[0]) && accept(seen[0])) return seen[0];
+    await new Promise(r => setTimeout(r, 100));
+  }
+  throw new Error(`${sel} differs: ${JSON.stringify(seen)}`);
+}
+
+let baseUrl = '';
+const signalPort = await freePort();
+const webPort = await freePort();
+const signal = startSignal(signalPort);
+let vite;
+let unregisteredVite;
+let browser;
+let failed = false;
+const stopAll = async () => {
+  await browser?.close().catch(() => {});
+  await vite?.close().catch(() => {});
+  await unregisteredVite?.close().catch(() => {});
+  signal.stop();
+};
+process.once('SIGINT', () => void stopAll().then(() => process.exit(130)));
+
+try {
+  await signal.ready;
+  process.env.VITE_SIGNAL_URL = `ws://127.0.0.1:${signalPort}`;
+  vite = await createViteServer({
+    root: appDir,
+    configFile: join(appDir, 'vite.config.ts'),
+    logLevel: 'warn',
+    server: { host: '127.0.0.1', port: webPort, strictPort: true },
+  });
+  await vite.listen();
+  baseUrl = `http://127.0.0.1:${webPort}/`;
+  console.log(`signal ws://127.0.0.1:${signalPort}/demo, page ${baseUrl}`);
+
+  browser = await chromium.launch({
+    executablePath: chromePath,
+    headless: process.env.HEADED !== '1',
+    // Plain host candidates, so two contexts of one browser link without mDNS resolution
+    args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
+  });
+  const a = await openPage(browser, 'Alice');
+  const b = await openPage(browser, 'Bob');
+
+  // Host a room with a password
+  await a.page.fill('#room-name', 'E2E room');
+  await a.page.fill('#room-password', 'secret');
+  await a.page.click('#create');
+  await a.page.locator('#room').waitFor();
+  const code = await a.page.locator('#room-code').innerText();
+  if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error(`unexpected room code ${code}`);
+  ok(`Alice created a room, code ${code}`);
+
+  // The room shows up in the other page's list
+  const listed = b.page.locator('#rooms li', { hasText: 'E2E room' });
+  await listed.waitFor();
+  if (!(await listed.innerText()).includes('locked')) throw new Error('room not shown as locked');
+  ok('Bob sees the room in the list (locked)');
+
+  // Join by code
+  await b.page.fill('#code', code);
+  await b.page.fill('#join-password', 'secret');
+  await b.page.click('#join-code');
+  await b.page.locator('#room').waitFor();
+  for (const p of [a.page, b.page]) await p.locator('#members li').nth(1).waitFor();
+  assertEqual(await text(b.page, '#members li[data-member="0"] .badge.host'), 'host', 'Bob sees Alice as host');
+  assertEqual(await b.page.locator('#name').isDisabled(), true, 'name field disabled in the room');
+  ok('Bob joined by code; both see two members, Alice marked host; the name field is disabled in the room');
+
+  // Chat both ways
+  await a.page.fill('#chat-input', 'hello from Alice');
+  await a.page.click('#send');
+  await b.page.locator('#chat li', { hasText: 'Alice: hello from Alice' }).waitFor();
+  await b.page.fill('#chat-input', 'hi from Bob');
+  await b.page.click('#send');
+  await a.page.locator('#chat li', { hasText: 'Bob: hi from Bob' }).waitFor();
+  ok('chat messages arrive both ways');
+
+  // Host-authoritative state: host renames the room, a member toggles ready
+  await a.page.fill('#title-input', 'Renamed by host');
+  await a.page.click('#set-title');
+  await sameText([a.page, b.page], '#title', t => t === 'Renamed by host');
+  await b.page.click('#ready');
+  for (const p of [a.page, b.page]) await p.locator('#members li[data-member="1"] .badge.ready').waitFor();
+  ok('HostState: title and ready flag identical on both pages');
+
+  // A third page: wrong password first, then join from the list
+  const c = await openPage(browser, 'Carol');
+  await c.page.waitForFunction(() => [...document.querySelectorAll('#room-max option')].map(o => o.textContent).join() === '2,3,4,5,6,7,8');
+  ok('room sizes offered follow the service limits (2–8)');
+  await c.page.locator('#rooms li', { hasText: 'E2E room' }).waitFor();
+  await c.page.fill('#join-password', 'wrong');
+  await c.page.locator('#rooms li', { hasText: 'E2E room' }).locator('button').click();
+  await c.page.locator('#error', { hasText: 'Wrong password.' }).waitFor();
+  ok('Carol is refused with the demo\'s text for "password"');
+  await c.page.fill('#join-password', 'secret');
+  await c.page.locator('#rooms li', { hasText: 'E2E room' }).locator('button').click();
+  await c.page.locator('#room').waitFor();
+  for (const p of [a.page, b.page, c.page]) await p.locator('#members li').nth(2).waitFor();
+  await sameText([b.page, c.page], '#title', t => t === 'Renamed by host');
+  ok('Carol joined from the list and received the room state');
+
+  // Host migration in the room phase: close the host's page
+  await a.context.close();
+  for (const p of [b.page, c.page]) {
+    await p.locator('#members li').nth(1).waitFor();
+    await p.locator('#members li[data-member="1"] .badge.host').waitFor();
+    await p.waitForFunction(() => document.querySelectorAll('#members li').length === 2);
+  }
+  assertEqual(await text(b.page, '#role'), 'You are the host.', 'Bob is host');
+  await b.page.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('#room-code')?.textContent ?? ''));
+  const newCode = await b.page.locator('#room-code').innerText();
+  await sameText([b.page, c.page], '#title', t => t === 'Renamed by host');
+  ok(`after Alice closed her page Bob is host on both pages, state kept, room registered again (${newCode})`);
+  await b.page.fill('#title-input', 'New host title');
+  await b.page.click('#set-title');
+  await sameText([b.page, c.page], '#title', t => t === 'New host title');
+  ok('HostState keeps working under the new host');
+
+  // Lockstep counter
+  await b.page.click('#start');
+  for (const p of [b.page, c.page]) await p.locator('#match').waitFor();
+  await sameText([b.page, c.page], '#match-status', t => t.startsWith('running'));
+  for (let i = 0; i < 5; i++) {
+    await b.page.click('#add');
+    await c.page.click('#double');
+    await c.page.click('#add');
+  }
+  await b.page.click('#double');
+  // Wait until both pages agree and nothing changes for a while (every command applied)
+  let count = '';
+  let check = '';
+  for (let stable = 0, deadline = Date.now() + TIMEOUT; stable < 10; ) {
+    if (Date.now() > deadline) throw new Error('counter did not settle');
+    const now = await Promise.all([b.page, c.page].flatMap(p => [text(p, '#count'), text(p, '#check')]));
+    const agree = now[0] === now[2] && now[1] === now[3] && now[0] !== '0';
+    stable = agree && now[0] === count && now[1] === check ? stable + 1 : 0;
+    [count, check] = now;
+    await new Promise(r => setTimeout(r, 150));
+  }
+  const slots = await Promise.all([b.page, c.page].map(p => text(p, '#slot')));
+  if (slots.some(s => Number(s) < 30)) throw new Error(`simulation did not advance: ${slots}`);
+  ok(`lockstep counter: both pages show count ${count}, checksum ${check} (slots ${slots.join(' / ')})`);
+  await sameText([b.page, c.page], '#match-status', t => t.startsWith('running'));
+  ok('no peer was dropped (checksums compared by the scheduler agreed)');
+
+  mkdirSync(outDir, { recursive: true });
+  const shots = [];
+  for (const [name, p] of [['bob', b.page], ['carol', c.page]]) {
+    const file = join(outDir, `netplay-e2e-${name}.png`);
+    await p.screenshot({ path: file, fullPage: true });
+    shots.push(file);
+  }
+  // Side by side, in a scratch page of the same browser
+  const imgs = await Promise.all([b.page, c.page].map(p => p.screenshot({ fullPage: true })));
+  const sheet = await (await browser.newContext({ viewport: { width: 1300, height: 900 } })).newPage();
+  await sheet.setContent(
+    `<body style="margin:0;display:flex;gap:20px;background:#888">${imgs.map(i => `<img style="width:640px" src="data:image/png;base64,${i.toString('base64')}">`).join('')}</body>`,
+  );
+  const both = join(outDir, 'netplay-e2e.png');
+  await sheet.screenshot({ path: both, fullPage: true });
+  console.log(`screenshots: ${[both, ...shots].join(', ')}`);
+
+  // Leaving on purpose is a plain notice, not an error; the name can be changed again in the lobby
+  await c.page.click('#leave');
+  await c.page.locator('#lobby').waitFor();
+  assertEqual(await text(c.page, '#notice'), 'You left the room.', 'notice after leaving');
+  assertEqual(await text(c.page, '#error'), '', 'no error after leaving');
+  assertEqual(await c.page.locator('#name').isDisabled(), false, 'name field enabled in the lobby');
+  ok('Carol left: "You left the room." shown as a notice, no error, name editable again');
+
+  // The default room name is cut to the service's text limit
+  await c.page.fill('#name', 'C'.repeat(32));
+  await c.page.fill('#room-name', '');
+  await c.page.click('#create');
+  await c.page.locator('#room').waitFor();
+  assertEqual(await text(c.page, '#title'), `${'C'.repeat(32)}'s room`.slice(0, 32), 'default room name');
+  ok('a default room name from a 32-character player name is cut to 32 characters and accepted');
+
+  // A game id the service does not serve: a second dev server built with VITE_GAME, same signaling service
+  const unregisteredPort = await freePort();
+  process.env.VITE_GAME = 'e2e-unregistered';
+  try {
+    unregisteredVite = await createViteServer({
+      root: appDir,
+      configFile: join(appDir, 'vite.config.ts'),
+      logLevel: 'warn',
+      server: { host: '127.0.0.1', port: unregisteredPort, strictPort: true },
+    });
+    await unregisteredVite.listen();
+  } finally {
+    delete process.env.VITE_GAME;
+  }
+  const d = await (await browser.newContext()).newPage();
+  d.setDefaultTimeout(TIMEOUT);
+  await d.goto(`http://127.0.0.1:${unregisteredPort}/`);
+  await d.locator('#status', { hasText: 'does not serve the game "e2e-unregistered"' }).waitFor();
+  // Still shown after the client would have retried: it does not reconnect, so "Connecting" never comes back
+  await new Promise(r => setTimeout(r, 1500));
+  const status = await text(d, '#status');
+  if (status.includes('Connecting')) throw new Error(`status went back to connecting: ${status}`);
+  for (const id of ['room-name', 'room-password', 'room-max', 'create', 'code', 'join-password', 'join-code']) {
+    assertEqual(await d.locator(`#${id}`).isDisabled(), true, `#${id} disabled`);
+  }
+  // Set at startup from LIMITS.textLen (32), not written in the page
+  for (const id of ['name', 'room-name', 'room-password', 'join-password']) {
+    assertEqual(await d.locator(`#${id}`).getAttribute('maxlength'), '32', `#${id} maxlength`);
+  }
+  ok('a page with an unregistered game id shows the demo\'s "game" text instead of "Connecting", with every create and join control disabled');
+  console.log(`all ${step} checks passed`);
+} catch (e) {
+  failed = true;
+  console.error(`not ok - ${e instanceof Error ? e.stack : e}`);
+} finally {
+  await stopAll();
+}
+process.exit(failed ? 1 : 0);

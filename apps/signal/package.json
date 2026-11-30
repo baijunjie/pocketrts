@@ -1,0 +1,28 @@
+{
+  "name": "@pocketrts/signal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Signaling service for Pocket RTS games: room lists, room codes and WebRTC handshakes, on Node or Cloudflare Workers",
+  "license": "MIT",
+  "author": "Junjie Bai <bjj19851010@gmail.com>",
+  "type": "module",
+  "scripts": {
+    "dev": "vite-node --config vitest.config.ts src/node/main.ts --",
+    "dev:worker": "WRANGLER_BUILD_CONDITIONS=@pocketrts/source,workerd,worker,browser wrangler dev",
+    "deploy": "WRANGLER_BUILD_CONDITIONS=@pocketrts/source,workerd,worker,browser wrangler deploy",
+    "build": "pnpm run typecheck && WRANGLER_BUILD_CONDITIONS=@pocketrts/source,workerd,worker,browser wrangler deploy --dry-run --outdir dist",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.test.json",
+    "test": "vitest run --maxWorkers=2"
+  },
+  "dependencies": {
+    "@pocketrts/net": "workspace:*",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261129.1",
+    "@types/node": "22.20.4",
+    "@types/ws": "8.18.2",
+    "vite-node": "3.2.4",
+    "wrangler": "4.169.0"
+  }
+}
