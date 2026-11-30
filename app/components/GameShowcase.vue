@@ -4,7 +4,7 @@ import { site } from '~~/shared/site'
 const { t } = useI18n()
 </script>
 <template>
-  <section id="games" class="games section shell" aria-labelledby="games-title">
+  <section id="games" tabindex="-1" class="games section shell" aria-labelledby="games-title">
     <div class="section-heading"><PhGameController :size="28" weight="duotone"/><h2 id="games-title">{{ t('showcase') }}</h2><span class="rule"/></div>
     <article class="game-card">
       <div class="game-art" aria-hidden="true">

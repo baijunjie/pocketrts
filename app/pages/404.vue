@@ -2,6 +2,7 @@
 import copy from '~~/i18n/locales/en'
 import { site } from '~~/shared/site'
 defineI18nRoute(false)
+definePageMeta({ layout: false })
 const image = site.origin + '/og-image-en.png'
 const alt = [site.name, copy.headline + ' ' + copy.accent, copy.mapAlt].join(' — ')
 useHead({ htmlAttrs: { lang: 'en', dir: 'ltr' } })

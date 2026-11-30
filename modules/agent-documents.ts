@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
 import { defaultLocale, homePath, locales, markdownPath } from '../shared/locales'
 import { principles, questions, site } from '../shared/site'
-import type english from '../i18n/locales/en'
+import english from '../i18n/locales/en'
 
 type Copy = typeof english
 
@@ -34,6 +34,11 @@ export default defineNuxtModule({
       const file = pathToFileURL(resolve(root, 'i18n/locales', locale.file))
       file.searchParams.set('mtime', String((await stat(file)).mtimeMs))
       const { default: copy }: { default: Copy } = await import(file.href)
+      for (const key of Object.keys(english) as (keyof Copy)[]) {
+        if (typeof copy[key] !== 'string' || !copy[key].trim()) {
+          throw new Error(`Missing translation for ${locale.code}: ${key}`)
+        }
+      }
       const canonical = site.origin + homePath(locale.code)
       const md = markdownPath(locale.code)
       const body = homepage(copy, canonical)

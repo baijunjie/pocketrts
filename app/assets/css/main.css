@@ -34,6 +34,9 @@ nav a:hover, .back:hover { color: var(--lime) }
 .lang-button, .menu-button { background: transparent; border: 0; padding: 8px; gap: 7px }
 .lang-button { font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.25 }
 .lang-button svg { flex: none }
+.mobile-language { display: none; position: relative }
+.mobile-language select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
+.mobile-language:focus-within { outline: 3px solid #4f9bc7; outline-offset: 2px }
 .lang-menu, nav.visible { background: #26302b; border: 1px solid #48554b; box-shadow: 0 8px 24px #0003 }
 .lang-menu { position: absolute; inset-inline-end: 0; top: calc(100% + 7px); width: 184px; max-height: min(65dvh, 460px); overflow-y: auto; overscroll-behavior: contain; padding: 5px; z-index: 4 }
 .lang-menu a { justify-content: space-between; padding: 11px; font-size: 14px }
@@ -118,6 +121,8 @@ h3 { font-size: 24px; line-height: 1.2; font-weight: 680; letter-spacing: -.04em
   nav.visible { position: absolute; top: 100%; inset-inline: 0; display: grid; gap: 0; padding: 6px 18px }
   nav a { padding: 13px 4px }
   .lang-wrap { border: 0; padding: 0 }
+  .desktop-language, .lang-menu { display: none }
+  .mobile-language { display: flex; min-height: 44px }
   .menu-button { display: flex }
   .hero-inner { padding-block: 34px 29px; gap: 25px }
   .hero-copy > p { font-size: 16px }
