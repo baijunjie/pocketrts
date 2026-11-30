@@ -3,7 +3,7 @@
  * with the host, and broken links reported to a host that leaves before ruling on them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PING_MISSES, PING_MS, createRoom, joinRoom, type CloseReason, type RoomSession } from '../src/room.js';
+import { PING_MISSES, PING_MS, PLAY_PING_MISSES, createRoom, joinRoom, type CloseReason, type RoomSession } from '../src/room.js';
 import { SignalClient } from '../src/signalClient.js';
 import { World, settle, tick } from './harness.js';
 
@@ -355,5 +355,47 @@ describe('the room size limit', () => {
     expect(b.max).toBe(6);
     expect(() => b.setOccupancy(2, b.max)).not.toThrow();
     expect(() => b.setOccupancy(2, b.max + 1)).toThrow(RangeError);
+  });
+});
+
+describe('members back in the room before a host still in the match', () => {
+  /** Three peers finish a match; P1 and P2 go back to the room, the host P0 stays on its results screen. */
+  async function afterMatch() {
+    const peers = await room(3);
+    for (const p of peers) p.s.enterMatch();
+    await tick(500);
+    for (const p of peers.slice(1)) p.s.backToRoom(signal());
+    return peers;
+  }
+
+  it('a host whose page stalls for 7 s before going back keeps the room: its link is judged by the match limit', async () => {
+    const [p0, p1, p2] = await afterMatch();
+    // Nothing the host sends gets out for 7 s (a frozen page): longer than the room limit, shorter than the match limit
+    const until = Date.now() + 7000;
+    for (const n of ['P1', 'P2']) w.filter('P0', n, () => Date.now() < until);
+    await tick(9000);
+    p0.s.backToRoom(signal());
+    await tick(3000);
+    expectAgreement([p0, p1, p2], 0, [0, 1, 2]);
+  });
+
+  it('a host that vanished in the match is still replaced, once the match limit has passed', async () => {
+    const [p0, p1, p2] = await afterMatch();
+    w.net.cut('P0');
+    await tick(PING_MS * (PING_MISSES + 1));
+    expect(p1.s.host).toBe(0);
+    await tick(PING_MS * (PLAY_PING_MISSES - PING_MISSES + 2));
+    expectAgreement([p1, p2], 1, [1, 2]);
+    void p0;
+  });
+
+  it('once the host says it is back, its link is judged by the room limit again', async () => {
+    const [p0, p1, p2] = await afterMatch();
+    p0.s.backToRoom(signal());
+    await tick(1000);
+    w.net.cut('P0');
+    await tick(PING_MS * (PING_MISSES + 2));
+    expectAgreement([p1, p2], 1, [1, 2]);
+    void p0;
   });
 });

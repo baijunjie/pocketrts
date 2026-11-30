@@ -82,6 +82,9 @@ class FakeDataChannel {
   readyState = 'connecting';
   sent: string[] = [];
   closed = false;
+  bufferedAmount = 0;
+  bufferedAmountLowThreshold = 0;
+  onbufferedamountlow: (() => void) | null = null;
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
@@ -251,6 +254,45 @@ describe('rtcLinkFactory', () => {
     await flush();
     expect(out).toEqual([]);
     expect(pb.ops).toEqual([]);
+  });
+
+  it('close() lets messages still in the send buffer drain first (at most 1 s), sending nothing more meanwhile', async () => {
+    vi.useFakeTimers();
+    try {
+      const a = rtcLinkFactory()(false);
+      const pa = FakePc.instances[0];
+      pa.channel.readyState = 'open';
+      a.send('verdict');
+      pa.channel.bufferedAmount = 120;
+      a.close();
+      expect(pa.closed).toBe(false);
+      expect(pa.channel.closed).toBe(false);
+      a.send('late');
+      expect(pa.channel.sent).toEqual(['verdict']);
+      // Nor is anything received passed on
+      const got: string[] = [];
+      a.onmessage = t => got.push(t);
+      pa.channel.onmessage!({ data: 'late reply' });
+      expect(got).toEqual([]);
+      pa.channel.bufferedAmount = 0;
+      pa.channel.onbufferedamountlow!();
+      expect(pa.closed).toBe(true);
+      expect(pa.channel.closed).toBe(true);
+
+      // A buffer that never drains: closed after 1 s anyway
+      const b = rtcLinkFactory()(false);
+      const pb = FakePc.instances[1];
+      pb.channel.readyState = 'open';
+      pb.channel.bufferedAmount = 64_000;
+      b.close();
+      vi.advanceTimersByTime(999);
+      expect(pb.closed).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(pb.closed).toBe(true);
+      expect(pb.channel.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('an invalid remote description (setting it fails) counts as a failed handshake', async () => {

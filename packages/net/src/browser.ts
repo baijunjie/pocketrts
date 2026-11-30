@@ -41,6 +41,9 @@ export const webSocketFactory: SocketFactory = url => {
  */
 export const DEFAULT_ICE_SERVERS: readonly RTCIceServer[] = Object.freeze([Object.freeze({ urls: 'stun:stun.cloudflare.com:3478' })]);
 
+/** Longest wait (ms) for the send buffer to drain when a link is closed. */
+const CLOSE_DRAIN_MS = 1000;
+
 /** A mutable copy of one ICE server entry (its `urls` array included). */
 const copyIceServer = (s: RTCIceServer): RTCIceServer => ({ ...s, urls: Array.isArray(s.urls) ? [...s.urls] : s.urls });
 
@@ -68,9 +71,11 @@ class RtcLink implements Link {
     this.pc.onconnectionstatechange = () => {
       if (this.pc.connectionState === 'failed' || this.pc.connectionState === 'closed') this.fail();
     };
-    this.dc.onopen = () => this.onopen?.();
+    this.dc.onopen = () => {
+      if (!this.closed) this.onopen?.();
+    };
     this.dc.onmessage = e => {
-      if (typeof e.data === 'string') this.onmessage?.(e.data);
+      if (!this.closed && typeof e.data === 'string') this.onmessage?.(e.data);
     };
     this.dc.onclose = () => this.fail();
     if (initiator) {
@@ -112,12 +117,27 @@ class RtcLink implements Link {
   }
 
   send(text: string): void {
-    if (this.dc.readyState === 'open') this.dc.send(text);
+    if (!this.closed && this.dc.readyState === 'open') this.dc.send(text);
   }
 
+  /**
+   * Closing the connection at once discards what is still in the send buffer, such as a last message sent just
+   * before (a verdict telling the other side why it is dropped): let the buffer drain first, for at most
+   * CLOSE_DRAIN_MS. Nothing is sent, received or reported meanwhile.
+   */
   close(): void {
     this.onclose = null;
-    this.shut();
+    if (this.closed) return;
+    if (this.dc.readyState !== 'open' || this.dc.bufferedAmount === 0) return this.shut();
+    this.closed = true;
+    const done = (): void => {
+      clearTimeout(timer);
+      this.dc.onbufferedamountlow = null;
+      this.release();
+    };
+    const timer = setTimeout(done, CLOSE_DRAIN_MS);
+    this.dc.bufferedAmountLowThreshold = 0;
+    this.dc.onbufferedamountlow = done;
   }
 
   private emit(s: RtcSignal): void {
@@ -135,6 +155,10 @@ class RtcLink implements Link {
   private shut(): void {
     if (this.closed) return;
     this.closed = true;
+    this.release();
+  }
+
+  private release(): void {
     this.dc.close();
     this.pc.close();
   }

@@ -209,6 +209,8 @@ type Wire =
   | { t: 'gone'; id: number }
   | { t: 'joined'; id: number; name: string; nextId: number }
   | { t: 'bye' }
+  /** Member → all: I went back to the room phase after a match (see Peer.inMatch). */
+  | { t: 'room' }
   | { t: 'ping'; s: number }
   | { t: 'pong'; s: number }
   | { t: 'app'; d: unknown };
@@ -222,6 +224,11 @@ interface Peer {
   joined: boolean;
   rtt: number;
   lastSeen: number;
+  /**
+   * In the match phase as far as we know: set for everyone when we enter the match, cleared by its `room` message
+   * when it goes back. Its heartbeat is judged by the match limit meanwhile, even after we went back ourselves.
+   */
+  inMatch?: boolean;
 }
 
 /** Host side: someone joining (handshake through the signaling service). */
@@ -574,6 +581,9 @@ class Room implements RoomSession {
       case 'abort':
         if (this.host === this.self) this.cancelPending(from);
         break;
+      case 'room':
+        p.inMatch = false;
+        break;
       case 'bye':
         this.removePeer(from);
         break;
@@ -921,9 +931,11 @@ class Room implements RoomSession {
       const frozen = now - lastRun > PING_MS * 3;
       lastRun = now;
       if (frozen) for (const p of this.peers.values()) p.lastSeen = Math.max(p.lastSeen, now - PING_MS);
-      const limit = this.linkTimeout ?? PING_MS * (this.state === 'playing' ? PLAY_PING_MISSES : PING_MISSES);
       for (const p of [...this.peers.values()]) {
         if (!p.open) continue;
+        // A peer still in the match may freeze for seconds (building a world, a results screen under load) even
+        // after we went back to the room: judge it by the match limit until it says it is back
+        const limit = this.linkTimeout ?? PING_MS * (this.state === 'playing' || p.inMatch ? PLAY_PING_MISSES : PING_MISSES);
         if (now - p.lastSeen > limit) {
           this.linkLost(p.id);
           continue;
@@ -950,6 +962,7 @@ class Room implements RoomSession {
 
   enterMatch(): void {
     this.state = 'playing';
+    for (const p of this.peers.values()) p.inMatch = true;
     clearTimeout(this.registerTimer);
     // Still waiting on an unreachable successor: the match rule applies (pick it anyway)
     if (this.awaiting !== null) this.migrate();
@@ -969,6 +982,7 @@ class Room implements RoomSession {
     this.signalOn = true;
     this.bindSignal();
     this.registered = false;
+    for (const p of this.peers.values()) if (p.joined && p.open) this.sendTo(p, { t: 'room' });
     // Links between members that broke in the match are only marked down awaiting the scheduler; back in the room,
     // report them to the host by the room-phase rule, and the host removes the larger id
     if (this.host !== this.self) {
