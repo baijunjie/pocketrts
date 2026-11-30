@@ -2,83 +2,32 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Pocket RTS netplay demo</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pocket RTS · Netplay playground</title>
     <link rel="icon" href="data:," />
   </head>
   <body>
-    <header>
-      <h1>Netplay demo</h1>
-      <label>Your name <input id="name" autocomplete="off" /></label>
-      <span id="version" class="muted"></span>
-    </header>
-
-    <main>
-      <section id="lobby">
-        <p id="status" role="status" class="muted"></p>
-        <p id="error" class="error" role="alert"></p>
-        <p id="notice" role="status"></p>
-
-        <form id="create-form" class="card">
-          <h2>Create a room</h2>
-          <fieldset id="create-fields">
-            <input id="room-name" placeholder="Room name" aria-label="Room name" />
-            <input id="room-password" type="password" placeholder="Password (optional)" autocomplete="off" aria-label="Room password (optional)" />
-            <label>Players
-              <select id="room-max">
-                <option>2</option><option>3</option><option selected>4</option><option>6</option><option>8</option>
-              </select>
-            </label>
-            <button id="create" type="submit">Create</button>
-          </fieldset>
-        </form>
-
-        <div class="card">
-          <h2>Rooms on this network</h2>
-          <ul id="rooms" class="list"></ul>
-          <form id="join-form">
-            <fieldset id="join-fields">
-              <input id="code" placeholder="Room code" maxlength="6" autocomplete="off" aria-label="Room code" />
-              <input id="join-password" type="password" placeholder="Password (if locked)" autocomplete="off" aria-label="Room password (if locked)" />
-              <button id="join-code" type="submit">Join by code</button>
-            </fieldset>
-          </form>
+    <main class="playground">
+      <header class="overview">
+        <div class="heading">
+          <p class="packages"><span>@pocketrts/net</span><span>@pocketrts/lockstep</span></p>
+          <h1>Netplay playground</h1>
+          <p class="intro">Create a room in Player A, then enter its code in Player B. Send a message or start the counter and watch both players stay in sync.</p>
         </div>
-      </section>
-
-      <section id="room" hidden>
-        <div class="card">
-          <h2 id="title"></h2>
-          <p>Room code: <strong id="room-code"></strong> · <span id="role"></span></p>
-          <form id="title-form">
-            <input id="title-input" placeholder="New room title (host only)" maxlength="40" aria-label="New room title (host only)" />
-            <button id="set-title" type="submit">Set title</button>
-          </form>
-          <ul id="members" class="list"></ul>
-          <button id="ready" type="button">Ready</button>
-          <button id="start" type="button">Start counter</button>
-          <button id="leave" type="button">Leave</button>
-        </div>
-
-        <div id="match" class="card" hidden>
-          <h2>Lockstep counter</h2>
-          <p class="counter">Count <strong id="count">0</strong> · checksum <code id="check"></code> · slot <span id="slot">0</span></p>
-          <p id="match-status" class="muted"></p>
-          <button id="add" type="button">+1</button>
-          <button id="double" type="button">×2</button>
-          <ul id="events" class="list muted"></ul>
-        </div>
-
-        <div class="card">
-          <h2>Chat</h2>
-          <ul id="chat" class="list chat"></ul>
-          <form id="chat-form">
-            <input id="chat-input" placeholder="Message" maxlength="200" autocomplete="off" aria-label="Chat message" />
-            <button id="send" type="submit">Send</button>
-          </form>
-        </div>
-      </section>
+        <div class="connection" aria-hidden="true"><b>A</b><i></i><b>B</b></div>
+      </header>
+      <nav aria-label="Player panels"><a href="#player-a">Player A ↓</a><a href="#player-b">Player B ↓</a><a href="./client.html" target="_blank" rel="noopener">Open a single client ↗</a></nav>
+      <div class="players">
+        <section id="player-a" tabindex="-1" aria-labelledby="heading-a">
+          <h2 id="heading-a"><span aria-hidden="true">A</span> Player A</h2>
+          <iframe title="Player A multiplayer client" src="./client.html?player=A"></iframe>
+        </section>
+        <section id="player-b" tabindex="-1" aria-labelledby="heading-b">
+          <h2 id="heading-b"><span aria-hidden="true">B</span> Player B</h2>
+          <iframe title="Player B multiplayer client" src="./client.html?player=B"></iframe>
+        </section>
+      </div>
     </main>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/playground.ts"></script>
   </body>
 </html>

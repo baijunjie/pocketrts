@@ -4,9 +4,9 @@
   "type": "module",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
   "scripts": {
-    "dev": "nuxt dev",
-    "generate": "nuxt generate",
-    "build": "nuxt generate",
+    "dev": "node scripts/build-demos.mjs && nuxt dev",
+    "generate": "node scripts/build-demos.mjs && nuxt generate",
+    "build": "node scripts/build-demos.mjs && nuxt generate",
     "preview": "python3 scripts/preview.py",
     "typecheck": "nuxt prepare && nuxt typecheck",
     "check:seo": "python3 scripts/check-seo.py",

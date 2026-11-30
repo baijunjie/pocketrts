@@ -98,7 +98,7 @@ async function openPage(browser, name) {
   page.on('console', m => {
     if (m.type() === 'error' || m.type() === 'warning') console.error(`[${name}] ${m.type()}: ${m.text()}`);
   });
-  await page.goto(baseUrl);
+  await page.goto(new URL('client.html', baseUrl).href);
   await page.fill('#name', name);
   return { context, page };
 }
@@ -150,6 +150,39 @@ try {
     // Plain host candidates, so two contexts of one browser link without mDNS resolution
     args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
   });
+  const playground = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await playground.newPage();
+  page.setDefaultTimeout(TIMEOUT);
+  await page.goto(baseUrl);
+  const players = ['#player-a', '#player-b'].map(id => page.frameLocator(id + ' iframe'));
+  const [host, guest] = players;
+  await host.locator('#create').click();
+  await host.locator('#room-code').filter({ hasText: /^[A-Z0-9]{6}$/ }).waitFor();
+  await guest.locator('#code').fill(await text(host, '#room-code'));
+  await guest.locator('#join-code').click();
+  await host.locator('#members li').nth(1).waitFor();
+  await guest.locator('#chat-input').fill('Hello from the second panel');
+  await guest.locator('#send').click();
+  await host.locator('#chat li', { hasText: 'Hello from the second panel' }).waitFor();
+  await host.locator('#start').click();
+  await sameText(players, '#match-status', t => t.startsWith('running'));
+  await host.locator('#add').click();
+  await sameText(players, '#count', t => t === '1');
+  mkdirSync(outDir, { recursive: true });
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [a, b] = await page.locator('.players section').evaluateAll(nodes =>
+      nodes.map(node => ({ x: node.offsetLeft, y: node.offsetTop })));
+    assertEqual(a.x === b.x && b.y > a.y, width === 375, 'panels stack on mobile');
+    assertEqual(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true, 'page fits viewport');
+    await page.screenshot({ path: join(outDir, 'playground-' + width + '.png'), fullPage: true });
+  }
+  await guest.locator('#double').click();
+  await sameText(players, '#count', t => t === '2');
+  await sameText(players, '#check', t => t.length > 0);
+  await playground.close();
+  ok('two panels in a single tab join, chat and synchronize on desktop and mobile');
+
   const a = await openPage(browser, 'Alice');
   const b = await openPage(browser, 'Bob');
 
@@ -304,7 +337,7 @@ try {
   }
   const d = await (await browser.newContext()).newPage();
   d.setDefaultTimeout(TIMEOUT);
-  await d.goto(`http://127.0.0.1:${unregisteredPort}/`);
+  await d.goto(`http://127.0.0.1:${unregisteredPort}/client.html`);
   await d.locator('#status', { hasText: 'does not serve the game "e2e-unregistered"' }).waitFor();
   // Still shown after the client would have retried: it does not reconnect, so "Connecting" never comes back
   await new Promise(r => setTimeout(r, 1500));

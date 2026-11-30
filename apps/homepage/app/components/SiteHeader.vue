@@ -2,6 +2,7 @@
 import { PhCheck, PhCaretDown, PhGlobe, PhList, PhX } from '@phosphor-icons/vue'
 import type { LocaleCode } from '~~/shared/locales'
 const { t, locale, locales, localeProperties } = useI18n()
+const localePath = useLocalePath()
 const switchLocalePath = useSwitchLocalePath()
 const preference = useLanguagePreference()
 const menuOpen = defineModel<boolean>('menuOpen', { required: true })
@@ -56,10 +57,12 @@ watch(() => route.fullPath, close)
 <template>
   <header ref="header" class="site-header" @keydown.esc="closeOnEscape" @focusout="!header?.contains($event.relatedTarget as Node) && close()">
     <div class="shell header-inner">
-      <a href="#top" :aria-label="t('home')"><BrandMark /></a>
+      <a :href="localePath('/') + '#top'" :aria-label="t('home')"><BrandMark /></a>
       <div class="nav-wrap">
         <nav id="site-nav" ref="nav" :aria-label="t('menu')" :class="{ visible: menuOpen }">
-          <a href="#games" @click="goToSection('games')">{{ t('games') }}</a><a href="#vision" @click="goToSection('vision')">{{ t('vision') }}</a>
+          <a :href="localePath('/') + '#games'" @click="goToSection('games')">{{ t('games') }}</a>
+          <a :href="localePath('/') + '#vision'" @click="goToSection('vision')">{{ t('vision') }}</a>
+          <NuxtLink :to="localePath('/packages/')" @click="close">{{ t('packagesTitle') }}</NuxtLink>
         </nav>
         <div class="lang-wrap">
           <button ref="langButton" class="lang-button desktop-language" aria-controls="languages" :aria-label="`${t('language')} · ${localeProperties.name}`" :aria-expanded="languageOpen" @click="languageOpen = !languageOpen">

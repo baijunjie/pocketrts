@@ -171,7 +171,7 @@ function codec(): void {
     $('#cmd-hex').textContent = `${Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(' ')} (${bytes.length} bytes)`;
     const r = new ByteReader(bytes);
     const back = { units: r.list(4096), x: r.float(), y: r.float() };
-    $('#cmd-out').textContent = JSON.stringify(back);
+    $('#cmd-out').textContent = JSON.stringify(back, null, 2);
     $('#cmd-error').textContent = '';
   } catch (e) {
     $('#cmd-hex').textContent = '';

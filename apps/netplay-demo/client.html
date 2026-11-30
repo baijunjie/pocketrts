@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pocket RTS · Multiplayer client</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <header>
+      <h1>Multiplayer client</h1>
+      <label>Your name <input id="name" autocomplete="off" /></label>
+
+    </header>
+
+    <main>
+      <section id="lobby">
+        <p id="status" role="status" class="muted"></p>
+        <p id="error" class="error" role="alert"></p>
+        <p id="notice" role="status"></p>
+
+        <form id="create-form" class="card">
+          <h2>Create a room</h2>
+          <fieldset id="create-fields">
+            <label>Room name<input id="room-name" placeholder="My room" /></label>
+            <label>Password <small>(optional)</small><input id="room-password" type="password" autocomplete="off" /></label>
+            <label>Players
+              <select id="room-max">
+                <option>2</option><option>3</option><option selected>4</option><option>6</option><option>8</option>
+              </select>
+            </label>
+            <button id="create" type="submit">Create</button>
+          </fieldset>
+        </form>
+
+        <div class="card">
+          <h2>Rooms on this network</h2>
+          <ul id="rooms" class="list"></ul>
+          <form id="join-form">
+            <fieldset id="join-fields">
+              <label>Room code<input id="code" placeholder="ABC123" maxlength="6" autocomplete="off" /></label>
+              <label>Password <small>(if locked)</small><input id="join-password" type="password" autocomplete="off" /></label>
+              <button id="join-code" type="submit">Join by code</button>
+            </fieldset>
+          </form>
+        </div>
+      </section>
+
+      <section id="room" hidden>
+        <div class="card">
+          <h2 id="title"></h2>
+          <p>Room code: <strong id="room-code"></strong> · <span id="role"></span></p>
+          <form id="title-form">
+            <input id="title-input" placeholder="New room title (host only)" maxlength="40" aria-label="New room title (host only)" />
+            <button id="set-title" type="submit">Set title</button>
+          </form>
+          <ul id="members" class="list"></ul>
+          <button id="ready" type="button">Ready</button>
+          <button id="start" type="button">Start counter</button>
+          <button id="leave" type="button">Leave</button>
+        </div>
+
+        <div id="match" class="card" hidden>
+          <h2>Lockstep counter</h2>
+          <dl class="counter"><div><dt>Count</dt><dd id="count">0</dd></div><div><dt>Checksum</dt><dd id="check"></dd></div><div><dt>Slot</dt><dd id="slot">0</dd></div></dl>
+          <p id="match-status" class="muted"></p>
+          <button id="add" type="button">+1</button>
+          <button id="double" type="button">×2</button>
+          <ul id="events" class="list muted"></ul>
+        </div>
+
+        <div class="card">
+          <h2>Chat</h2>
+          <ul id="chat" class="list chat"></ul>
+          <form id="chat-form">
+            <input id="chat-input" placeholder="Message" maxlength="200" autocomplete="off" aria-label="Chat message" />
+            <button id="send" type="submit">Send</button>
+          </form>
+        </div>
+      </section>
+    </main>
+    <footer id="version" class="muted"></footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

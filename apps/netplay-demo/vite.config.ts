@@ -36,6 +36,7 @@ export default defineConfig(({ command }) => {
   }
   return {
     define,
+    build: { rollupOptions: { input: ['index.html', 'client.html'] } },
     resolve: { conditions: ['@pocketrts/source', ...defaultClientConditions] },
     server: { port: 5180 },
     preview: { port: 5180 },

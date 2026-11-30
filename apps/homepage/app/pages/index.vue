@@ -2,7 +2,7 @@
 import { PhArrowDown, PhArrowRight, PhCursorClick, PhFlagPennant, PhDeviceMobile, PhUsersThree } from '@phosphor-icons/vue'
 import { principles, questions } from '~~/shared/site'
 const { t } = useI18n()
-useHomepageSeo()
+useSitePageSeo('home')
 const icons = { easy: PhCursorClick, mobile: PhDeviceMobile, friends: PhUsersThree }
 </script>
 <template>

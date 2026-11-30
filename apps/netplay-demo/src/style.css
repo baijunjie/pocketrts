@@ -1,109 +1,54 @@
-:root {
-  color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  line-height: 1.4;
-}
-body {
-  margin: 0 auto;
-  max-width: 44rem;
-  padding: 1rem;
-}
-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  align-items: baseline;
-}
-h1 {
-  font-size: 1.3rem;
-  margin: 0;
-}
-h2 {
-  font-size: 1.05rem;
-  margin: 0 0 0.5rem;
-}
-.card {
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-  border-radius: 8px;
-  padding: 0.75rem 1rem;
-  margin: 0.75rem 0;
-  /* Room titles and names can be long unbroken strings: wrap them instead of widening the page on a phone */
-  overflow-wrap: anywhere;
-}
-/* Groups a form's controls so they can be disabled together; lays them out as if they sat in the form itself */
-fieldset {
-  display: contents;
-}
-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: center;
-  margin: 0.4rem 0;
-}
-form h2 {
-  flex-basis: 100%;
-}
-input,
-select,
-button {
-  font: inherit;
-  padding: 0.25rem 0.5rem;
-}
-.list {
-  list-style: none;
-  padding: 0;
-  margin: 0.4rem 0;
-}
-.list li {
-  padding: 0.15rem 0;
-  display: flex;
-  gap: 0.4rem;
-  align-items: baseline;
-  flex-wrap: wrap;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.list li span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.chat {
-  max-height: 12rem;
-  overflow-y: auto;
-}
-.system {
-  font-style: italic;
-  opacity: 0.75;
-}
-.room-name {
-  font-weight: 600;
-}
-.badge {
-  font-size: 0.8em;
-  border-radius: 4px;
-  padding: 0 0.35rem;
-  background: color-mix(in srgb, currentColor 12%, transparent);
-}
-.badge.host {
-  background: #e8a33a;
-  color: #000;
-}
-.badge.ready {
-  background: #4caf50;
-  color: #000;
-}
-.counter {
-  font-size: 1.2rem;
-}
-.muted {
-  opacity: 0.65;
-}
-.error {
-  color: #d33;
-  min-height: 1.4em;
-}
-.busy {
-  opacity: 0.6;
-  pointer-events: none;
-}
+:root { color-scheme: light; font: 15px/1.5 system-ui, sans-serif; color: #1e3028; background: #f9faf5 }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { max-width: 52rem; margin: 0 auto; padding: clamp(14px, 3vw, 28px); display: flow-root; overflow-wrap: anywhere }
+h1, h2, p, dl, dd { margin: 0 }
+h1 { font-size: 1.65rem; letter-spacing: -.035em }
+body[data-panel] h1 { display: none }
+h2 { font-size: 1.17rem; letter-spacing: -.025em; margin-bottom: 10px }
+header label { display: flex; align-items: center; gap: 12px }
+header input { flex: 1; max-width: 22rem }
+header h1 { margin-bottom: 15px }
+label { display: block; font-size: .86rem; font-weight: 650 }
+label small { font-size: inherit; font-weight: 400; color: #51645b }
+input, select, button { font: inherit; min-width: 0; max-width: 100%; min-height: 40px; border: 1px solid #aebdb2; border-radius: 7px; padding: 7px 10px }
+input, select { background: white; color: inherit }
+button { color: #293e31; background: #eaf0e6; font-weight: 650; cursor: pointer }
+button:hover:enabled { filter: brightness(.96) }
+button:disabled, fieldset:disabled button { opacity: .5; cursor: default }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #28779c; outline-offset: 2px }
+#create, #join-code, #send, #start, #add, #double { color: white; background: #344f3b; border-color: #344f3b }
+.card { margin-top: 12px; padding: clamp(14px, 2.5vw, 22px); border: 1px solid #d1dace; border-radius: 9px; background: #fffefa }
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end }
+fieldset input, fieldset select { display: block; width: 100%; margin-top: 4px }
+#room-code, #code, #check, #slot, #version { font-family: ui-monospace, monospace }
+#join-code { justify-self: start }
+#code { text-transform: uppercase; letter-spacing: .1em }
+#lobby { display: flex; flex-direction: column }
+#status { color: #486250; margin-top: 12px; font-size: .83rem }
+#status::before { content: ''; display: inline-block; width: .55em; height: .55em; margin-right: .55em; border-radius: 50%; background: currentColor }
+#status[data-connected="true"]::before { background: #4e8a41 }
+#error:not(:empty), #notice:not(:empty) { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: #edf1e6 }
+.error, #status.error { color: #a22a35 }
+#error:not(:empty) { background: #fae8e8 }
+.list { list-style: none; padding: 0; margin: 10px 0 }
+.list li { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; min-width: 0; padding-block: 5px }
+.list li span { min-width: 0 }
+.list li + li { border-top: 1px solid #edf0e8 }
+#title-form, #chat-form { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px }
+#chat-input, #title-input { flex: 1 1 8rem }
+#room-code { font-weight: 750; color: #35543a }
+.room-name { font-weight: 650 }
+.muted, .system { color: #54675d }
+.system { font-style: italic }
+.chat, #events { max-height: 12rem; overflow-y: auto }
+.badge { background: #edf1e8; color: #354738; border-radius: 4px; padding: 1px 5px; font-size: .78rem }
+.badge.host { background: #f9e2ac; color: #553e12 }
+.badge.ready { background: #d2edc8 }
+.counter { padding: 12px; background: #21342a; color: #e9f4de; border-radius: 7px; display: flex; gap: 8px 18px; flex-wrap: wrap }
+.counter dt { color: #c4d2bf; font-size: .76rem }
+.counter dd { font: bold 1.18rem/1.5 ui-monospace, monospace; color: #c3f399 }
+#match-status { font-size: .86rem; margin: 6px 0 10px }
+footer { margin-top: 12px; font-size: .75rem }
+.busy { opacity: .65; pointer-events: none }
+@media (max-width: 420px) { body { padding: 12px } fieldset { gap: 8px } input, select { font-size: 16px } }

@@ -3,9 +3,10 @@ import json
 import re
 import struct
 import xml.etree.ElementTree as ET
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / ".output/public"
@@ -42,16 +43,27 @@ def asset(url):
     return PUBLIC / parts.path.lstrip("/")
 
 
+netplay_url = ORIGIN + "/demos/netplay/"
+playground = Page(asset(netplay_url) / "index.html")
+frames = playground.select("iframe")
+assert len(frames) == 2
+assert {urljoin(netplay_url, frame["src"]) for frame in frames} == {
+    netplay_url + "client.html?player=A", netplay_url + "client.html?player=B"}
+client = Page(asset(netplay_url + "client.html"))
+client_script, = client.select("script", type="module")
+assert asset(urljoin(netplay_url, client_script["src"])).is_file()
+
 sitemap = (PUBLIC / "sitemap.xml").read_text()
 assert '/__sitemap__/style.xsl' in sitemap
 ET.parse(PUBLIC / "__sitemap__/style.xsl")
 ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9", "h": "http://www.w3.org/1999/xhtml"}
 entries = ET.fromstring(sitemap).findall("s:url", ns)
-assert sorted(e.findtext("s:loc", namespaces=ns) for e in entries) == sorted(urls.values())
+assert sorted(e.findtext("s:loc", namespaces=ns) for e in entries) == sorted([*urls.values(), *(home + 'packages/' for home in urls.values())])
 for entry in entries:
     links = entry.findall("h:link", ns)
     assert len(links) == len(alternates)
-    assert {x.get("hreflang"): x.get("href") for x in links} == alternates
+    suffix = "packages/" if entry.findtext("s:loc", namespaces=ns).endswith("/packages/") else ""
+    assert {x.get("hreflang"): x.get("href") for x in links} == {k: v + suffix for k, v in alternates.items()}
 
 robots = (PUBLIC / "robots.txt").read_text().splitlines()
 assert {"User-agent: *", "Allow: /", "Content-Usage: train-ai=y",
@@ -60,7 +72,7 @@ assert not any(line.startswith("Disallow:") for line in robots)
 index = (PUBLIC / "llms.txt").read_text()
 md_map = (PUBLIC / "sitemap.md").read_text()
 combined = (PUBLIC / "llms-full.txt").read_text()
-assert combined.count("**Source:** ") == len(codes)
+assert combined.count("**Source:** ") == 2 * len(codes)
 assert combined.index("**Source:** ") == combined.index("**Source:** " + urls["en"] + "\n")
 og_languages = set()
 for code, canonical in urls.items():
@@ -94,8 +106,35 @@ for code, canonical in urls.items():
     bundle = asset(bundle_url).read_text()
     assert md_url in md_map and md_url in index and bundle_url in index
     assert "Canonical: " + canonical + "\n" in md and md in bundle and md in combined
-    assert bundle.count("**Source:** ") == 1 and "**Source:** " + canonical + "\n" in bundle
+    assert bundle.count("**Source:** ") == 2 and "**Source:** " + canonical + "\n" in bundle
     assert page.meta("description")[0] in bundle
+    package_url = canonical + "packages/"
+    package_md = asset(canonical + "packages.md").read_text().strip()
+    package_page = Page(asset(package_url) / "index.html")
+    assert package_page.select("link", rel="canonical", href=package_url)
+    assert package_page.select("link", rel="alternate", type="text/markdown", href=canonical + "packages.md")
+    assert package_md in bundle and package_md in combined and canonical + "packages.md" in md_map
+    assert package_page.select("html", lang=code) and package_page.meta("og:url") == [package_url]
+    assert {a["hreflang"]: a["href"] for a in package_page.select("link", rel="alternate", type="text/html")} == {
+        k: v + "packages/" for k, v in html_links.items()}
+    assert not package_page.select("iframe")
+    assert len(package_page.select("a", href="/demos/netplay/", target="_blank")) == 2
+    assert package_page.select("a", href="https://github.com/baijunjie/pocketrts/tree/main/apps/netplay-demo")
+    hint = re.search(r'<p[^>]*class="demo-hint"[^>]*>(.*?)</p>', (asset(package_url) / "index.html").read_text())
+    assert hint and unescape(hint.group(1)) in package_md
+    for name in ("grid", "determinism"):
+        assert package_page.select("a", href=f"/demos/{name}/", target="_blank")
+    for link in package_page.select("a"):
+        href = link.get("href", "")
+        if href.startswith("/demos/"):
+            demo = Page(PUBLIC / href.strip("/") / "index.html")
+            for script in demo.select("script", type="module"):
+                assert script["src"].startswith(href) and (PUBLIC / script["src"].lstrip("/")).is_file()
+    collection, = [json.loads(s)["@graph"] for s in package_page.chunks if s.startswith('{"@context"')]
+    listing, = [node for node in collection if node["@type"] == "CollectionPage"]
+    assert listing["url"] == package_url and len(listing["mainEntity"]["itemListElement"]) == 4
+    for pkg in ("net", "lockstep", "determinism", "grid"):
+        assert package_page.select("article", id=pkg) and "@pocketrts/" + pkg in package_md
     graph, = [json.loads(s)["@graph"] for s in page.chunks if s.startswith('{"@context"')]
     nodes = {node["@type"]: node for node in graph}
     assert set(nodes) == {"Person", "WebSite", "FAQPage", "VideoGame"}

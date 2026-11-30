@@ -21,7 +21,7 @@ The repository is a pnpm workspace with a single lockfile at the root. `pnpm-wor
 - `apps/signal/` is `@pocketrts/signal` (private), the signaling service shared by the games: room lists, room codes and WebRTC handshakes, one lobby per game, with a Node entry and a Cloudflare Workers entry. See its README for configuration and deployment.
 - `packages/net/` is `@pocketrts/net`, the browser netplay client: wire protocol (`@pocketrts/net/protocol`), signaling client, peer-to-peer room session, channels, and host-authoritative state.
 - `packages/lockstep/` is `@pocketrts/lockstep`, an optional deterministic lockstep turn scheduler for games that run the same simulation on every peer and synchronize only commands. It has no runtime dependencies; see its [README](packages/lockstep/README.md).
-- `apps/netplay-demo/` is `@pocketrts/netplay-demo` (private), a minimal Vite page that exercises the netplay layer: rooms, chat, host-authoritative state and a lockstep counter.
+- `apps/netplay-demo/` is `@pocketrts/netplay-demo` (private), a two-player Vite demo for rooms, chat, host-authoritative state and a lockstep counter.
 - `packages/determinism/` is `@pocketrts/determinism`: math with bit-identical results on every engine, seeded randomness and noise, state checksums, a binary command codec and a source check against nondeterminism; see its [README](packages/determinism/README.md).
 - `packages/grid/` is `@pocketrts/grid`: grid algorithms for RTS games (budgeted flow fields, bounded local A*, bucket grids, field of view, distance fields, wall chains, line formations); see its [README](packages/grid/README.md).
 - `apps/determinism-demo/` and `apps/grid-demo/` (private) are interactive static pages demonstrating those two packages.
@@ -34,7 +34,7 @@ Libraries share `tsconfig.base.json` (TypeScript 5.9, ES modules with `NodeNext`
 
 Online play for the games is split into the signaling service (`apps/signal`), the browser client `@pocketrts/net` and the optional `@pocketrts/lockstep`. Players find each other through the service, then link directly over WebRTC; game data never passes through a server. To add online play to a game, start with [docs/netplay/integration-guide.md](docs/netplay/integration-guide.md); the full documentation list is in [docs/README.md](docs/README.md).
 
-Try it locally in two terminals, then open http://localhost:5180 in two windows:
+Run the signaling service and netplay demo in separate terminals, then open http://localhost:5180 to use both player panels.
 
 ```sh
 pnpm --filter @pocketrts/signal dev          # signaling service on ws://localhost:8787, game "demo"
@@ -57,6 +57,8 @@ CHROME_PATH=/path/to/chrome pnpm --filter @pocketrts/netplay-demo e2e   # browse
 
 The homepage lives in `apps/homepage/`; its [module README](apps/homepage/README.md) says where each part is. What visitors see is described in [docs/product/homepage.md](docs/product/homepage.md), and what it publishes for search engines and agents in [docs/product/homepage-seo-and-agent-documents.md](docs/product/homepage-seo-and-agent-documents.md).
 
+The catalog at `/packages/` links all four packages to npm and opens their demos in a new tab. Net and lockstep share the multiplayer playground at `/demos/netplay/`. Determinism and grid have their own demos at `/demos/determinism/` and `/demos/grid/`. To run the multiplayer playground with a local signaling service, follow the [netplay demo instructions](apps/netplay-demo/README.md). Site builds use the deployed signaling service by default. Set `VITE_SIGNAL_URL` before starting or generating the homepage to use a different endpoint.
+
 ## Build and verify
 
 ```sh
@@ -72,9 +74,9 @@ The production site is pre-rendered to `apps/homepage/.output/public/`. Every la
 
 ## Search and agent-readable content
 
-The single XML sitemap lists the 17 canonical homepages, with reciprocal language links and English as `x-default`. Open `/sitemap.xml` in a browser to view the table. The compatibility redirects at `/zh/` and `/zh-Hant/`, and the static 404 fallback, request exclusion from indexing. The robots policy allows search, agent retrieval, and model training.
+The single XML sitemap lists 34 canonical URLs for the homepage and the open-source packages page across 17 languages, with reciprocal language links and English as `x-default`. Open `/sitemap.xml` in a browser to view the table. The compatibility redirects at `/zh/` and `/zh-Hant/`, and the static 404 fallback, request exclusion from indexing. The robots policy allows search, agent retrieval, and model training.
 
-Every homepage advertises its Markdown alternate and the English `/llms.txt` discovery index in its HTML head. GitHub Pages serves these at separate static URLs. The Markdown sitemap is at `/sitemap.md`, with English at `/index.md` and other homepages at `/<locale>.md`. Use `/llms-full-<locale>.txt` for one language or `/llms-full.txt` for all languages. These files are generated from the same translations and section definitions as the visible page. The FAQ and the development status of Pocket War are also present in the homepage JSON-LD.
+Each localized homepage and packages page advertises its Markdown alternate and the English `/llms.txt` discovery index in its HTML head. GitHub Pages serves these at separate static URLs. The Markdown sitemap is at `/sitemap.md`, with English at `/index.md` and other homepages at `/<locale>.md`. Packages pages have Markdown at `/packages.md` and `/<locale>/packages.md`. Use `/llms-full-<locale>.txt` for one language or `/llms-full.txt` for all languages. These files are generated from the same translations and section definitions as the visible page. The FAQ and the development status of Pocket War are also present in the homepage JSON-LD.
 
 Each locale has its own 1200 × 630 PNG for Open Graph and Twitter cards. After changing the hero artwork or headline, run `pnpm cards` with Google Chrome installed, or set `CHROME_PATH` to a Chromium executable. A different Chrome or Chromium version, or a different system with other fonts, renders byte-different PNGs from identical sources, so commit regenerated cards only when the artwork or headline changed. The generated images live in `apps/homepage/public/`. The Pages workflow checks the generated metadata, cards, sitemap, and agent documents before uploading the site.
 

@@ -1,0 +1,17 @@
+@import '../../demo-theme.css';
+
+.connection { display: flex; align-items: center; padding-inline: 16px }
+.connection b { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 16px; background: var(--green); color: #203528; font: 700 27px ui-monospace, monospace; transform: rotate(-5deg) }
+.connection b:last-child { background: var(--blue); transform: rotate(5deg) }
+.connection i { width: 48px; border-top: 3px dotted #85a99b }
+nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin: 14px 2px; font-size: .9rem; font-weight: 600 }
+nav a { color: #315744; padding-block: 5px; text-underline-offset: 4px }
+nav a:last-child { margin-inline-start: auto }
+.players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 2vw, 28px); align-items: start }
+.players section { border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; background: #f9faf5; scroll-margin-top: 8px }
+h2 { margin: 0; padding: 13px 18px; display: flex; gap: 12px; align-items: center; background: #e5eedc; font-size: 1.08rem }
+h2 span { display: grid; place-items: center; width: 30px; height: 30px; background: #324b38; color: white; border-radius: 6px; font: bold 1rem ui-monospace, monospace }
+#player-b h2 { background: #dceced }
+#player-b h2 span { background: #32565a }
+iframe { display: block; border: 0; width: 100%; height: 540px }
+@media (max-width: 780px) { .players { grid-template-columns: 1fr } .connection { display: none } }

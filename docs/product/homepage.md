@@ -1,10 +1,10 @@
 # Homepage
 
-The Pocket RTS homepage (`apps/homepage`) is a static, multilingual site at https://pocketrts.com. It has one page, the homepage, pre-rendered once per language, plus a 404 fallback and two legacy redirects. Its search metadata, share cards, sitemap, robots policy and agent-readable documents are described in `docs/product/homepage-seo-and-agent-documents.md`.
+The Pocket RTS homepage (`apps/homepage`) is a static, multilingual site at https://pocketrts.com. The homepage and the open-source package catalog are pre-rendered in every language. The site also serves interactive demos, a 404 fallback and two legacy redirects. Its search metadata, share cards, sitemap, robots policy and agent-readable documents are described in `docs/product/homepage-seo-and-agent-documents.md`.
 
 ## Languages and URLs
 
-- 17 languages. English is the default language and lives at the root URL `/`; every other language has its homepage at `/<code>/`, where the code is a BCP 47 tag. Every URL ends with a slash.
+- 17 languages. English is the default language and lives at the root URL `/`; every other language has its homepage at `/<code>/`, where the code is a BCP 47 tag. Append `packages/` to the language’s homepage URL for its package catalog, for example `/packages/` or `/zh-CN/packages/`. Both page URLs end with a slash.
 - The supported languages, in the order the language picker lists them:
 
 | Code | Name shown | Homepage | Open Graph locale |
@@ -27,25 +27,23 @@ The Pocket RTS homepage (`apps/homepage`) is a static, multilingual site at http
 | `zh-CN` | 简体中文 | `/zh-CN/` | `zh_CN` |
 | `zh-TW` | 繁體中文 | `/zh-TW/` | `zh_TW` |
 
-- Each homepage's `<html>` carries its language code; Arabic is laid out right to left, every other language left to right. The brand mark always stays left to right.
+- Each localized page's `<html>` carries its language code; Arabic is laid out right to left, every other language left to right. The brand mark always stays left to right.
 - Every language has the full set of page text: the build fails if a language lacks any text the English version has, or has an empty one. The visible page, the metadata and the agent-readable documents all come from the same translations.
-- The homepages are plain static HTML: their content is complete without scripts.
+- The homepage content, package descriptions and links are available in static HTML. Interactive demos require JavaScript.
 
 ## Choosing and remembering a language
 
 - The browser's language is never detected. Without a remembered choice, `/` is English, and a link to `/<code>/` always opens in that language.
-- Choosing a language in the picker remembers it in the cookie `pocketrts_language` (path `/`, one year, `SameSite=Lax`) and goes to that language's homepage. Choosing English is remembered too.
+- Choosing a language in the picker remembers it in the cookie `pocketrts_language` (path `/`, one year, `SameSite=Lax`) and opens the current page in that language. Choosing English is remembered too.
 - **Root URL restore**: when a visitor opens `/` and the cookie holds a supported language other than English, the page switches to that language's homepage once it has loaded (this needs scripts). Only the root URL is affected; a localized homepage is never redirected.
 
 ## Page layout and navigation
 
-Every homepage has, in order:
+The homepage and the package catalog share these navigation controls:
 
 - A **skip link** ("skip to content") to the main content.
-- A **header** with the brand mark (a link to the top of the page), the navigation links "Games" (to the game showcase) and "Our vision" (to the vision section), and the language picker. Following a navigation link moves keyboard focus to that section.
-- The **hero**: a genre label, the headline with its accented second line, an introduction, and two actions, "Explore games" (to the game showcase) and "Our vision" (to the vision section). Beside it, the pixel-art battle illustration with a caption.
-- The **game showcase**, the **vision** and the **FAQ** (see below).
-- A **footer** with the brand mark and a "back to top" link.
+- A **header** with the brand mark linking to the localized homepage. “Games” and “Our vision” jump to their homepage sections, including from the catalog. “Open-source packages” opens the catalog in the current language. The language picker is available on both pages.
+- The **footer** brand links to the localized homepage and the back-to-top link stays on the current page.
 
 ### Language picker
 
@@ -59,6 +57,8 @@ Every homepage has, in order:
 
 ## Homepage sections
 
+The hero pairs a pixel-art battle illustration and caption with the genre, headline, introduction and links to the game showcase and vision sections.
+
 - **Game showcase**: one card for the game in the [homepage configuration](../../apps/homepage/shared/site.ts), with the status "in development", a short text saying the first game is being developed and will appear here when ready, and a "project website" link that opens the game's website in a new tab.
 - **Vision** ("The RTS we want to play"): three principles in this order, each with a title and a paragraph: easy to pick up, made for phones, better with friends.
 - **FAQ**: three questions, each expandable to show its answer:
@@ -68,6 +68,23 @@ Every homepage has, in order:
 | What is Pocket RTS? | The hero's introduction text. |
 | How are you designing for phones? | The "made for phones" principle's paragraph. |
 | Can I play the featured game yet? | The game showcase's in-development text. |
+
+## Open-source packages
+
+The catalog lists four TypeScript packages. All translations share the demo URLs.
+
+| Package | Purpose | Demo |
+|---|---|---|
+| `@pocketrts/net` | Host or join rooms by code and exchange messages over WebRTC | `/demos/netplay/` |
+| `@pocketrts/lockstep` | Run a synchronized simulation on every peer and check for divergence | `/demos/netplay/` |
+| `@pocketrts/determinism` | Reproduce calculations, random sequences and state checksums | `/demos/determinism/` |
+| `@pocketrts/grid` | Find paths, trace sight lines and arrange unit formations on a grid | `/demos/grid/` |
+
+Each card links to the package on npm, its source code, its hosted demo and instructions for running the demo locally. The hosted demo opens in a new tab. Every site build includes all three demos.
+
+The netplay demo opens two independent clients in the same tab. Create a room as Player A and enter its code as Player B to exchange chat messages or compare the synchronized counters. The player panels sit side by side on wide screens and stack at widths of 780 px or less, with links to jump to either player. To join from separate windows or devices, open the single-client page at `/demos/netplay/client.html` on each.
+
+The determinism demo lets visitors compare checksums from two seeded replays, generate terrain, inspect binary encoding and check code for nondeterministic operations. In the grid demo, visitors can move units into formation, paint walls and mud, and inspect paths and visibility overlays.
 
 ## Not found and redirects
 

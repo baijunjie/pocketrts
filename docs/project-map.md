@@ -6,11 +6,13 @@ Where the code lives and what each part is for. pnpm workspace (`pnpm-workspace.
 
 | Module | Responsibility |
 |---|---|
-| [`apps/homepage/`](../apps/homepage/README.md) | Nuxt site `@pocketrts/homepage`, pre-rendered in 17 languages and published to GitHub Pages: pages and components in `app/`, the language list in `shared/locales.ts`, translations in `i18n/locales/`, generated agent-readable documents in `modules/agent-documents.ts`. |
+| [`apps/homepage/`](../apps/homepage/README.md) | Nuxt site `@pocketrts/homepage` publishes the localized game homepage, package catalog, agent-readable copies, and all three workspace demos to GitHub Pages. |
 | [`apps/signal/`](../apps/signal/README.md) | Signaling service `@pocketrts/signal`: one lobby per game, room lists, room codes and WebRTC handshakes. Runtime-independent core in `src/core.ts`, with a Node entry (`src/node/`) and a Cloudflare Workers entry (`src/worker/`). |
-| [`apps/netplay-demo/`](../apps/netplay-demo/README.md) | Minimal Vite page `@pocketrts/netplay-demo` that exercises the netplay layer (rooms, chat, host-authoritative state, a lockstep counter). `src/config.ts` is its `NetConfig`, `src/main.ts` the page, `src/counter.ts` the lockstep world, `src/text.ts` its reason-code wording; `scripts/e2e.mjs` is a real-browser end-to-end check. |
+| [`apps/netplay-demo/`](../apps/netplay-demo/README.md) | Vite playground for `@pocketrts/net` and `@pocketrts/lockstep`, with two players in one tab and a standalone entry point for each client. |
 | [`apps/grid-demo/`](../apps/grid-demo/README.md) | Static Vite page `@pocketrts/grid-demo` (port 5181) showing `@pocketrts/grid` on an editable map. `src/sim.ts` is the world and holds every package call, `src/main.ts` the controls, drawing and loop. |
 | [`apps/determinism-demo/`](../apps/determinism-demo/README.md) | Static Vite page `@pocketrts/determinism-demo` (port 5182) showing `@pocketrts/determinism`: math fingerprint, replay checksums, noise, codec and source check, all in `src/main.ts`. |
+
+The three demo apps import their shared page layout, colors, typography, and focus styles from [`apps/demo-theme.css`](../apps/demo-theme.css).
 
 ## Packages
 

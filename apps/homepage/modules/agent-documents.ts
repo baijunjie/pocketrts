@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
 import { defaultLocale, homePath, locales, markdownPath } from '../shared/locales'
 import { principles, questions, site } from '../shared/site'
+import { packages, repository } from '../shared/packages'
 import english from '../i18n/locales/en'
 
 type Copy = typeof english
@@ -44,7 +45,26 @@ export default defineNuxtModule({
       const body = homepage(copy, canonical)
       const bundle = 'llms-full-' + locale.code + '.txt'
       const part = [`## ${copy.seoTitle}`, '**Source:** ' + canonical, copy.description, body].join('\n\n')
-      return { ...locale, copy, md, body, bundle, part }
+      const packageMd = homePath(locale.code) + 'packages.md'
+      const packageUrl = canonical + 'packages/'
+      const demos = nuxt.options.runtimeConfig.public.packageDemos as string[]
+      const packageBody = [
+        '# ' + copy.packagesTitle, 'Canonical: ' + packageUrl, copy.packagesIntro,
+        ...packages.flatMap(pkg => {
+          const links = []
+          links.push(`[npm](https://www.npmjs.com/package/@pocketrts/${pkg.id})`)
+          links.push(`[${copy.sourceCode}](${repository}/tree/main/packages/${pkg.id})`)
+          links.push(demos.includes(pkg.demo)
+            ? `[${copy.tryDemo}](${site.origin}/demos/${pkg.demo}/)` : copy.demoPending)
+          if (demos.includes(pkg.demo)) {
+            links.push(`[${copy.runLocally}](${repository}/tree/main/apps/${pkg.demo}-demo)`)
+            if (pkg.demo === 'netplay') links.push(copy.netplayHint)
+          }
+          return ['## @pocketrts/' + pkg.id, copy[pkg.description], ...links]
+        }),
+      ].join('\n\n')
+      const packagePart = ['## ' + copy.packagesTitle, '**Source:** ' + packageUrl, packageBody].join('\n\n')
+      return { ...locale, copy, md, body, bundle, part: part + '\n\n' + packagePart, packageMd, packageBody }
     }))
     const en = pages[0]!
     const header = (copy: Copy) => `# ${site.name}\n\n> ${copy.description}\n\nCanonical Origin: ${site.origin}/`
@@ -53,18 +73,20 @@ export default defineNuxtModule({
       ...principles.map(({ key, body }) => `**${en.copy[key]}** — ${en.copy[body]}`),
       ...questions.map(({ question, answer }) => `**${en.copy[question]}** ${en.copy[answer]}`),
       '## Pages', `- [${en.copy.seoTitle}](${site.origin}${en.md}) — ${en.copy.description}`,
-      '## Languages', 'Choose a single-language bundle for the complete homepage in that language.',
+      `- [${en.copy.packagesTitle}](${site.origin}${en.packageMd}) — ${en.copy.packagesIntro}`,
+      '## Languages', 'Choose a single-language bundle for the complete site in that language.',
       pages.map(p => `- ${p.name} (${p.code}): [Full text](${site.origin}/${p.bundle})` +
-        (p === en ? '' : ` · [${p.copy.seoTitle}](${site.origin}${p.md})`)).join('\n'),
+        (p === en ? '' : ` · [${p.copy.seoTitle}](${site.origin}${p.md}) · [${p.copy.packagesTitle}](${site.origin}${p.packageMd})`)).join('\n'),
       '## Indexes', `- [All languages](${site.origin}/llms-full.txt)\n- [Markdown sitemap](${site.origin}/sitemap.md)`,
     ].join('\n\n')
     const files = new Map([
       ['llms.txt', overview],
       ['llms-full.txt', [header(en.copy), ...pages.map(p => p.part)].join('\n\n')],
       ['sitemap.md', ['# Pocket RTS — Markdown sitemap', ...pages.map(p =>
-        `## ${p === en ? 'Root' : p.code}\n- [${p.copy.seoTitle}](${site.origin}${p.md})`)].join('\n\n')],
+        `## ${p === en ? 'Root' : p.code}\n- [${p.copy.seoTitle}](${site.origin}${p.md})\n- [${p.copy.packagesTitle}](${site.origin}${p.packageMd})`)].join('\n\n')],
     ])
     for (const p of pages) {
+      files.set(p.packageMd.slice(1), p.packageBody + '\n')
       files.set(p.md.slice(1), p.body)
       files.set(p.bundle, header(p.copy) + '\n\n' + p.part)
     }

@@ -4,3 +4,5 @@ node_modules/
 dist
 .DS_Store
 .pnpm-store/
+
+/apps/homepage/.demo-build/

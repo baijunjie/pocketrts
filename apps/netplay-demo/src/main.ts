@@ -90,7 +90,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: 
 const nameInput = $<HTMLInputElement>('name');
 // The service refuses names, room names and passwords longer than this
 for (const id of ['name', 'room-name', 'room-password', 'join-password']) $<HTMLInputElement>(id).maxLength = LIMITS.textLen;
-nameInput.value = `Player-${Math.floor(Math.random() * 9000 + 1000)}`;
+const panel = new URLSearchParams(location.search).get('player');
+if (panel === 'A' || panel === 'B') document.body.dataset.panel = panel;
+if (panel === 'B') $('lobby').append($('create-form'));
+nameInput.value = document.body.dataset.panel ? `Player ${panel}` : `Player-${Math.floor(Math.random() * 9000 + 1000)}`;
 const playerName = (): string => nameInput.value.trim().slice(0, LIMITS.textLen) || 'Player';
 
 /** A failure shown in the lobby (`#error`, an alert). */
@@ -126,6 +129,7 @@ function enterLobby(): void {
     gameRefused = client.gameRefused;
     status.classList.toggle('error', gameRefused);
     status.classList.toggle('muted', !gameRefused);
+    status.dataset.connected = String(client.connected && !gameRefused);
     status.textContent = gameRefused ? joinText('game')
       : client.connected ? `Connected to ${config.signalUrl}` : `Connecting to ${config.signalUrl}…`;
     $<HTMLFieldSetElement>('create-fields').disabled = gameRefused;

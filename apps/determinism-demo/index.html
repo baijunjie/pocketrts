@@ -6,15 +6,18 @@
     <title>Determinism demo</title>
     <link rel="icon" href="data:," />
   </head>
-  <body>
-    <header>
-      <h1>@pocketrts/determinism</h1>
-      <p class="muted">The building blocks that keep a lockstep simulation bit-identical on every device.</p>
+  <body class="playground">
+    <header class="overview">
+      <div class="heading">
+      <p class="packages">@pocketrts/determinism</p>
+        <h1>Deterministic simulation</h1>
+        <p class="intro">The building blocks that keep a lockstep simulation bit-identical on every device.</p>
+      </div>
     </header>
 
     <main>
     <section class="card">
-      <h2>1. The same math on every engine</h2>
+      <h2>The same math on every engine</h2>
       <p><code>Math.sin</code> and friends may differ in the last bit between Chrome, Safari and Firefox. <code>dmath</code> rebuilds them from operations IEEE 754 fixes exactly, so its fingerprint over fixed samples is the same everywhere.</p>
       <p>This browser's <code>dmath</code> fingerprint: <strong id="fp"></strong> <span id="fp-verdict"></span></p>
       <p>How often this browser's <code>Math</code> disagrees with <code>dmath</code> in the last bit (10&#8239;000 random inputs each):</p>
@@ -22,7 +25,7 @@
     </section>
 
     <section class="card">
-      <h2>2. Replays give the same checksums</h2>
+      <h2>Replays give the same checksums</h2>
       <p>A swarm of 300 seeded particles steering with <code>dmath</code> and <code>RNG</code>. <code>StateHasher</code> hashes the whole state every 30 steps; run it again and every checksum matches. Let one particle take its jitter from <code>Math.random</code> once instead: that particle moves differently, and since run B also skips one draw of its seeded <code>RNG</code>, every later draw shifts and the whole swarm drifts apart.</p>
       <div class="row">
         <label>Seed <input id="seed" type="number" value="7" min="1" max="99999" /></label>
@@ -35,7 +38,7 @@
     </section>
 
     <section class="card">
-      <h2>3. Seeded noise</h2>
+      <h2>Seeded noise</h2>
       <p><code>fbm</code> (fractal value noise over <code>hash2</code>) uses integer hashing and exactly rounded <code>+ − ×</code>: the same seed draws the same terrain anywhere.</p>
       <div class="row">
         <label>Seed <input id="noise-seed" type="number" value="3" /></label>
@@ -45,21 +48,29 @@
       <canvas id="noise" width="480" height="200" role="img" aria-label="Terrain map drawn from the noise"></canvas>
     </section>
 
-    <section class="card">
-      <h2>4. Commands as bytes</h2>
+    <section class="card" id="command-codec">
+      <h2>Commands as bytes</h2>
       <p><code>ByteWriter</code> packs integers as varints and coordinates as float32. Peers execute what the bytes say, so the sender runs the decoded copy too: note how the coordinate is rounded.</p>
-      <div class="row">
-        <label>Unit ids <input id="cmd-units" value="3, 17, 300, 70000" /></label>
-        <label>x <input id="cmd-x" type="number" value="1234.567" step="any" /></label>
-        <label>y <input id="cmd-y" type="number" value="0.1" step="any" /></label>
+      <div class="command-fields">
+        <label>Unit IDs <input id="cmd-units" value="3, 17, 300, 70000" /></label>
+        <label><span><span translate="no">X</span> coordinate</span> <input id="cmd-x" type="number" value="1234.567" step="any" /></label>
+        <label><span><span translate="no">Y</span> coordinate</span> <input id="cmd-y" type="number" value="0.1" step="any" /></label>
       </div>
-      <p>Bytes: <code id="cmd-hex" class="wrap"></code></p>
       <p id="cmd-error" class="bad" role="alert"></p>
-      <p>Decoded: <code id="cmd-out" class="wrap"></code></p>
+      <dl class="command-results">
+        <div>
+          <dt id="cmd-hex-label">Encoded bytes</dt>
+          <dd><pre tabindex="0" role="region" aria-labelledby="cmd-hex-label"><code id="cmd-hex"></code></pre></dd>
+        </div>
+        <div>
+          <dt id="cmd-out-label">Decoded command</dt>
+          <dd><pre tabindex="0" role="region" aria-labelledby="cmd-out-label"><code id="cmd-out" translate="no"></code></pre></dd>
+        </div>
+      </dl>
     </section>
 
     <section class="card">
-      <h2>5. Keep nondeterminism out of the source</h2>
+      <h2>Keep nondeterminism out of the source</h2>
       <p><code>findNondeterminism</code> flags engine-dependent math, <code>**</code> powers, engine randomness and clocks. Edit the code:</p>
       <textarea id="src" rows="8" spellcheck="false" wrap="off" aria-label="Code to check"></textarea>
       <ul id="hits"></ul>

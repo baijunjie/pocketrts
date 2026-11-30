@@ -1,7 +1,12 @@
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { defaultLocale, homePaths, locales } from './shared/locales'
 import { site } from './shared/site'
+
+const demoDir = fileURLToPath(new URL('./.demo-build/', import.meta.url))
+const packageDemos = ['netplay', 'determinism', 'grid'].filter(name => existsSync(resolve(demoDir, name, 'index.html')))
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-09-01',
@@ -18,13 +23,15 @@ export default defineNuxtConfig({
   },
   sitemap: {
     sitemaps: false,
-    exclude: ['/404', '/404/'],
+    exclude: ['/404', '/404/', '/demos/**'],
     discoverImages: false,
   },
   css: ['@fontsource-variable/geist', '~/assets/css/main.css'],
+  runtimeConfig: { public: { packageDemos } },
   nitro: {
+    publicAssets: packageDemos.map(name => ({ dir: resolve(demoDir, name), baseURL: '/demos/' + name })),
     preset: 'static',
-    prerender: { ignore: ['/200.html'], routes: [...homePaths, '/404/'], failOnError: true },
+    prerender: { ignore: ['/200.html', /^\/demos\//], routes: [...homePaths, ...homePaths.map(path => path + 'packages/'), '/404/'], failOnError: true },
   },
   app: { head: {
     viewport: 'width=device-width, initial-scale=1',
