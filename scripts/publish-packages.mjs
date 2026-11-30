@@ -21,6 +21,11 @@ const PACKAGES = {
   '@pocketrts/determinism': 'packages/determinism',
   '@pocketrts/grid': 'packages/grid',
 };
+// After publishing, how often (s) and how many times to ask the registry whether the new version is listed yet. The
+// registry's CDN serves package metadata with max-age=300, and the lookup made before publishing can leave the old
+// metadata in that cache, so a new version may take up to five minutes to show
+const VISIBLE_EVERY_S = 10;
+const VISIBLE_TRIES = 31;
 // Paths a published tarball may contain (npm prefixes every entry with `package/`)
 const ALLOWED = [/^package\/package\.json$/, /^package\/README\.md$/, /^package\/LICENSE$/, /^package\/dist\/.+\.(js|d\.ts)$/];
 
@@ -139,8 +144,8 @@ function main(argv, workDir) {
   // pnpm can exit 0 without uploading, so confirm on the registry, allowing for its lag right after a publish
   const missing = todo.filter(name => {
     const version = versionOf(name);
-    for (let attempt = 0; attempt < 12; attempt++) {
-      if (attempt > 0 && spawnSync('sleep', ['5']).signal) throw new Failure('interrupted');
+    for (let attempt = 0; attempt < VISIBLE_TRIES; attempt++) {
+      if (attempt > 0 && spawnSync('sleep', [String(VISIBLE_EVERY_S)]).signal) throw new Failure('interrupted');
       let seen = false;
       try {
         seen = isPublished(name, version, npmEnv);
@@ -154,7 +159,13 @@ function main(argv, workDir) {
     }
     return true;
   });
-  if (missing.length) throw new Failure(`not visible on npm after a minute (it may still appear; rerun to check): ${missing.join(', ')}`);
+  if (missing.length) {
+    throw new Failure(
+      `pnpm exited successfully, but npm does not list these after ${(VISIBLE_TRIES - 1) * VISIBLE_EVERY_S / 60} `
+      + `minutes: ${missing.join(', ')}. Check with \`npm view <name>@<version> version\`; rerunning this script `
+      + 'skips what is already on npm.',
+    );
+  }
 }
 
 const workDir = mkdtempSync(join(tmpdir(), 'pocketrts-publish-'));
