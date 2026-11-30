@@ -6,7 +6,7 @@ Where the code lives and what each part is for. pnpm workspace (`pnpm-workspace.
 
 | Module | Responsibility |
 |---|---|
-| [`apps/homepage/`](../apps/homepage/) | Nuxt site `@pocketrts/homepage`, pre-rendered in 17 languages and published to GitHub Pages. It has no module README; its structure is the "Homepage structure" section of the [root README](../README.md). |
+| [`apps/homepage/`](../apps/homepage/README.md) | Nuxt site `@pocketrts/homepage`, pre-rendered in 17 languages and published to GitHub Pages: pages and components in `app/`, the language list in `shared/locales.ts`, translations in `i18n/locales/`, generated agent-readable documents in `modules/agent-documents.ts`. |
 | [`apps/signal/`](../apps/signal/README.md) | Signaling service `@pocketrts/signal`: one lobby per game, room lists, room codes and WebRTC handshakes. Runtime-independent core in `src/core.ts`, with a Node entry (`src/node/`) and a Cloudflare Workers entry (`src/worker/`). |
 | [`apps/netplay-demo/`](../apps/netplay-demo/README.md) | Minimal Vite page `@pocketrts/netplay-demo` that exercises the netplay layer (rooms, chat, host-authoritative state, a lockstep counter). `src/config.ts` is its `NetConfig`, `src/main.ts` the page, `src/counter.ts` the lockstep world, `src/text.ts` its reason-code wording; `scripts/e2e.mjs` is a real-browser end-to-end check. |
 
@@ -19,6 +19,7 @@ Where the code lives and what each part is for. pnpm workspace (`pnpm-workspace.
 
 ## Workspace root
 
+- `package.json` and `pnpm-workspace.yaml`: workspace definition (`apps/*`, `packages/*`); the root scripts run a script across all packages or forward to `apps/homepage`.
 - `tsconfig.base.json` and `vitest.shared.ts`: shared TypeScript and Vitest settings of the libraries; both enable the `@pocketrts/source` export condition so workspace packages resolve each other's `src/` without a build.
 - `.github/workflows/pages.yml`: builds `apps/homepage` and publishes it to GitHub Pages on pushes to `main`. No other workflow exists.
 - `packages/net/tests/fakes.ts` imports `apps/signal/src/core.ts` by relative path, so `packages/net` tests run against the real signaling core.

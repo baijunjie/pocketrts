@@ -126,8 +126,8 @@ export function netConfig(q: URLSearchParams): NetConfig | null {
 
 Deployment order:
 
-1. Add `pocket-war` to `vars.GAMES` in `apps/signal/wrangler.jsonc`, for example `"{\"demo\":{},\"pocket-war\":{}}"` (missing fields default to `maxPlayers` 8, `minPlayers` 2, `roomsPerNet` 8, which are Pocket War's current values), and deploy `pocketrts-signal` ([Deploy to Cloudflare](../../apps/signal/README.md#deploy-to-cloudflare)).
-2. Point `VITE_SIGNAL_URL` in Pocket War's `.env.production` at `wss://pocketrts-signal.<subdomain>.workers.dev`.
+1. `pocket-war` is registered in `vars.GAMES` in `apps/signal/wrangler.jsonc` (`"pocket-war":{"maxPlayers":8}`; the other limits default to `minPlayers` 2 and `roomsPerNet` 8, Pocket War's current values), and `pocketrts-signal` is deployed ([Deployed service](../product/netplay-signaling.md#deployed-service)). Redeploy after changing the registry ([Deploy to Cloudflare](../../apps/signal/README.md#deploy-to-cloudflare)).
+2. Point `VITE_SIGNAL_URL` in Pocket War's `.env.production` at `wss://pocketrts-signal.bjj19851010.workers.dev`.
 3. Locally: `pnpm --filter @pocketrts/signal dev --games games.json` (or `SIGNAL_GAMES='{"pocket-war":{}}'`) and `VITE_SIGNAL_URL=ws://localhost:8787`. The dev default registry is `{"demo":{}}`, which does **not** include `pocket-war`.
 
 If `pocket-war` is not registered, the service closes every connection with 4003: the lobby stops reconnecting, `lobby.gameRefused` turns `true` and `lobby.onGameRefused` fires once, and `createRoom` / `joinRoom` fail with `'game'` (see 4, "unregistered game id"). Since the client never reconnects after that, the lobby page shows the `game` text instead of its 6 s "connection failed" hint and retry button (3.3).

@@ -26,8 +26,13 @@ The registry is an allowlist mapping each game id to that game's limits. Missing
 
 - Every limit must be a positive integer, no other fields are allowed, game ids must be valid, and `minPlayers` must not exceed `maxPlayers` after defaults.
 - Node: the registry comes from `--games <file>` (JSON file), else the `SIGNAL_GAMES` environment variable (JSON), else the development default `{"demo":{}}`. An invalid registry stops the service at startup.
-- Workers: the registry is `vars.GAMES` (a JSON string) in `apps/signal/wrangler.jsonc`. While it is invalid, every WebSocket upgrade is answered with HTTP 500 (`invalid games config`).
+- Workers: the registry is `vars.GAMES` (a JSON string) in `apps/signal/wrangler.jsonc`. While it is invalid, every WebSocket upgrade is answered with HTTP 500 (`invalid games config`). A registry change takes effect only once the Worker is deployed again.
 - Removing a game from the registry refuses new connections to it with close code 4003.
+
+## Deployed service
+
+- The shared service runs on Cloudflare Workers as the Worker `pocketrts-signal`, at `wss://pocketrts-signal.bjj19851010.workers.dev`. A game connects to `wss://pocketrts-signal.bjj19851010.workers.dev/<game id>`, for example `/pocket-war`.
+- Registered games: `demo` and `pocket-war` (`{"demo":{},"pocket-war":{"maxPlayers":8}}`), so both use `maxPlayers` 8, `minPlayers` 2 and `roomsPerNet` 8. Any other game id is closed with 4003.
 
 ## Networks and the room list
 

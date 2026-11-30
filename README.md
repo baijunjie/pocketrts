@@ -25,7 +25,7 @@ The repository is a pnpm workspace with a single lockfile at the root. `pnpm-wor
 
 Run `pnpm install` once at the root. The root scripts `build`, `typecheck`, and `test` run the script of the same name in every workspace package that has one (`build` includes the homepage's `nuxt generate`). The root scripts `dev`, `generate`, `check:seo`, `preview`, and `cards` forward to the homepage through `pnpm --filter @pocketrts/homepage`, and pass on any extra arguments. To run one package's script, use `pnpm --filter <package> <script>`.
 
-Libraries share `tsconfig.base.json` (TypeScript 5.9, ES modules with `NodeNext` resolution) and `vitest.shared.ts` (Vitest 3, at most two workers). Each library's `exports` map also has a `@pocketrts/source` condition pointing at its TypeScript sources. The base TypeScript configuration and the shared Vitest configuration enable it, so workspace packages typecheck and test against each other's sources without a build. Build configurations clear it and compile `src/` to `dist/` with `tsc`.
+Libraries share `tsconfig.base.json` (TypeScript 5.9, ES modules with `NodeNext` resolution) and `vitest.shared.ts` (Vitest 3, at most two workers). Each library's `exports` map also has a `@pocketrts/source` condition pointing at its TypeScript sources. The base TypeScript configuration and the shared Vitest configuration enable it, so workspace packages typecheck and test against each other's sources without a build. Build configurations clear it and compile `src/` to `dist/` with `tsc`. Any other tool that resolves workspace packages must enable the condition too, as the demo's Vite configuration does with `resolve.conditions` and the signaling service's wrangler scripts do with `WRANGLER_BUILD_CONDITIONS`; without it the tool resolves `dist/`, which exists only after the library's own `build` has run.
 
 ## Netplay shared layer
 
@@ -50,14 +50,7 @@ CHROME_PATH=/path/to/chrome pnpm --filter @pocketrts/netplay-demo e2e   # browse
 
 ## Homepage structure
 
-Paths in this section are relative to `apps/homepage/`.
-
-- `app/pages/index.vue` composes the homepage from the game showcase, vision, and FAQ.
-- `app/components/` holds navigation, the battle illustration panel, and the Pocket War showcase.
-- The default layout shares the header, skip link, and footer. On phones the language picker uses the system selector. The root homepage starts in English and restores an explicitly selected language on subsequent visits. A direct link to a localized page always opens in that language.
-- `shared/locales.ts` defines the 17 supported locales and drives language selection, pre-rendering, and the sitemap. English uses the root URL (`/`). Other homepages use their BCP 47 tag, including `/zh-CN/` for Simplified Chinese, `/zh-TW/` for Traditional Chinese, and `/pt-BR/` for Brazilian Portuguese.
-- `i18n/locales/` contains one translation file per locale, including navigation, accessibility labels, and search and sharing metadata.
-- `@nuxtjs/sitemap` generates the XML sitemap and its stylesheet from the localized Nuxt routes. `@nuxtjs/robots` publishes the crawler policy and sitemap URL in `/robots.txt`.
+The homepage lives in `apps/homepage/`; its [module README](apps/homepage/README.md) says where each part is. What visitors see is described in [docs/product/homepage.md](docs/product/homepage.md), and what it publishes for search engines and agents in [docs/product/homepage-seo-and-agent-documents.md](docs/product/homepage-seo-and-agent-documents.md).
 
 ## Build and verify
 
@@ -78,7 +71,7 @@ The single XML sitemap lists the 17 canonical homepages, with reciprocal languag
 
 Every homepage advertises its Markdown alternate and the English `/llms.txt` discovery index in its HTML head. GitHub Pages serves these at separate static URLs. The Markdown sitemap is at `/sitemap.md`, with English at `/index.md` and other homepages at `/<locale>.md`. Use `/llms-full-<locale>.txt` for one language or `/llms-full.txt` for all languages. These files are generated from the same translations and section definitions as the visible page. The FAQ and the development status of Pocket War are also present in the homepage JSON-LD.
 
-Each locale has its own 1200 × 630 PNG for Open Graph and Twitter cards. After changing the hero artwork or headline, run `pnpm cards` with Google Chrome installed, or set `CHROME_PATH` to a Chromium executable. The generated images live in `apps/homepage/public/`. The Pages workflow checks the generated metadata, cards, sitemap, and agent documents before uploading the site.
+Each locale has its own 1200 × 630 PNG for Open Graph and Twitter cards. After changing the hero artwork or headline, run `pnpm cards` with Google Chrome installed, or set `CHROME_PATH` to a Chromium executable. A different Chrome or Chromium version, or a different system with other fonts, renders byte-different PNGs from identical sources, so commit regenerated cards only when the artwork or headline changed. The generated images live in `apps/homepage/public/`. The Pages workflow checks the generated metadata, cards, sitemap, and agent documents before uploading the site.
 
 ## GitHub Pages
 

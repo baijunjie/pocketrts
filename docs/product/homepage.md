@@ -1,0 +1,81 @@
+# Homepage
+
+The Pocket RTS homepage (`apps/homepage`) is a static, multilingual site at https://pocketrts.com. It has one page, the homepage, pre-rendered once per language, plus a 404 fallback and two legacy redirects. Its search metadata, share cards, sitemap, robots policy and agent-readable documents are described in `docs/product/homepage-seo-and-agent-documents.md`.
+
+## Languages and URLs
+
+- 17 languages. English is the default language and lives at the root URL `/`; every other language has its homepage at `/<code>/`, where the code is a BCP 47 tag. Every URL ends with a slash.
+- The supported languages, in the order the language picker lists them:
+
+| Code | Name shown | Homepage | Open Graph locale |
+|------|------------|----------|-------------------|
+| `ar` | العربية | `/ar/` | `ar_AR` |
+| `de` | Deutsch | `/de/` | `de_DE` |
+| `en` | English | `/` | `en_US` |
+| `es` | Español | `/es/` | `es_ES` |
+| `fr` | Français | `/fr/` | `fr_FR` |
+| `hi` | हिन्दी | `/hi/` | `hi_IN` |
+| `id` | Bahasa Indonesia | `/id/` | `id_ID` |
+| `it` | Italiano | `/it/` | `it_IT` |
+| `ja` | 日本語 | `/ja/` | `ja_JP` |
+| `ko` | 한국어 | `/ko/` | `ko_KR` |
+| `pt-BR` | Português (Brasil) | `/pt-BR/` | `pt_BR` |
+| `ru` | Русский | `/ru/` | `ru_RU` |
+| `th` | ไทย | `/th/` | `th_TH` |
+| `tr` | Türkçe | `/tr/` | `tr_TR` |
+| `vi` | Tiếng Việt | `/vi/` | `vi_VN` |
+| `zh-CN` | 简体中文 | `/zh-CN/` | `zh_CN` |
+| `zh-TW` | 繁體中文 | `/zh-TW/` | `zh_TW` |
+
+- Each homepage's `<html>` carries its language code; Arabic is laid out right to left, every other language left to right. The brand mark always stays left to right.
+- Every language has the full set of page text: the build fails if a language lacks any text the English version has, or has an empty one. The visible page, the metadata and the agent-readable documents all come from the same translations.
+- The homepages are plain static HTML: their content is complete without scripts.
+
+## Choosing and remembering a language
+
+- The browser's language is never detected. Without a remembered choice, `/` is English, and a link to `/<code>/` always opens in that language.
+- Choosing a language in the picker remembers it in the cookie `pocketrts_language` (path `/`, one year, `SameSite=Lax`) and goes to that language's homepage. Choosing English is remembered too.
+- **Root URL restore**: when a visitor opens `/` and the cookie holds a supported language other than English, the page switches to that language's homepage once it has loaded (this needs scripts). Only the root URL is affected; a localized homepage is never redirected.
+
+## Page layout and navigation
+
+Every homepage has, in order:
+
+- A **skip link** ("skip to content") to the main content.
+- A **header** with the brand mark (a link to the top of the page), the navigation links "Games" (to the game showcase) and "Our vision" (to the vision section), and the language picker. Following a navigation link moves keyboard focus to that section.
+- The **hero**: a genre label, the headline with its accented second line, an introduction, and two actions, "Explore games" (to the game showcase) and "Our vision" (to the vision section). Beside it, the pixel-art battle illustration with a caption.
+- The **game showcase**, the **vision** and the **FAQ** (see below).
+- A **footer** with the brand mark and a "back to top" link.
+
+### Language picker
+
+- Above 590 px of viewport width: a button showing the current language's name opens a list of all 17 languages, each written in its own language, with the current one checked and marked as the current page.
+- At 590 px or less: the button is the device's native selector instead.
+
+### Narrow screens
+
+- At 590 px or less the navigation links fold behind a menu button. Opening it moves focus to the first link and makes the rest of the page (skip link, main content, footer) inert until it closes.
+- The menu and the language list close on Escape (focus returns to the button that opened them), on a pointer press outside the header, when focus leaves the header, when a link is followed, and when the viewport crosses 590 px.
+
+## Homepage sections
+
+- **Game showcase**: one card, Pocket War, with the status "in development", a short text saying the first game is being developed and will appear here when ready, and a "project website" link to https://pocketwar.win/ that opens in a new tab.
+- **Vision** ("The RTS we want to play"): three principles in this order, each with a title and a paragraph: easy to pick up, made for phones, better with friends.
+- **FAQ**: three questions, each expandable to show its answer:
+
+| Question | Answer |
+|----------|--------|
+| What is Pocket RTS? | The hero's introduction text. |
+| How are you designing for phones? | The "made for phones" principle's paragraph. |
+| Can I play Pocket War yet? | The game showcase's in-development text. |
+
+## Not found and redirects
+
+- **404 fallback**: any URL that does not exist is answered with a static, English-only "page not found" page (status 404) with a link to `/`. It contains no scripts, is excluded from indexing (`noindex, nofollow`), and has no canonical or alternate-language links. The same content is also published at `/404/` as an ordinary pre-rendered page that does load the site's scripts; it is likewise excluded from indexing and has no canonical or alternate-language links.
+- **Load errors**: if the page fails after it has loaded in the browser, an error page shows "page not found" or "this page could not be loaded", in the language named by the first path segment (English otherwise), with a link to that language's homepage; it is excluded from indexing.
+- **Chinese redirects**: `/zh/` redirects to `/zh-CN/` and `/zh-Hant/` to `/zh-TW/`, keeping the query string and fragment. Without scripts, a zero-delay meta refresh and a visible link do the same. Both are excluded from indexing and have no canonical or alternate-language links.
+
+## Publishing
+
+- The site is published to GitHub Pages under the custom domain `pocketrts.com`, served from the domain root.
+- Every push to `main` (including a merged pull request) runs the GitHub Actions workflow "Publish Pocket RTS": it installs the workspace, generates the static site, runs the release check (see `docs/product/homepage-seo-and-agent-documents.md` "Release check"), and only then deploys the generated files. A failed build or check publishes nothing. Publishing runs one at a time; a newer push waits for the running one instead of cancelling it.

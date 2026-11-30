@@ -16,7 +16,7 @@
   "vars": {
     // Game registry (allowlist): JSON object of game id → limits (maxPlayers, minPlayers, roomsPerNet; missing fields
     // use 8, 2, 8). Connections to unlisted games are accepted and closed at once with close code 4003 (CLOSE.game).
-    "GAMES": "{\"demo\":{}}"
+    "GAMES": "{\"demo\":{},\"pocket-war\":{\"maxPlayers\":8}}"
   },
   "observability": { "enabled": false }
 }
