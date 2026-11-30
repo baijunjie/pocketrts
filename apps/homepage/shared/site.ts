@@ -3,7 +3,7 @@ export const site = {
   origin: 'https://pocketrts.com',
   operator: 'Junjie Bai',
   email: 'bjj19851010@gmail.com',
-  game: { name: 'Pocket War', url: 'https://pocketwar.win/' },
+  game: { name: 'Pocket War', url: 'https://war.pocketrts.com/' },
 }
 
 export const principles = [

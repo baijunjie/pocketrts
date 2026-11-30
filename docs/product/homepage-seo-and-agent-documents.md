@@ -25,7 +25,7 @@ Each homepage embeds one JSON-LD graph (schema.org) with exactly four nodes:
 | `Person` | The site operator: name, contact email, and the site's root URL. Shared by every language. |
 | `WebSite` | The language's homepage URL, the site name, the description and the language code; published by the `Person`. |
 | `FAQPage` | The homepage itself: URL, title, description, language, part of the `WebSite`, about the `VideoGame`. Its main entity is the three FAQ questions with their answers, exactly as shown on the page; it also lists the three vision principles, in order, as an item list named after the vision section. |
-| `VideoGame` | Pocket War, its URL https://pocketwar.win/, and the status `In development`. Shared by every language. |
+| `VideoGame` | The game name and project website URL from the [homepage configuration](../../apps/homepage/shared/site.ts), and the status `In development`. Shared by every language. |
 
 ## Share cards
 
@@ -74,7 +74,7 @@ In order, separated by blank lines:
 1. `# <headline> <accent>`
 2. `Canonical: <homepage URL>`
 3. The introduction.
-4. `## <game showcase heading>`, `### Pocket War`, the status, the in-development text, and a Markdown link to https://pocketwar.win/ labelled with the "project website" text.
+4. `## <game showcase heading>`, `### <game name>`, the status, the in-development text, and a Markdown link to the game's website with the localized "project website" label.
 5. `## <vision heading>`, then `### <principle>` and its paragraph for each of the three principles.
 6. `## <FAQ heading>`, then `### <question>` and its answer for each of the three questions.
 
@@ -89,7 +89,7 @@ A single-language file holds exactly one part; `/llms-full.txt` holds one part p
 
 In English: the site header, then
 
-- **Notes**: the introduction, a line on Pocket War (status, in-development text, project website link), each vision principle with its paragraph, and each FAQ question with its answer.
+- **Notes**: the introduction, a line on the featured game (name, status, in-development text, project website link), each vision principle with its paragraph, and each FAQ question with its answer.
 - **Pages**: the English Markdown page.
 - **Languages**: one line per language (English first) with its name, code and a link to its full-text file, plus, for every language but English, a link to its Markdown page.
 - **Indexes**: `/llms-full.txt` (all languages) and `/sitemap.md`.

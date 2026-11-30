@@ -59,7 +59,7 @@ Every homepage has, in order:
 
 ## Homepage sections
 
-- **Game showcase**: one card, Pocket War, with the status "in development", a short text saying the first game is being developed and will appear here when ready, and a "project website" link to https://pocketwar.win/ that opens in a new tab.
+- **Game showcase**: one card for the game in the [homepage configuration](../../apps/homepage/shared/site.ts), with the status "in development", a short text saying the first game is being developed and will appear here when ready, and a "project website" link that opens the game's website in a new tab.
 - **Vision** ("The RTS we want to play"): three principles in this order, each with a title and a paragraph: easy to pick up, made for phones, better with friends.
 - **FAQ**: three questions, each expandable to show its answer:
 
@@ -67,7 +67,7 @@ Every homepage has, in order:
 |----------|--------|
 | What is Pocket RTS? | The hero's introduction text. |
 | How are you designing for phones? | The "made for phones" principle's paragraph. |
-| Can I play Pocket War yet? | The game showcase's in-development text. |
+| Can I play the featured game yet? | The game showcase's in-development text. |
 
 ## Not found and redirects
 
