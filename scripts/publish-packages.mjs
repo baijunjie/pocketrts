@@ -32,6 +32,17 @@ function output(cmd, args, env = process.env) {
   return execFileSync(cmd, args, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
+/** Like output(), but a failure becomes a Failure with the command's stderr and a hint. */
+function checked(cmd, args, hint, env = process.env) {
+  try {
+    return output(cmd, args, env);
+  } catch (e) {
+    throw new Failure(`${cmd} ${args.join(' ')} failed (${hint}):\n${String(e.stderr ?? e.message).trim()}`);
+  }
+}
+
+const versionOf = name => JSON.parse(readFileSync(join(root, PACKAGES[name], 'package.json'), 'utf8')).version;
+
 /** Whether name@version is on npm; anything but "not found" (network, auth) is an error, not a "no". */
 function isPublished(name, version, env) {
   try {
@@ -51,7 +62,7 @@ function main(argv, workDir) {
     if (!(n in PACKAGES)) throw new Failure(`unknown package ${n}; known: ${Object.keys(PACKAGES).join(', ')}`);
   }
   if (!process.env.BJJ_NPM_TOKEN) throw new Failure('BJJ_NPM_TOKEN is not set');
-  if (output('git', ['status', '--porcelain'])) throw new Failure('the working tree has uncommitted changes');
+  if (checked('git', ['status', '--porcelain'], 'run it inside the repository')) throw new Failure('the working tree has uncommitted changes');
 
   const selected = [...new Set(names.length ? names : Object.keys(PACKAGES))];
   const filters = selected.flatMap(n => ['--filter', n]);
@@ -62,10 +73,10 @@ function main(argv, workDir) {
   const npmEnv = { ...process.env, NPM_CONFIG_USERCONFIG: userconfig };
 
   // Fails early on a missing, expired or wrong token, even in a dry run (which never authenticates)
-  console.log(`npm user: ${output('npm', ['whoami'], npmEnv)}`);
+  console.log(`npm user: ${checked('npm', ['whoami'], 'is BJJ_NPM_TOKEN valid?', npmEnv)}`);
 
   const todo = selected.filter(name => {
-    const { version } = JSON.parse(readFileSync(join(root, PACKAGES[name], 'package.json'), 'utf8'));
+    const version = versionOf(name);
     if (!isPublished(name, version, npmEnv)) return true;
     console.log(`${name}@${version} is already on npm, skipping`);
     return false;
@@ -102,7 +113,7 @@ function main(argv, workDir) {
   }
   if (dryRun) return;
   for (const name of todo) {
-    const { version } = JSON.parse(readFileSync(join(root, PACKAGES[name], 'package.json'), 'utf8'));
+    const version = versionOf(name);
     let latest;
     try {
       latest = output('npm', ['view', name, 'version'], npmEnv);
