@@ -17,33 +17,25 @@ There is deliberately **no `.npmrc` in the repository**: a project `.npmrc` with
 
 ## Steps
 
-From the repository root, on a clean checkout of the commit to release:
+From the repository root, on a clean checkout of `main` at the commit to release, pushed to GitHub first so the published code exists there, with `BJJ_NPM_TOKEN` set:
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm -r build
-pnpm typecheck
-pnpm test
-
-# Inspect exactly what will be uploaded (LICENSE, README.md, package.json, dist/ only)
-PACK_DIR="$(mktemp -d)"
-pnpm --filter @pocketrts/net pack --pack-destination "$PACK_DIR"
-pnpm --filter @pocketrts/lockstep pack --pack-destination "$PACK_DIR"
-for f in "$PACK_DIR"/*.tgz; do tar -tzf "$f"; done
-rm -rf "$PACK_DIR"
-
-# Publish with a temporary user config holding only a reference to the token
-NPMRC_TMP="$(mktemp)"
-printf '//registry.npmjs.org/:_authToken=${BJJ_NPM_TOKEN}\n' > "$NPMRC_TMP"   # single quotes: the value is never written
-NPM_CONFIG_USERCONFIG="$NPMRC_TMP" pnpm --filter @pocketrts/net publish --access public
-NPM_CONFIG_USERCONFIG="$NPMRC_TMP" pnpm --filter @pocketrts/lockstep publish --access public
-rm -f "$NPMRC_TMP"
+pnpm publish:packages --dry-run   # rehearse: checks, packs and simulates the upload
+pnpm publish:packages             # publish
 ```
 
-- `pnpm publish` refuses to run with uncommitted changes or from a branch other than the default; pass `--no-git-checks` only when you mean to publish from elsewhere.
-- Add `--dry-run` to a publish command to rehearse it without uploading.
-- `NPM_CONFIG_USERCONFIG` replaces your personal `~/.npmrc` for that one command only.
-- If the npm account uses two-factor authentication for publishing, use a granular or automation token that is allowed to publish, or pass `--otp <code>`.
+`scripts/publish-packages.mjs` takes optional package names (`pnpm publish:packages @pocketrts/net`); with none it handles both packages. It:
+
+1. Refuses to run without `BJJ_NPM_TOKEN` or with uncommitted changes.
+2. Runs `npm whoami` with the token, so a missing, expired or wrong token fails at once, even in a dry run (which never authenticates otherwise).
+3. Skips every package whose current `version` is already on npm, and stops if nothing is left; an `npm view` failure other than "not found" stops the script.
+4. Installs with `--frozen-lockfile`, then typechecks and tests the selected packages.
+5. Deletes `dist/` and packs the packages to publish (`prepack` rebuilds `dist/`, so no stale file from a removed module ships) and fails if a tarball holds anything but `package.json`, `README.md`, `LICENSE` and `dist/*.js` / `dist/*.d.ts`.
+6. Publishes each with `pnpm publish --access public`, using a temporary user config that holds only the reference `${BJJ_NPM_TOKEN}` (`NPM_CONFIG_USERCONFIG` replaces your personal `~/.npmrc` for those commands), then prints the version npm now reports.
+
+- On a branch other than the default, `pnpm publish` asks for confirmation and fails without a terminal; `--dry-run` passes `--no-git-checks` so a rehearsal works from any branch.
+- A dry run still needs a valid token (step 2) but uploads nothing; it does not prove the token may publish to `@pocketrts`.
+- If the npm account uses two-factor authentication for publishing, the token must be a granular or automation token that is allowed to publish.
 
 ## New versions
 

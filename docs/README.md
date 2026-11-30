@@ -21,4 +21,4 @@
 
 - [netplay/integration-guide.md](netplay/integration-guide.md) — how to add online play to a new game: which pieces to use, when lockstep fits, minimal wiring (with the demo), config and build versions, reason-code text, registering the game on the signaling service, design choices.
 - [netplay/pocket-war-migration.md](netplay/pocket-war-migration.md) — how Pocket War's online play maps onto the shared layer: file-by-file mapping, what stays in the game, the glue it must write, behaviour changes, a section-by-section check of its multiplayer spec, and the gaps.
-- [netplay/publishing.md](netplay/publishing.md) — publishing `@pocketrts/net` and `@pocketrts/lockstep` to npm by hand with `BJJ_NPM_TOKEN`, and why there is no project `.npmrc`.
+- [netplay/publishing.md](netplay/publishing.md) — publishing `@pocketrts/net` and `@pocketrts/lockstep` to npm by hand with `pnpm publish:packages` and `BJJ_NPM_TOKEN` (what the script checks), and why there is no project `.npmrc`.

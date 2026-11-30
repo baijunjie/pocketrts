@@ -23,7 +23,7 @@ The repository is a pnpm workspace with a single lockfile at the root. `pnpm-wor
 - `packages/lockstep/` is `@pocketrts/lockstep`, an optional deterministic lockstep turn scheduler for games that run the same simulation on every peer and synchronize only commands. It has no runtime dependencies; see its [README](packages/lockstep/README.md).
 - `apps/netplay-demo/` is `@pocketrts/netplay-demo` (private), a minimal Vite page that exercises the netplay layer: rooms, chat, host-authoritative state and a lockstep counter.
 
-Run `pnpm install` once at the root. The root scripts `build`, `typecheck`, and `test` run the script of the same name in every workspace package that has one (`build` includes the homepage's `nuxt generate`). The root scripts `dev`, `generate`, `check:seo`, `preview`, and `cards` forward to the homepage through `pnpm --filter @pocketrts/homepage`, and pass on any extra arguments. To run one package's script, use `pnpm --filter <package> <script>`.
+Run `pnpm install` once at the root. The root scripts `build`, `typecheck`, and `test` run the script of the same name in every workspace package that has one (`build` includes the homepage's `nuxt generate`). The root scripts `dev`, `generate`, `check:seo`, `preview`, and `cards` forward to the homepage through `pnpm --filter @pocketrts/homepage`, and pass on any extra arguments. The root script `publish:packages` runs `scripts/publish-packages.mjs`, which publishes the npm packages. To run one package's script, use `pnpm --filter <package> <script>`.
 
 Libraries share `tsconfig.base.json` (TypeScript 5.9, ES modules with `NodeNext` resolution) and `vitest.shared.ts` (Vitest 3, at most two workers). Each library's `exports` map also has a `@pocketrts/source` condition pointing at its TypeScript sources. The base TypeScript configuration and the shared Vitest configuration enable it, so workspace packages typecheck and test against each other's sources without a build. Build configurations clear it and compile `src/` to `dist/` with `tsc`. Any other tool that resolves workspace packages must enable the condition too, as the demo's Vite configuration does with `resolve.conditions` and the signaling service's wrangler scripts do with `WRANGLER_BUILD_CONDITIONS`; without it the tool resolves `dist/`, which exists only after the library's own `build` has run.
 
@@ -46,7 +46,7 @@ pnpm --filter @pocketrts/signal dev:worker   # the Workers entry under wrangler 
 CHROME_PATH=/path/to/chrome pnpm --filter @pocketrts/netplay-demo e2e   # browser end-to-end check, not part of pnpm test
 ```
 
-`@pocketrts/net` and `@pocketrts/lockstep` are prepared for npm but published by hand only; see [docs/netplay/publishing.md](docs/netplay/publishing.md). The signaling service is deployed by hand; see [apps/signal/README.md](apps/signal/README.md).
+`@pocketrts/net` and `@pocketrts/lockstep` are published to npm by hand with `pnpm publish:packages` (needs `BJJ_NPM_TOKEN`); see [docs/netplay/publishing.md](docs/netplay/publishing.md). The signaling service is deployed by hand; see [apps/signal/README.md](apps/signal/README.md).
 
 ## Homepage structure
 

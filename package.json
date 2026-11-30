@@ -12,7 +12,8 @@
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
     "test": "pnpm -r --workspace-concurrency=1 --if-present test",
     "check:seo": "pnpm --filter @pocketrts/homepage check:seo",
-    "cards": "pnpm --filter @pocketrts/homepage cards"
+    "cards": "pnpm --filter @pocketrts/homepage cards",
+    "publish:packages": "node scripts/publish-packages.mjs"
   },
   "devDependencies": {
     "typescript": "5.9.3",

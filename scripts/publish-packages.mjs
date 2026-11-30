@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+// Publishes the public workspace packages to npm with the token in BJJ_NPM_TOKEN.
+//
+//   pnpm publish:packages [--dry-run] [@pocketrts/net] [@pocketrts/lockstep]
+//
+// With no package names, every package in PACKAGES is considered. A version that is already on npm is skipped, so
+// the script can be rerun after raising one package's version or after a partial failure. The token's value is never
+// printed or written: npm reads a temporary user config that holds only the reference `${BJJ_NPM_TOKEN}`; see
+// docs/netplay/publishing.md's "Token" section.
+
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const PACKAGES = { '@pocketrts/net': 'packages/net', '@pocketrts/lockstep': 'packages/lockstep' };
+// Paths a published tarball may contain (npm prefixes every entry with `package/`)
+const ALLOWED = [/^package\/package\.json$/, /^package\/README\.md$/, /^package\/LICENSE$/, /^package\/dist\/.+\.(js|d\.ts)$/];
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+
+class Failure extends Error {}
+
+function run(cmd, args, env = process.env) {
+  console.log(`$ ${cmd} ${args.join(' ')}`);
+  const r = spawnSync(cmd, args, { cwd: root, stdio: 'inherit', env });
+  if (r.status !== 0) throw new Failure(`${cmd} ${args.join(' ')} failed`);
+}
+
+function output(cmd, args, env = process.env) {
+  return execFileSync(cmd, args, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+
+/** Whether name@version is on npm; anything but "not found" (network, auth) is an error, not a "no". */
+function isPublished(name, version, env) {
+  try {
+    return output('npm', ['view', `${name}@${version}`, 'version'], env) === version;
+  } catch (e) {
+    if (String(e.stderr).includes('E404')) return false;
+    throw new Failure(`npm view ${name}@${version} failed:\n${String(e.stderr).trim()}`);
+  }
+}
+
+function main(argv, workDir) {
+  const dryRun = argv.includes('--dry-run');
+  const unknownFlags = argv.filter(a => a.startsWith('-') && a !== '--dry-run');
+  const names = argv.filter(a => !a.startsWith('-'));
+  if (unknownFlags.length) throw new Failure(`unknown option ${unknownFlags.join(', ')}`);
+  for (const n of names) {
+    if (!(n in PACKAGES)) throw new Failure(`unknown package ${n}; known: ${Object.keys(PACKAGES).join(', ')}`);
+  }
+  if (!process.env.BJJ_NPM_TOKEN) throw new Failure('BJJ_NPM_TOKEN is not set');
+  if (output('git', ['status', '--porcelain'])) throw new Failure('the working tree has uncommitted changes');
+
+  const selected = [...new Set(names.length ? names : Object.keys(PACKAGES))];
+  const filters = selected.flatMap(n => ['--filter', n]);
+
+  // npm expands the reference itself when it reads this file; the value never touches the disk
+  const userconfig = join(workDir, 'npmrc');
+  writeFileSync(userconfig, '//registry.npmjs.org/:_authToken=${BJJ_NPM_TOKEN}\n', { mode: 0o600 });
+  const npmEnv = { ...process.env, NPM_CONFIG_USERCONFIG: userconfig };
+
+  // Fails early on a missing, expired or wrong token, even in a dry run (which never authenticates)
+  console.log(`npm user: ${output('npm', ['whoami'], npmEnv)}`);
+
+  const todo = selected.filter(name => {
+    const { version } = JSON.parse(readFileSync(join(root, PACKAGES[name], 'package.json'), 'utf8'));
+    if (!isPublished(name, version, npmEnv)) return true;
+    console.log(`${name}@${version} is already on npm, skipping`);
+    return false;
+  });
+  if (!todo.length) {
+    console.log('Nothing to publish.');
+    return;
+  }
+  const todoFilters = todo.flatMap(n => ['--filter', n]);
+
+  run('pnpm', ['install', '--frozen-lockfile']);
+  run('pnpm', [...filters, 'run', 'typecheck']);
+  run('pnpm', [...filters, 'run', 'test']);
+
+  // tsc never empties dist/, so a stale file from a removed module would otherwise ship; `pack` runs `prepack`,
+  // which rebuilds dist/
+  for (const name of todo) rmSync(join(root, PACKAGES[name], 'dist'), { recursive: true, force: true });
+  const packDir = join(workDir, 'pack');
+  run('pnpm', [...todoFilters, 'pack', '--pack-destination', packDir]);
+  const tarballs = readdirSync(packDir).filter(f => f.endsWith('.tgz'));
+  if (tarballs.length !== todo.length) throw new Failure(`expected ${todo.length} tarballs, got ${tarballs.length}`);
+  for (const file of tarballs) {
+    const entries = output('tar', ['-tzf', join(packDir, file)]).split('\n');
+    const stray = entries.filter(e => !ALLOWED.some(re => re.test(e)));
+    if (stray.length) throw new Failure(`${file} contains unexpected files: ${stray.join(', ')}`);
+    if (!entries.some(e => e.startsWith('package/dist/'))) throw new Failure(`${file} has no dist/ files`);
+    console.log(`${file}: ${entries.length} files, contents checked`);
+  }
+
+  for (const name of todo) {
+    // On a branch other than the default, pnpm publish asks for confirmation and fails without a terminal; a
+    // rehearsal may run from any branch
+    run('pnpm', ['--filter', name, 'publish', '--access', 'public', ...(dryRun ? ['--dry-run', '--no-git-checks'] : [])], npmEnv);
+  }
+  if (dryRun) return;
+  for (const name of todo) {
+    const { version } = JSON.parse(readFileSync(join(root, PACKAGES[name], 'package.json'), 'utf8'));
+    let latest;
+    try {
+      latest = output('npm', ['view', name, 'version'], npmEnv);
+    } catch {
+      latest = 'not visible yet (the registry can lag right after a publish)';
+    }
+    console.log(`published ${name}@${version}; npm reports the latest version as ${latest}`);
+  }
+}
+
+const workDir = mkdtempSync(join(tmpdir(), 'pocketrts-publish-'));
+const cleanUp = () => rmSync(workDir, { recursive: true, force: true });
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    cleanUp();
+    process.exit(1);
+  });
+}
+try {
+  main(process.argv.slice(2), workDir);
+} catch (e) {
+  console.error(`publish: ${e instanceof Failure ? e.message : e.stack}`);
+  process.exitCode = 1;
+} finally {
+  cleanUp();
+}
