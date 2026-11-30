@@ -16,8 +16,11 @@
  * other — in the room phase they report it to the host, who removes the later joiner; in a match the game's
  * scheduler rules (`drop`).
  * Host change: when the host's link breaks, the remaining member with the smallest id becomes host; every peer
- * reaches the same conclusion independently by the same rule. A new host in the room phase registers the room
- * with the signaling service again (the room code changes); in a match it does not.
+ * reaches the same conclusion independently by the same rule. In the room phase a peer whose link to that member is
+ * already down waits until the others confirm it is gone (then the next id takes over) or it rules this peer out;
+ * see Room.migrate. Broken links reported to the old host and not yet ruled are reported to the new host again.
+ * A new host in the room phase registers the room with the signaling service again (the room code changes); in a
+ * match it does not.
  */
 import type { RoomState } from './protocol.js';
 import { RefusedError, SignalClient, type HostOptions, type SignalReason } from './signalClient.js';
@@ -47,7 +50,8 @@ export type JoinReason = SignalReason | 'closed' | 'link' | 'host-left' | 'cance
 /**
  * Why a session closed (`RoomSession.onClosed`):
  * - `left`: you called `leave()`
- * - `link`: you lost the room in the room phase — your links broke, or the host removed you after a broken link
+ * - `link`: you lost the room in the room phase — your links broke, the host removed you after a broken link, or
+ *   after the host left, the successor you could not reach removed you or nobody answered within about 30 s
  */
 export type CloseReason = 'left' | 'link';
 
@@ -58,8 +62,16 @@ export interface RoomSession {
   readonly host: number;
   /** All members including you, ordered by id. */
   readonly members: ReadonlyMap<number, MemberInfo>;
-  /** The current room code (only while you are host and registered with the service). */
+  /**
+   * The current room code: set while you are host and registered with the service; it keeps the last code while the
+   * signaling connection is down and during a match, when the room is not listed.
+   */
   readonly code: string | null;
+  /**
+   * The room's member limit, as given in `HostOptions.max` when the room was created; the same on every member and
+   * after host changes. It bounds `capacity` in `setOccupancy`.
+   */
+  readonly max: number;
   send(to: number | 'all', msg: unknown): void;
   onMessage: (from: number, msg: unknown) => void;
   onMember: (id: number, joined: boolean) => void;
@@ -67,8 +79,12 @@ export interface RoomSession {
   onHost: (id: number) => void;
   /** You left or lost the room. Fires once. */
   onClosed: (reason: CloseReason) => void;
-  /** You are host and the room code changed (after registering again). */
-  onCode: (code: string) => void;
+  /**
+   * You are host and the room code changed: a new code after registering again, or `null` when the room lost its
+   * code (registering again started after `backToRoom`, a re-registration was refused, or the service stopped serving
+   * the game). Always the new value of `code`; it does not fire for the code `createRoom` resolves with.
+   */
+  onCode: (code: string | null) => void;
   /**
    * You are host and registering the room again (after a host change, `backToRoom`, or by the signaling client
    * itself after it reconnected) failed: the room is unlisted and has no code (`code` is `null`) while the session
@@ -136,6 +152,16 @@ export const PING_MS = 1000;
 export const PING_MISSES = 5;
 /** In a match the heartbeat timeout is relaxed to this many: starting a match can freeze a page for seconds, longer on phones. */
 export const PLAY_PING_MISSES = 10;
+/**
+ * While waiting on an unreachable successor (see Room.migrate), ask the other members again this often whether it is
+ * gone: a host that took over meanwhile answers the question, also one running an earlier version of this package.
+ */
+const AWAIT_ASK_MS = PING_MS * PING_MISSES;
+/**
+ * Asks without an answer after which a waiting member gives up and leaves with `link` (about 30 s), so a stall nobody
+ * resolves cannot keep it waiting forever.
+ */
+const AWAIT_ASKS = 6;
 
 /** Registration failures that cannot clear up by themselves: reported through onRegisterFailed, never retried. */
 const PERMANENT_REGISTER_FAILURES: readonly SignalReason[] = ['game', 'limits', 'text'];
@@ -171,9 +197,15 @@ type Wire =
   | { t: 'queued' }
   | { t: 'abort' }
   | { t: 'cancel'; id: number; reason?: HostReason }
-  /** Member → host: my link to `id` broke (room phase; awaiting the host's ruling). */
+  /**
+   * Member → host: my link to `id` broke (room phase; awaiting the host's ruling). Also member → members while
+   * waiting on `id` as the unreachable successor (see Room.migrate).
+   */
   | { t: 'lost'; id: number }
-  /** Host → all: remove `id` from the room (room-phase link ruling); if it is you, leave. */
+  /**
+   * Host → all: remove `id` from the room (room-phase link ruling); if it is you, leave. Also a member's answer to a
+   * `lost` about a member it no longer lists, or has removed since.
+   */
   | { t: 'gone'; id: number }
   | { t: 'joined'; id: number; name: string; nextId: number }
   | { t: 'bye' }
@@ -208,7 +240,7 @@ class Room implements RoomSession {
   onMember: (id: number, joined: boolean) => void = () => {};
   onHost: (id: number) => void = () => {};
   onClosed: (reason: CloseReason) => void = () => {};
-  onCode: (code: string) => void = () => {};
+  onCode: (code: string | null) => void = () => {};
   onRegisterFailed: (reason: SignalReason) => void = () => {};
 
   private readonly peers = new Map<number, Peer>();
@@ -236,9 +268,22 @@ class Room implements RoomSession {
   private registerFailure: SignalReason | null = null;
   /** Host: broken-link reports received during a match (members went back to the room first), ruled when the host goes back. */
   private heldLost: [number, number][] = [];
+  /**
+   * Not host: `lost` reports other members sent us about a member we still list (id → reporters). They reach a
+   * member that is not (yet) host when a host change is under way; a new host rules on them, and the reporters are
+   * told `gone` when we remove that member.
+   */
+  private readonly reported = new Map<number, Set<number>>();
+  /** Room phase: the successor we wait on after the host left, because our link to it is down (see migrate). */
+  private awaiting: number | null = null;
+  private awaitTimer: ReturnType<typeof setInterval> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private deps: RoomDeps) {}
+
+  get max(): number {
+    return this.opts!.max;
+  }
 
   // ---------- Hosting ----------
 
@@ -274,19 +319,23 @@ class Room implements RoomSession {
     // room is unlisted now, so handle it like any failed registration
     sig.onRehostRefused = reason => {
       if (this.host !== this.self) return;
-      this.code = null;
       this.registered = false;
+      this.setCode(null);
       this.registerFailed(sig, reason);
     };
     sig.onHosted = (_room, code) => {
       if (this.host !== this.self) return;
       this.registerFailure = null;
-      if (this.code !== code) {
-        this.code = code;
-        this.onCode(code);
-      }
+      this.setCode(code);
       this.markRegistered();
     };
+  }
+
+  /** Host: change the room code, telling the game when it changes. */
+  private setCode(code: string | null): void {
+    if (this.code === code) return;
+    this.code = code;
+    this.onCode(code);
   }
 
   /**
@@ -299,8 +348,8 @@ class Room implements RoomSession {
     const sig = this.deps.signal;
     sig.onGameRefused = () => {
       if (this.host !== this.self || this.state !== 'lobby') return;
-      this.code = null;
       this.registered = false;
+      this.setCode(null);
       this.registerFailed(sig, 'game');
     };
   }
@@ -496,18 +545,30 @@ class Room implements RoomSession {
         }
         break;
       case 'lost':
+        if (!Number.isInteger(m.id) || !p.joined) break;
         // Room phase, a link between two members broke: remove the later joiner (larger id); every peer follows
         // the host's announcement. If the host is still in the match (members went back first), hold the report
         // until the host goes back
-        if (this.host === this.self && Number.isInteger(m.id)) {
+        if (this.host === this.self) {
           if (this.state === 'lobby') this.judgeLost(from, m.id);
-          else if (!this.heldLost.some(([f, i]) => f === from && i === m.id)) this.heldLost.push([from, m.id]);
+          else this.holdLost(from, m.id);
+        } else if (!this.members.has(m.id)) {
+          // A host change is under way and the reporter waits on a member we already removed: tell it
+          this.sendTo(p, { t: 'gone', id: m.id });
+        } else {
+          let r = this.reported.get(m.id);
+          if (!r) this.reported.set(m.id, (r = new Set()));
+          r.add(from);
+          this.checkAwaiting();
         }
         break;
       case 'gone':
         if (fromHost) {
           if (m.id === this.self) this.shutdown('link');
           else this.removePeer(m.id);
+        } else if (m.id === this.awaiting && p.joined && p.open) {
+          // A member we can reach no longer lists the successor we wait on
+          this.removePeer(m.id);
         }
         break;
       case 'abort':
@@ -561,6 +622,7 @@ class Room implements RoomSession {
         if (h) this.sendTo(h, { t: 'lost', id });
       }
       this.checkIsolated();
+      this.checkAwaiting();
       return;
     }
     // Lost the host while every other link is already down too (only marked down, still listed): we are the ones
@@ -570,6 +632,7 @@ class Room implements RoomSession {
       && [...this.members.keys()].some(m => m !== this.self && m !== id)) return this.shutdown('link');
     this.removePeer(id);
     this.checkIsolated();
+    this.checkAwaiting();
   }
 
   /** No open link left while the member list still has others: we lost the room; leave. */
@@ -577,6 +640,11 @@ class Room implements RoomSession {
     // Room phase only: in a match the game's scheduler decides who dropped
     if (this.closed || this.state !== 'lobby' || this.members.size <= 1) return;
     if (![...this.peers.values()].some(q => q.joined && q.open)) this.shutdown('link');
+  }
+
+  /** Host in a match: keep a report "the link between from and id broke" until going back to the room. */
+  private holdLost(from: number, id: number): void {
+    if (!this.heldLost.some(([f, i]) => f === from && i === id)) this.heldLost.push([from, id]);
   }
 
   /** Host: rule on a report "the link between from and id broke" (room phase). */
@@ -623,12 +691,25 @@ class Room implements RoomSession {
     }
     if (!p.joined || this.closed) return;
     this.members.delete(id);
+    const reporters = this.reported.get(id);
+    this.reported.delete(id);
+    for (const r of this.reported.values()) r.delete(id);
     // In the room phase the host announces every removal (goodbye, broken link, heartbeat timeout) to the others:
     // members do not remove each other on their own (the host rules), so without it they would keep this one
     if (this.host === this.self && this.state === 'lobby') this.announceGone(id);
+    else if (reporters) {
+      // Members that asked us about it while waiting on it as successor learn it is gone
+      for (const r of reporters) {
+        const q = this.peers.get(r);
+        if (q?.joined && q.open) this.sendTo(q, { t: 'gone', id });
+      }
+    }
     this.onMember(id, false);
-    if (id === this.host) this.migrate();
-    else this.reportPlayers();
+    if (id === this.host || id === this.awaiting) this.migrate();
+    else {
+      this.reportPlayers();
+      this.checkAwaiting();
+    }
   }
 
   /** Host: tell the other joined members that id was removed. */
@@ -638,12 +719,13 @@ class Room implements RoomSession {
 
   /** The host left: the smallest member id takes over. */
   private migrate(): void {
+    this.stopAwaiting();
     // Pick the smallest id. In the room phase, if our link to it is already down (between members it is only
-    // marked down while the host rules), the others probably accept it as host; electing someone else would split
-    // the room in two, so leave (consistent with "leave when no link is open"). In a match pick it anyway: the
-    // game's scheduler rules the member list, and its migration rules handle a host we cannot reach (we drop out)
+    // marked down while the host rules), we cannot tell whether it left too or only our link to it broke: wait (see
+    // awaitSuccessor). In a match pick it anyway: the game's scheduler rules the member list, and its migration rules
+    // handle a host we cannot reach (we drop out)
     const h = Math.min(...this.members.keys());
-    if (this.state === 'lobby' && h !== this.self && !this.peers.get(h)?.open) return this.shutdown('link');
+    if (this.state === 'lobby' && h !== this.self && !this.peers.get(h)?.open) return this.awaitSuccessor(h);
     this.host = h;
     // Joins the old host had not completed are void
     for (const p of [...this.peers.values()]) {
@@ -653,12 +735,74 @@ class Room implements RoomSession {
       }
     }
     this.onHost(this.host);
-    // We became host: members whose links to us broke while awaiting the old host's ruling are ours to rule now —
-    // remove them and announce it to the others
     if (this.host === this.self && this.state === 'lobby') {
-      for (const p of [...this.peers.values()]) if (p.joined && !p.open) this.removePeer(p.id);
+      this.removeUnreachable();
+      if (this.closed) return;
+    }
+    if (this.host === this.self) {
+      // Broken links members reported to us before we took over (they noticed the host change first): ours to rule
+      const reported = [...this.reported].flatMap(([id, from]) => [...from].map(f => [f, id] as const));
+      this.reported.clear();
+      for (const [f, id] of reported) {
+        if (this.state === 'lobby') this.judgeLost(f, id);
+        else this.holdLost(f, id);
+      }
+    } else if (this.state === 'lobby') {
+      // Broken links we reported to the old host and it never ruled on (it may have held them while still in the
+      // match): report them to the new host
+      const hp = this.peers.get(this.host);
+      if (hp) for (const p of this.peers.values()) if (p.joined && !p.open) this.sendTo(hp, { t: 'lost', id: p.id });
     }
     if (this.host === this.self && this.state === 'lobby' && this.signalOn && this.opts) this.register();
+  }
+
+  /**
+   * Host in the room phase: members whose links to us broke while awaiting the old host's ruling (or the match
+   * scheduler's, if we took over in a match) are ours to rule now — remove them and announce it to the others.
+   */
+  private removeUnreachable(): void {
+    for (const p of [...this.peers.values()]) if (p.joined && !p.open) this.removePeer(p.id);
+  }
+
+  /**
+   * Room phase: the successor `h` (smallest id) is a member our link to is already down. Either it left as well, or
+   * only our link to it broke and the others accept it as host; electing someone else in the second case would put
+   * two hosts in one room. So the host stays unchanged (no onHost) and we ask every member we can reach (`lost h`):
+   * - a member that no longer lists `h`, or removes it later, answers `gone h`: remove `h` and elect again;
+   * - when every member we can reach reports its link to `h` down too, nobody can reach it: remove it and elect again;
+   * - if `h` is alive it rules us out as host (its link to us is down), the others remove us, and we end up with no
+   *   open link and leave (as when no link is open);
+   * - with no open link left we leave.
+   * The question is repeated every AWAIT_ASK_MS for a host that took over meanwhile; after AWAIT_ASKS unanswered asks
+   * we leave with `link`.
+   */
+  private awaitSuccessor(h: number): void {
+    this.awaiting = h;
+    const ask = (): void => {
+      for (const q of this.peers.values()) if (q.joined && q.open && q.id !== h) this.sendTo(q, { t: 'lost', id: h });
+    };
+    ask();
+    let asks = 1;
+    this.awaitTimer = setInterval(() => {
+      if (asks++ >= AWAIT_ASKS) return this.shutdown('link');
+      ask();
+    }, AWAIT_ASK_MS);
+    this.checkAwaiting();
+  }
+
+  /** While waiting on a successor: leave when no link is open, remove it when every reachable member lost it too. */
+  private checkAwaiting(): void {
+    const h = this.awaiting;
+    if (h === null || this.closed) return;
+    const open = [...this.peers.values()].filter(q => q.joined && q.open && q.id !== h);
+    if (!open.length) return this.shutdown('link');
+    const r = this.reported.get(h);
+    if (open.every(q => r?.has(q.id))) this.removePeer(h);
+  }
+
+  private stopAwaiting(): void {
+    this.awaiting = null;
+    clearInterval(this.awaitTimer);
   }
 
   /**
@@ -669,20 +813,19 @@ class Room implements RoomSession {
   private register(retry = false): void {
     const opts = { ...this.opts!, hostName: this.name };
     this.opts = opts;
-    this.code = null;
     this.registered = false;
     if (!retry) this.registerFailure = null;
     clearTimeout(this.registerTimer);
+    // Last of the state changes, so the game's handler sees them; a handler that leaves or enters the match closes the
+    // client, and host() below then rejects at once (ignored)
+    this.setCode(null);
     const sig = this.deps.signal;
     void sig.host(opts).then(
       r => {
         if (this.closed || sig !== this.deps.signal) return;
         this.registerFailure = null;
         // Usually onHosted reported it already
-        if (this.code !== r.code) {
-          this.code = r.code;
-          this.onCode(r.code);
-        }
+        this.setCode(r.code);
         this.markRegistered();
       },
       (e: unknown) => {
@@ -808,6 +951,8 @@ class Room implements RoomSession {
   enterMatch(): void {
     this.state = 'playing';
     clearTimeout(this.registerTimer);
+    // Still waiting on an unreachable successor: the match rule applies (pick it anyway)
+    if (this.awaiting !== null) this.migrate();
     // Joins still handshaking are void (telling them the match started); queued ones are then refused as playing in nextJoin
     for (const id of [...this.pendingTimers.keys()]) this.cancelPending(id, 'playing');
     this.nextJoin();
@@ -831,6 +976,10 @@ class Room implements RoomSession {
       for (const p of this.peers.values()) if (p.joined && !p.open && p.id !== this.host && h) this.sendTo(h, { t: 'lost', id: p.id });
       return;
     }
+    // First: a held report may name a member we can no longer reach ourselves; ruling on it while we still list that
+    // member would remove the reporter (the larger id) instead
+    this.removeUnreachable();
+    if (this.closed) return;
     // Broken links reported by members who went back before the host: rule on them now by the room-phase rule
     const held = this.heldLost;
     this.heldLost = [];
@@ -847,6 +996,7 @@ class Room implements RoomSession {
 
   private shutdown(reason: CloseReason): void {
     this.closed = true;
+    this.stopAwaiting();
     clearInterval(this.pingTimer);
     clearTimeout(this.registerTimer);
     for (const t of this.pendingTimers.values()) clearTimeout(t);

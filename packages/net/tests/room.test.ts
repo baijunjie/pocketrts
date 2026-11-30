@@ -172,7 +172,7 @@ describe('leaving and host changes', () => {
   it('after the host leaves the smallest id becomes host and registers the room again (the code changes)', async () => {
     const { a, b, c, lb, lc } = await threeRoom();
     const oldCode = a.code;
-    const codes: string[] = [];
+    const codes: (string | null)[] = [];
     b.onCode = code => codes.push(code);
     a.leave();
     await tick(500);
@@ -340,11 +340,12 @@ describe('match phase', () => {
     for (const s of [a, b, c]) s.enterMatch();
     await tick();
     expect(watcher.rooms).toHaveLength(0);
-    const codes: string[] = [];
+    const codes: (string | null)[] = [];
     a.onCode = code => codes.push(code);
     for (const [s, node] of [[a, 'lan'], [b, 'lan'], [c, 'lan']] as const) s.backToRoom(new SignalClient({ signalUrl: 'ws://fake', game: 'demo', version: 'v1' }, { socket: server.factory(node) }));
     await tick(300);
-    expect(codes).toHaveLength(1);
+    // The old code is void as registering starts (null), then the new one arrives
+    expect(codes).toEqual([null, a.code]);
     expect(a.code).not.toBe(old);
     expect(watcher.rooms).toHaveLength(1);
     a.setOccupancy(4, 6);
@@ -845,7 +846,7 @@ describe('registering again only once', () => {
       }
       return orig(id, t);
     };
-    const codes: string[] = [];
+    const codes: (string | null)[] = [];
     b.onCode = code => codes.push(code);
     a.leave();
     await tick(REGISTER_RETRY_MS + 3000);
@@ -1172,7 +1173,7 @@ describe('registration refused by the service', () => {
     await tick();
     expect(watcher.rooms).toHaveLength(1);
     const failures: string[] = [];
-    const codes: string[] = [];
+    const codes: (string | null)[] = [];
     a.onRegisterFailed = reason => failures.push(reason);
     a.onCode = code => codes.push(code);
     const refuse = refuseHosting();
@@ -1182,6 +1183,8 @@ describe('registration refused by the service', () => {
     expect(refuse.attempts).toBe(1);
     expect(failures).toEqual(['rooms']);
     expect(a.code).toBeNull();
+    // The game is told the code is gone
+    expect(codes).toEqual([null]);
     expect(watcher.rooms).toHaveLength(0);
     // Retried every REGISTER_RETRY_MS by the session, reported once
     await tick(REGISTER_RETRY_MS);
@@ -1190,7 +1193,7 @@ describe('registration refused by the service', () => {
     refuse.stop();
     await tick(REGISTER_RETRY_MS);
     expect(a.code).toBeTruthy();
-    expect(codes).toEqual([a.code]);
+    expect(codes).toEqual([null, a.code]);
     expect(watcher.rooms).toHaveLength(1);
     a.leave();
     watcher.close();
@@ -1216,7 +1219,7 @@ describe('registration refused by the service', () => {
     watcher.watch();
     const { a, b } = await threeRoom();
     const failures: string[] = [];
-    const codes: string[] = [];
+    const codes: (string | null)[] = [];
     b.onRegisterFailed = reason => failures.push(reason);
     b.onCode = code => codes.push(code);
     const refuse = refuseHosting();
@@ -1312,7 +1315,7 @@ describe('which registration failures are reported', () => {
   it('a failure after a success is reported again, even with the same reason as before', async () => {
     const { a, b } = await threeRoom();
     const failures: string[] = [];
-    const codes: string[] = [];
+    const codes: (string | null)[] = [];
     b.onRegisterFailed = reason => failures.push(reason);
     b.onCode = code => codes.push(code);
     let refuse = refuseHosting();
@@ -1337,7 +1340,7 @@ describe('the retry timer and the signaling client\'s own re-registration', () =
   it('a retry falling due while the client\'s re-registration after a reconnect awaits its answer waits for it: registered once, onCode once', async () => {
     const { a, b } = await threeRoom();
     const failures: string[] = [];
-    const codes: string[] = [];
+    const codes: (string | null)[] = [];
     b.onRegisterFailed = reason => failures.push(reason);
     b.onCode = code => codes.push(code);
     const core = server.core as unknown as { message: (id: string, t: string) => unknown[] };
@@ -1374,13 +1377,16 @@ describe('the service stops serving the game (CLOSE.game) while hosting', () => 
   it('a registered host loses its code and reports game once; members report nothing and a later host reports game once', async () => {
     const { a, b, c } = await threeRoom();
     const failures: [string, string][] = [];
+    const codes: (string | null)[] = [];
     a.onRegisterFailed = reason => failures.push(['A', reason]);
     b.onRegisterFailed = reason => failures.push(['B', reason]);
     c.onRegisterFailed = reason => failures.push(['C', reason]);
+    a.onCode = code => codes.push(code);
     expect(a.code).toBeTruthy();
     stopServingGame();
     await tick(REGISTER_RETRY_MS * 3);
     expect(a.code).toBeNull();
+    expect(codes).toEqual([null]);
     expect(failures).toEqual([['A', 'game']]);
     // The session keeps working; a new host tries to register, fails with game and does not retry
     a.leave();

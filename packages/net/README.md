@@ -88,7 +88,7 @@ lobbyClient.watch();
 | `joinRoom(deps, target, name, password?)` | Join by `{ code }` or `{ room }`. Resolves once linked to every member. |
 | `RoomDeps` | `{ signal: SignalClient, links: LinkFactory, version }`. The session owns `signal` and closes it when the room is left or the match starts. It sets the client's callbacks it uses; `onGameRefused` only once `createRoom` has registered the room or `joinRoom` has joined, so a lobby's own handler stays while either can still fail. |
 | `browserRoomDeps(config)` | `RoomDeps` for browsers: a new `SignalClient` over WebSocket, WebRTC links with `config.iceServers`, `config.version`. |
-| `RoomSession` | `self`, `host`, `members` (id → `{ name, rtt }`, ordered by id), `code`; `send(to, msg)`; callbacks `onMessage`, `onMember`, `onHost`, `onClosed`, `onCode`, `onRegisterFailed`; `enterMatch()`, `backToRoom(signal)`, `setOccupancy(players, capacity)`, `drop(id)`, `setLinkTimeout(ms)`, `leave()`. |
+| `RoomSession` | `self`, `host`, `members` (id → `{ name, rtt }`, ordered by id), `code` (`null` while the room has none), `max` (the room's member limit from `HostOptions.max`, the same on every member and after host changes); `send(to, msg)`; callbacks `onMessage`, `onMember`, `onHost`, `onClosed`, `onCode(code: string \| null)`, `onRegisterFailed`; `enterMatch()`, `backToRoom(signal)`, `setOccupancy(players, capacity)`, `drop(id)`, `setLinkTimeout(ms)`, `leave()`. |
 | `JoinError` | `reason: JoinReason`; `member` names the unreachable member for `link`. |
 | `MAX_MSG_BYTES`, `HANDSHAKE_MS`, `JOIN_MS`, `PING_MS`, `PING_MISSES`, `PLAY_PING_MISSES`, `REGISTER_RETRY_MS` | Session limits and timings. |
 
@@ -96,10 +96,11 @@ Behaviour worth knowing:
 
 - Member ids grow in join order and are never reused. When the host leaves, the remaining member with the smallest id becomes host, and every peer reaches that conclusion on its own.
 - In the room phase the host rules the member list. When a link between two members breaks, the host removes the one that joined later. A member that can reach nobody leaves with `onClosed('link')`.
+- In the room phase a member whose link to the successor is already down does not leave at once, and does not change `host` either. It asks the members it can reach, and removes the successor and elects again when one of them answers that it is gone or when every reachable member lost it too. It leaves with `onClosed('link')` when it has no open link left, when the successor turns out to be alive and rules it out, or after about 30 s without an answer. During the wait `session.host` still names the departed host (already removed from `members`) until `onHost` fires. Under a genuine network partition the cut-off members can continue as a second room with their own host.
 - `enterMatch()` marks the room as playing and disconnects everybody from the signaling service; existing links stay. In a match a broken link between members removes nobody: your game decides (for example with `@pocketrts/lockstep`) and calls `drop(id)`. The heartbeat timeout grows from 5 to 10 seconds.
-- `backToRoom(signal)` returns to the room phase with a new signaling client. The host registers the room again, which gives it a new code.
-- When registering again fails (after a host change, after `backToRoom`, or when the signaling client registers the room by itself after reconnecting), the host gets `onRegisterFailed(reason)`, for example `rooms` when the network already has as many rooms as the game allows. The room stays unlisted with `code === null` while the session keeps working, and registration is retried every `REGISTER_RETRY_MS` (5 s) while this peer stays host in the room phase (not after `game`, `limits` or `text`, which cannot clear up). The host also gets `onRegisterFailed('game')`, once, when the service closes its signaling connection with `CLOSE.game` in the room phase, and `code` becomes `null`. The event fires on the first failure and again only if the reason changes; `onCode` fires once a retry succeeds. Retrying stops on `enterMatch()`, `leave()` and when the session closes.
-- `setOccupancy(players, capacity)` tells the room list how many places are taken and offered. The list shows `capacity` as the maximum, and the room counts as full when `players >= capacity`: the service refuses joins with `full`, and so does the host's own join check, so a joiner never gets in only to find no place. Without it the member count is reported against `max`. Both values must be integers with `1 <= players <= capacity <= max`; anything else throws a `RangeError` and nothing is sent: the signaling client and the service silently drop such values, so the list would keep showing the old numbers.
+- `backToRoom(signal)` returns to the room phase with a new signaling client. The host registers the room again: the old code is void at once, so `code` becomes `null` (`onCode(null)`) until the new code arrives with `onCode(code)`.
+- When registering again fails (after a host change, after `backToRoom`, or when the signaling client registers the room by itself after reconnecting), the host gets `onRegisterFailed(reason)`, for example `rooms` when the network already has as many rooms as the game allows. The room stays unlisted with `code === null` (`onCode(null)` has fired, before `onRegisterFailed`) while the session keeps working, and registration is retried every `REGISTER_RETRY_MS` (5 s) while this peer stays host in the room phase (not after `game`, `limits` or `text`, which cannot clear up). The host also gets `onRegisterFailed('game')`, once, when the service closes its signaling connection with `CLOSE.game` in the room phase, and `code` becomes `null` (`onCode(null)` fires first). The event fires on the first failure and again only if the reason changes; `onCode(code)` fires once a retry succeeds. Retrying stops on `enterMatch()`, `leave()` and when the session closes.
+- `setOccupancy(players, capacity)` tells the room list how many places are taken and offered. The list shows `capacity` as the maximum, and the room counts as full when `players >= capacity`: the service refuses joins with `full`, and so does the host's own join check, so a joiner never gets in only to find no place. Without it the member count is reported against `max`; read `RoomSession.max` to clamp `capacity` to it. Both values must be integers with `1 <= players <= capacity <= max`; anything else throws a `RangeError` and nothing is sent: the signaling client and the service silently drop such values, so the list would keep showing the old numbers.
 
 ### Channels
 
@@ -107,7 +108,7 @@ Behaviour worth knowing:
 |------|---------|
 | `channels(session)` | The session's multiplexer (one per session; calling it again returns the same one). It takes over the session callbacks. |
 | `Channels.channel(name)` | Open a named `Channel`. A name can be open once at a time; opening an open name throws. |
-| `Channel` | `send(to, msg)`, `close()`, `closed`, `onMessage`, and its own copy of every session event: `onMember`, `onHost`, `onClosed`, `onCode`, `onRegisterFailed`. |
+| `Channel` | `send(to, msg)`, `close()`, `closed`, `onMessage`, and its own copy of every session event: `onMember`, `onHost`, `onClosed`, `onCode(code: string \| null)`, `onRegisterFailed`. |
 
 Messages travel as `{ c: name, m: msg }`. A message for a channel this peer has not opened is dropped, so open all channels synchronously right after the session is created. Session events reach open channels in the order they were opened.
 
@@ -197,7 +198,7 @@ The subpath has no dependencies and no environment access.
 | Code | Meaning |
 |------|---------|
 | `left` | You called `leave()`. |
-| `link` | You lost the room in the room phase: all your links broke, the new host was unreachable, or the host removed you after a broken link. |
+| `link` | You lost the room in the room phase: all your links broke, the successor to a departed host was unreachable and ruled you out or did not answer for about 30 s, or the host removed you after a broken link. |
 
 ### Game limits and unregistered games
 
@@ -222,6 +223,7 @@ The subpath has no dependencies and no environment access.
 - A room accepts joins only before `enterMatch()`. A dropped member cannot rejoin the same match.
 - Only peers with the same `version` share a room.
 - The room code changes whenever the room is registered again: after a host change in the room phase, after `backToRoom`, and after the host's signaling connection drops and reconnects.
+- `onCode` fires on the host for every change of `session.code`: a new code after registering again, or `null` when the room loses its code (registering again starts after `backToRoom`, the signaling client's own re-registration after a reconnect is refused, or the service closes with `CLOSE.game`). It does not fire for the code `createRoom` resolves with. Handlers must accept `null`. `session.code` keeps the last code while the signaling connection is down and during a match, when the room is not listed.
 - Heartbeats run every second. A link counts as gone after 5 missed heartbeats in the room phase and 10 in a match, or after `setLinkTimeout(ms)`.
 
 ## License

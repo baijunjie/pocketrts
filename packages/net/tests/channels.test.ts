@@ -80,7 +80,7 @@ describe('channels', () => {
     const a = await w.create('A');
     const b = await w.join('B', a.code!);
     await tick();
-    const codes: string[] = [];
+    const codes: (string | null)[] = [];
     channels(b).channel('x').onCode = code => codes.push(code);
     a.leave();
     await tick(500);

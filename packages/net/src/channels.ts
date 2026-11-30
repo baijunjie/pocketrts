@@ -33,7 +33,7 @@ export interface Channel {
   onMember: (id: number, joined: boolean) => void;
   onHost: (id: number) => void;
   onClosed: (reason: CloseReason) => void;
-  onCode: (code: string) => void;
+  onCode: (code: string | null) => void;
   onRegisterFailed: (reason: SignalReason) => void;
 }
 

@@ -57,6 +57,17 @@ export class World {
     }
   }
 
+  /** Break the link between two devices; both ends see it close (as WebRTC does). */
+  sever(x: string, y: string): void {
+    for (const l of this.net.links.values()) {
+      const f = l as unknown as { node: string; peer: { node: string; fail(): void } | null; fail(): void };
+      if (f.node === x && f.peer?.node === y) {
+        f.fail();
+        f.peer.fail();
+      }
+    }
+  }
+
   /** Drop the messages `from` sends to `to` that match `test`. */
   filter(from: string, to: string, test: (text: string) => boolean): void {
     for (const l of this.net.links.values()) {
