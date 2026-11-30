@@ -1,6 +1,6 @@
 # Algorithms: grid algorithms (@pocketrts/grid)
 
-`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view, polygons, 8-connected wall chains and line formations. It is a public npm package (ES module, TypeScript types included) of pure logic over typed arrays, with no DOM access, depending only on `@pocketrts/determinism`.
+`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view, polygons, 8-connected wall chains, formations in ranks (line, column, wedge, loose) and a column march system. It is a public npm package (ES module, TypeScript types included) of pure logic over typed arrays, with no DOM access, depending only on `@pocketrts/determinism`.
 
 ## Grid conventions
 
@@ -121,7 +121,8 @@ Polygons are flat vertex lists `[x0, y0, x1, y1, …]`; the last vertex joins ba
 - Each `FormationUnit` has `row` (rank class: lower classes stand further forward, and a rank only ever holds one class), `radius` and `speed`. A member's spacing is 2 × `radius` + `gap`.
 - The facing vector may have any length; one shorter than 1e-4 faces −y. The lateral (left-to-right) axis is (−dy, dx): facing east (+x), left to right is +y.
 - **Frontage** is max(`minWidth`, √(sum of spacing² × `aspect`)), so the block is about `aspect` times wider than deep.
-- **Rank order.** Members are sorted by rank class, then, when `positions` (each member's current position, in input order) is given, those further forward along the facing first, then by input order. They are poured into ranks in that order; a new rank starts when the next member would make the rank wider than the frontage, or when the class changes. A rank always takes at least one member.
+- **Rank order.** Members are sorted by rank class, then, when `positions` (each member's current position, in input order) is given, those further forward along the facing first, then by input order. They are poured into ranks in that order; a new rank starts when the next member would make the rank wider than its limit (the frontage), or when the class changes. A rank always takes at least one member.
+- **Wedge.** With `taper` above 0, a rank's limit is `taper` × (the depth of the ranks before it + half the spacing of its first member), and never more than the frontage, so the ranks in front are narrower. With `taper` 2 and members of one size the ranks hold 1, 3, 5, … members until they reach the frontage.
 - **Places in a rank.** With `positions`, members are placed left to right by current lateral position, so paths do not cross; without, in the poured order. Each rank is centred on the lateral axis, and the block is centred on (cx, cy) along the facing, front rank forward.
 
 `FormationOptions`, defaults in `DEFAULT_FORMATION_OPTIONS`:
@@ -131,6 +132,7 @@ Polygons are flat vertex lists `[x0, y0, x1, y1, …]`; the last vertex joins ba
 | `gap` | 3 | Spacing added to each unit's diameter, side by side and front to back. |
 | `minWidth` | 48 | Narrowest frontage. |
 | `aspect` | 2.6 | Frontage-to-depth ratio of the block. |
+| `taper` | 0 | Wedge: a rank may be at most this many times as wide as the ranks before it are deep (see "Wedge" above); 0 lets every rank be as wide as the frontage. |
 
 The result (`Formation`):
 
@@ -142,3 +144,18 @@ The result (`Formation`):
 | `rowW`, `rowD`, `rowN`, `rowFa`, `rowRad`, `rowRun` | Per rank, front to back: total width (sum of spacings), depth (largest spacing), member count, offset along the facing direction, largest radius, slowest speed. |
 | `width`, `depth` | The frontage and the total depth (sum of rank depths). |
 | `radius` | Half the diagonal of the `width` × `depth` block. |
+
+**Named shapes.** `formationShape(shape, scale = 1)` returns complete `FormationOptions` for a `FormationShape`; `FORMATION_SHAPES` lists the shapes in the order below. `gap` and `minWidth` are then multiplied by `scale`, the size of the world relative to the one the defaults were made for (members about 12 across), as `marchRules` does for the march.
+
+| Shape | Options that differ from the defaults | Result |
+|-------|---------------------------------------|--------|
+| `'line'` | none | A block about 2.6 times wider than deep. |
+| `'column'` | `aspect` 0.3 | A block about three times deeper than wide. |
+| `'wedge'` | `aspect` 4, `taper` 2 | A point in front, each rank wider than the one before. |
+| `'loose'` | `gap` 12 | A line with about a member's width of room between neighbours. |
+
+Whatever the shape, the result is ranks, so a column march carries any of them the same way: each member keeps its rank, place and lateral offset for the whole march (see `docs/product/algorithms-grid-march.md` "Setting a group marching").
+
+## Column march
+
+The column march system (a group marching together as an elastic column of ranks) is described in `docs/product/algorithms-grid-march.md`.

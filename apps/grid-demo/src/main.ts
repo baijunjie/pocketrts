@@ -1,13 +1,14 @@
 /**
  * The grid demo page: controls, pointer input, canvas drawing and the loop (a fixed 30 Hz simulation step, drawing on
- * requestAnimationFrame). The world itself is in `sim.ts`.
+ * requestAnimationFrame). The map is in `map.ts`, the army in `sim.ts`.
  */
-import { DIR_HERE, DIR_NONE, DIRX, DIRY } from '@pocketrts/grid';
+import { DIR_HERE, DIR_NONE, DIRX, DIRY, MARCH_POINT as TP, marchTrailAt, type FormationShape } from '@pocketrts/grid';
+import { block, CELL, cellAt, center, dist, H, MAPS, mud, setCell, W } from './map.js';
 import * as sim from './sim.js';
-import { CELL, CLASSES, H, W } from './sim.js';
+import { CLASSES } from './sim.js';
 import './style.css';
 
-const STEP_MS = 1000 / 30;
+const STEP_MS = sim.DT * 1000;
 
 const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
 const canvas = $<HTMLCanvasElement>('#map');
@@ -19,7 +20,11 @@ const show = {
   fov: $<HTMLInputElement>('#show-fov'),
   dist: $<HTMLInputElement>('#show-dist'),
   slots: $<HTMLInputElement>('#show-slots'),
+  route: $<HTMLInputElement>('#show-route'),
 };
+const preset = $<HTMLSelectElement>('#preset');
+for (const m of MAPS) preset.add(new Option(m.name, m.id));
+const formation = $<HTMLSelectElement>('#formation');
 const budget = $<HTMLSelectElement>('#budget');
 const limit = $<HTMLInputElement>('#limit');
 const limitOut = $<HTMLOutputElement>('#limit-out');
@@ -52,7 +57,7 @@ function runPath(): void {
 }
 
 function pathClick(c: number): void {
-  if (sim.block[c]) {
+  if (block[c]) {
     say('Local A*: pick an open cell, not a wall.');
     return;
   }
@@ -72,24 +77,31 @@ limit.addEventListener('input', () => {
   runPath();
 });
 budget.addEventListener('change', () => sim.setBudget(Number(budget.value)));
+formation.addEventListener('change', () => sim.setFormation(formation.value as FormationShape));
 // The A* hint belongs to the A* tool; the last path stays drawn
 for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="tool"]')) {
   radio.addEventListener('change', () => {
     if (tool() !== 'path') say('');
   });
 }
-$('#reset').addEventListener('click', () => {
-  sim.reset(Number(budget.value));
+/** The map and budget the simulation was last started with, as the controls gave them. */
+let loaded = '';
+/** Start over on the chosen preset map. */
+function loadMap(): void {
+  loaded = `${preset.value}/${budget.value}`;
+  sim.loadMap(preset.value, Number(budget.value));
   pathStart = pathGoal = -1;
   path = null;
   say('');
-});
+}
+preset.addEventListener('change', loadMap);
+$('#reset').addEventListener('click', loadMap);
 
 // ---- Drawing ----
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const palette = (): Record<string, string> => dark.matches
-  ? { bg: '#1d2024', wall: '#6b7280', mud: '#4a3b24', arrow: 'rgba(191,219,254,0.6)', fog: 'rgba(0,0,0,0.55)', slot: 'rgba(255,255,255,0.4)', path: '#f472b6', goal: '#fbbf24', outline: '#111' }
-  : { bg: '#f4f1ea', wall: '#57534e', mud: '#c9b48a', arrow: 'rgba(30,64,175,0.55)', fog: 'rgba(0,0,0,0.28)', slot: 'rgba(0,0,0,0.35)', path: '#db2777', goal: '#d97706', outline: '#fff' };
+  ? { bg: '#1d2024', wall: '#6b7280', mud: '#4a3b24', arrow: 'rgba(191,219,254,0.6)', fog: 'rgba(0,0,0,0.55)', slot: 'rgba(255,255,255,0.4)', path: '#f472b6', goal: '#fbbf24', route: '#fdba74', outline: '#111' }
+  : { bg: '#f4f1ea', wall: '#57534e', mud: '#c9b48a', arrow: 'rgba(30,64,175,0.55)', fog: 'rgba(0,0,0,0.28)', slot: 'rgba(0,0,0,0.35)', path: '#db2777', goal: '#d97706', route: '#9a3412', outline: '#fff' };
 
 /** Device pixels per world unit. */
 let scale = 1;
@@ -119,11 +131,11 @@ function draw(): void {
   ctx.fillStyle = p.bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   let maxD = 1;
-  if (show.dist.checked) for (let c = 0; c < W * H; c++) if (!sim.block[c] && sim.dist[c] < 1e8) maxD = Math.max(maxD, sim.dist[c]);
+  if (show.dist.checked) for (let c = 0; c < W * H; c++) if (!block[c] && dist[c] < 1e8) maxD = Math.max(maxD, dist[c]);
   for (let c = 0; c < W * H; c++) {
-    if (sim.block[c]) ctx.fillStyle = p.wall;
-    else if (show.dist.checked) ctx.fillStyle = `hsl(${200 - (sim.dist[c] / maxD) * 200} 70% ${dark.matches ? 30 : 75}%)`;
-    else if (sim.mud[c]) ctx.fillStyle = p.mud;
+    if (block[c]) ctx.fillStyle = p.wall;
+    else if (show.dist.checked) ctx.fillStyle = `hsl(${200 - (dist[c] / maxD) * 200} 70% ${dark.matches ? 30 : 75}%)`;
+    else if (mud[c]) ctx.fillStyle = p.mud;
     else continue;
     fillCell(c);
   }
@@ -137,7 +149,7 @@ function draw(): void {
     for (let c = 0; c < W * H; c++) {
       const d = field.dirs[c];
       if (d === DIR_NONE || d === DIR_HERE) continue;
-      const [cx, cy] = sim.center(c);
+      const [cx, cy] = center(c);
       const l = Math.hypot(DIRX[d], DIRY[d]);
       const ex = cx + (DIRX[d] / l) * 6, ey = cy + (DIRY[d] / l) * 6;
       ctx.moveTo(cx - (DIRX[d] / l) * 4, cy - (DIRY[d] / l) * 4);
@@ -147,12 +159,43 @@ function draw(): void {
     }
     ctx.stroke();
   }
+  // The column's route while it is on the march, from the probe back to the last rank: the trail, and dashed about
+  // the band a rank as wide as the column fills (narrower where it closes up, to one side where it moves over),
+  // worked out from the usable widths much as the march system places a rank. Each line is drawn over a wider one in
+  // the background colour, so it stays legible on any overlay. Widths and dashes are set in CSS pixels, with the
+  // world-unit size as the least, so they neither vanish on a small or dense screen nor thin out on a large one
+  const g = sim.march;
+  if (show.route.checked && g && sim.marching()) {
+    const css = (window.devicePixelRatio || 1) / scale;
+    const last = g.rows - 1, rear = g.rowB[last] + g.rowLen[last] / 2;
+    for (const side of [-1, 1, 0]) {
+      const dash = Math.max(4, 4 * css);
+      ctx.setLineDash(side ? [dash, dash] : []);
+      ctx.beginPath();
+      for (let b = 0; b <= rear; b += sim.RULES.trailStep) {
+        marchTrailAt(g, sim.RULES, b);
+        const half = (g.width * Math.min(1, (TP.L + TP.R) / g.width)) / 2;
+        const lo = half - TP.L, hi = TP.R - half;
+        // The cross-section (lx, ly) points to the right of travel
+        const d = side ? (lo > hi ? (TP.R - TP.L) / 2 : lo > 0 ? lo : hi < 0 ? hi : 0) + side * half : 0;
+        ctx.lineTo(TP.x + TP.lx * d, TP.y + TP.ly * d);
+      }
+      const width = side ? Math.max(1, 1.25 * css) : Math.max(2, 2 * css);
+      ctx.strokeStyle = p.bg;
+      ctx.lineWidth = width + 2 * css;
+      ctx.stroke();
+      ctx.strokeStyle = p.route;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
   if (sim.goalCell >= 0) {
-    const [gx, gy] = sim.center(sim.goalCell);
+    const [gx, gy] = center(sim.goalCell);
     ctx.strokeStyle = p.goal;
     ctx.lineWidth = 2;
     ctx.strokeRect(gx - CELL / 2, gy - CELL / 2, CELL, CELL);
-    if (show.slots.checked) {
+    if (show.slots.checked && sim.planned) {
       ctx.strokeStyle = p.slot;
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -184,14 +227,14 @@ function draw(): void {
     ctx.strokeStyle = p.path;
     ctx.fillStyle = p.path;
     ctx.lineWidth = 3;
-    const [sx, sy] = sim.center(pathStart);
+    const [sx, sy] = center(pathStart);
     ctx.beginPath();
     ctx.arc(sx, sy, 5, 0, Math.PI * 2);
     ctx.fill();
     if (path) {
       ctx.beginPath();
       path.forEach((c, k) => {
-        const [x, y] = sim.center(c);
+        const [x, y] = center(c);
         if (k) ctx.lineTo(x, y);
         else ctx.moveTo(x, y);
       });
@@ -215,7 +258,7 @@ function paint(x: number, y: number): void {
   const cx = (x / CELL) | 0, cy = (y / CELL) | 0;
   if (cx < 1 || cy < 1 || cx >= W - 1 || cy >= H - 1) return;
   const t = tool();
-  sim.setCell(cx, cy, t === 'wall' ? 'wall' : t === 'mud' ? 'mud' : 'plain');
+  setCell(cx, cy, t === 'wall' ? 'wall' : t === 'mud' ? 'mud' : 'plain');
   sim.mapChanged();
   runPath();
 }
@@ -225,7 +268,7 @@ canvas.addEventListener('pointerdown', e => {
   const [x, y] = toWorld(e);
   drag = { x, y };
   if (painting()) paint(x, y);
-  else if (tool() === 'path') pathClick(sim.cellAt(x, y));
+  else if (tool() === 'path') pathClick(cellAt(x, y));
 });
 canvas.addEventListener('pointermove', e => {
   if (drag && painting()) paint(...toWorld(e));
@@ -244,10 +287,15 @@ canvas.addEventListener('pointercancel', () => {
   drag = null;
 });
 
-// Start from the controls' current values (browsers may restore them on reload)
-limitOut.value = limit.value;
-sim.reset(Number(budget.value));
+loadMap();
 resize();
+// Take the controls' values once the page is shown: a browser restoring the form (after Back, or on reload) puts the
+// saved values in place by then, some only after `load`, and fires no change event for them
+addEventListener('pageshow', () => {
+  limitOut.value = limit.value;
+  sim.setFormation(formation.value as FormationShape);
+  if (loaded !== `${preset.value}/${budget.value}`) loadMap();
+});
 let last = performance.now(), acc = 0;
 function frame(now: number): void {
   acc += Math.min(now - last, 250);

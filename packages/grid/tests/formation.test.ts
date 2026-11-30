@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lineFormation, type FormationUnit } from '../src/index.js';
+import { DEFAULT_FORMATION_OPTIONS, FORMATION_SHAPES, formationShape, lineFormation, type FormationUnit } from '../src/index.js';
 
 const CX = 1000, CY = 1500;
 const cavalry: FormationUnit = { row: 0, radius: 9, speed: 3.2 };
@@ -120,5 +120,46 @@ describe('lineFormation', () => {
       return mem.reduce((a, m) => a + pos[m].x, 0) / mem.length;
     };
     expect(meanX(0)).toBeGreaterThan(meanX(f.rowW.length - 1));
+  });
+});
+
+describe('formation shapes', () => {
+  it('a wedge has ranks of 1, 3, 5, … members, each centred on the one before', () => {
+    const us: FormationUnit[] = Array(25).fill(infantry);
+    const f = lineFormation(us, CX, CY, 1, 0, null, formationShape('wedge'));
+    expect(f.rowN).toEqual([1, 3, 5, 7, 9]);
+    expect(f.rowW).toEqual([15, 45, 75, 105, 135]);
+    // The point is on the centre line, in front
+    const tip = f.row.indexOf(0);
+    expect([f.fl[tip], f.fa[tip]]).toEqual([0, 30]);
+    // A new rank still starts at each class change, and the ranks keep widening across it: by depth, so the two
+    // cavalry ranks (21 deep each) leave room for six infantry (15 wide) in the third
+    const two = lineFormation([...Array(2).fill(cavalry), ...Array(12).fill(infantry)], CX, CY, 1, 0, null, formationShape('wedge'));
+    expect(two.rowN).toEqual([1, 1, 6, 6]);
+  });
+
+  it('a wedge is never wider than the frontage', () => {
+    const us: FormationUnit[] = Array(60).fill(infantry);
+    const f = lineFormation(us, CX, CY, 1, 0, null, { taper: 2, aspect: 0.5 });
+    // Frontage √(60 × 15² × 0.5) ≈ 82: five members
+    expect(f.rowN.slice(0, 4)).toEqual([1, 3, 5, 5]);
+    expect(Math.max(...f.rowW)).toBeLessThanOrEqual(f.width);
+  });
+
+  it('formationShape: a line is the defaults, a column is deeper than wide, a loose line leaves a member\'s width between neighbours', () => {
+    expect(FORMATION_SHAPES).toEqual(['line', 'column', 'wedge', 'loose']);
+    expect(formationShape('line')).toEqual({ ...DEFAULT_FORMATION_OPTIONS });
+    const us: FormationUnit[] = Array(120).fill(infantry);
+    const line = lineFormation(us, CX, CY, 1, 0, null, formationShape('line'));
+    expect(line.sx).toEqual(lineFormation(us, CX, CY, 1, 0).sx);
+    expect(line.width).toBeGreaterThan(line.depth * 2);
+    const column = lineFormation(us, CX, CY, 1, 0, null, formationShape('column'));
+    expect(column.depth).toBeGreaterThan(column.width * 2.5);
+    const loose = lineFormation(us, CX, CY, 1, 0, null, formationShape('loose'));
+    // The first two places of the front rank: 12 of room between them (the shape's gap), plus a member's width
+    const a = loose.row.findIndex((r, m) => r === 0 && loose.col[m] === 0), b = loose.row.findIndex((r, m) => r === 0 && loose.col[m] === 1);
+    expect(Math.abs(loose.fl[b] - loose.fl[a])).toBe(24);
+    // The lengths follow the size of the world
+    expect(formationShape('loose', 0.5)).toEqual({ gap: 6, minWidth: 24, aspect: 2.6, taper: 0 });
   });
 });

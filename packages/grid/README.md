@@ -1,6 +1,6 @@
 # @pocketrts/grid
 
-Grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, straight-line reach, nearest free cell, distance fields, bucket grids for neighbour queries, field of view, polygons, 8-connected wall chains and line formations. Pure logic over typed arrays, deterministic (only `@pocketrts/determinism` math), no DOM. Extracted from Pocket War, where it moves thousands of units.
+Grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, straight-line reach, nearest free cell, distance fields, bucket grids for neighbour queries, field of view, polygons, 8-connected wall chains, line formations and a complete elastic-column march system. Pure logic over typed arrays, deterministic (only `@pocketrts/determinism` math), no DOM. Extracted from Pocket War, where it moves thousands of units.
 
 Try it: [`apps/grid-demo`](../../apps/grid-demo) (`pnpm --filter @pocketrts/grid-demo dev`).
 
@@ -33,7 +33,17 @@ ES module, TypeScript types included. Depends on `@pocketrts/determinism`.
 | `stampDisc(vis, stamped, w, h, cx, cy, r)` | Reveal a disc of cells; repeated stamps from one cell cost nothing. |
 | `inPolygon(points, x, y)`, `polygonDist(points, x, y)` | Even–odd containment and distance to the outline of a flat `[x0, y0, x1, y1, …]` polygon. |
 | `stepCells`, `ringChain`, `chainLinks`, `chainOutSides` | 8-connected chains (walls, fences): cells between two points, a closed chain through waypoints with loops and extra corner cells removed, which neighbours a chain cell joins, which side of each joined segment faces out. |
-| `lineFormation(units, cx, cy, dx, dy, positions?, options?)`, `FormationUnit`, `Formation`, `FormationOptions`, `DEFAULT_FORMATION_OPTIONS` | Ranks facing a direction: one rank class per rank (lower in front), frontage from the group's footprint; with current positions, members keep their lateral order so paths do not cross. Returns spots, offsets, rank and place per member, and per-rank width, depth, count, radius and slowest speed. |
+| `lineFormation(units, cx, cy, dx, dy, positions?, options?)`, `FormationUnit`, `Formation`, `FormationOptions`, `DEFAULT_FORMATION_OPTIONS` | Ranks facing a direction: one rank class per rank (lower in front), frontage from the group's footprint (with `taper`, the ranks in front narrower: a wedge); with current positions, members keep their lateral order so paths do not cross. Returns spots, offsets, rank and place per member, and per-rank width, depth, count, radius and slowest speed. |
+| `formationShape(shape, scale?)`, `FormationShape`, `FORMATION_SHAPES` | The `lineFormation` options of a named shape (`line`, `column`, `wedge`, `loose`), scaled for another world. A shape is only ranks, so `createMarch` carries it unchanged: a march keeps its formation on the way and at the goal. |
+| `MarchRules`, `DEFAULT_MARCH_RULES`, `marchRules(scale, overrides?)` | The march system's tunable values (distances, speeds' limits, turning, folding, engagement) and the defaults, made for a world of cells of about 32 units; `marchRules` scales the distances for another world. |
+| `MarchGround`, `GridGround`, `GridGroundOptions` | What the game gives the march about its map, per movement layer (cells, passability, lines of sight, routes, ground speed), and a ready-made implementation for a plain grid of open and blocked cells. |
+| `MarchMembers`, `MEMBER_OUT`, `MEMBER_ENGAGED`, `MEMBER_OPPOSED`, `MEMBER_FREE` | What the game gives the march about its units (position, march, rank, place, lateral offset, condition flags) and the condition flags. |
+| `March` | The state of one marching group: the front rank and the probe ahead of it, the trail, the ranks' current widths and lengths, arrival and hold flags. The game reads it; only the march functions write it. |
+| `createMarch(marches, ground, rules, order)`, `MarchOrder`, `rerouteMarch(...)` | Set a group marching from the ranks of a `lineFormation` (reusing a dead entry of `marches`), or turn a group already marching onto a new goal without forming up again (false: the new route turns back, start a new march). |
+| `updateMarches(marches, grounds, members, rules, dt, tick)` | Advance every march one step: tally the members, move the probe and the front rank, settle holding, arriving, breaking up and winding up. Once per step, before the members move. |
+| `steerMember(...)`, `STEER`, `STEER_IDLE`, `STEER_LEAVE`, `STEER_PUSH`, `STEER_APART`, `STEER_KEEP` | What one member does this step: keep its place (a velocity), find its own way or push on along its own route (a speed), leave the march, or act as if it had no march. |
+| `marchSlot`, `marchFollow`, `marchRelease`, `MARCH_SLOT`, `MARCH_FOLLOW`, `FOLLOW_SLOT`, `FOLLOW_SQUEEZE`, `FOLLOW_APART` | The pieces of `steerMember` for games that steer members their own way: a member's place in the column, the point it heads for, and whether it should leave while the column winds up. |
+| `marchTrailAt(march, rules, b)`, `MARCH_POINT` | A point of the trail at distance `b` behind the probe, with its heading and usable width on each side; for drawing the column's route. |
 | `DIRX`, `DIRY`, `DIR_HERE`, `DIR_NONE` | Direction tables and markers. |
 
 ## Usage
@@ -67,6 +77,60 @@ setWall(cell);
 fields.invalidate();
 ```
 
+A group of units marching as an elastic column (the ranks bend round corners, close up and fold at gates, spread out again). The game owns the units, their spots at the goal and their collisions; units are plain arrays here, `units` holds `{ row, radius, speed }` per unit with speeds in world units per second:
+
+```ts
+import {
+  cornerFree, createMarch, FlowFields, GridGround, lineFormation, marchRules, STEER, STEER_APART, STEER_KEEP, STEER_LEAVE,
+  STEER_PUSH, steerMember, updateMarches, type March, type MarchMembers,
+} from '@pocketrts/grid';
+
+// The map: one ground per movement layer (the outer ring of `block` must be blocked)
+const fields = new FlowFields(w, h, [{ cost, canStep: () => true, canStepDiag: (a, b) => cornerFree(block, w, a, b) }]);
+const ground = new GridGround({ w, h, cellSize, block, fields });
+const rules = marchRules(cellSize / 32);            // the defaults suit cells of 32 units
+
+// The units: per-unit arrays the march reads (march: Int16Array filled with -1; apart: Uint8Array)
+const marches: March[] = [];
+const members: MarchMembers = {
+  n, alive: () => true, march: i => marchOf[i], leave: i => { marchOf[i] = -1; },
+  x: i => px[i], y: i => py[i], row: i => rank[i], col: i => place[i], lateral: i => offset[i],
+  apart: i => apart[i] !== 0, state: () => 0,        // MEMBER_… flags when units fight
+};
+
+// An order: lay the ranks out facing (fx, fy) round the goal (gx, gy), then set the group marching
+function order(gx: number, gy: number, fx: number, fy: number) {
+  const f = lineFormation(units, gx, gy, fx, fy, positions);  // positions: current { x, y } per unit
+  const g = createMarch(marches, ground, rules, {
+    layer: 0, x: centreX, y: centreY, destX: gx, destY: gy, destCell: ground.cellAt(gx, gy),
+    speed: slowest * 0.9, run: slowest, hold: false, fx, fy, formation: f,
+  });
+  for (let i = 0; i < n; i++) {
+    marchOf[i] = g.id; rank[i] = f.row[i]; place[i] = f.col[i]; offset[i] = f.fl[i];
+    spotX[i] = f.sx[i]; spotY[i] = f.sy[i];            // the unit's own spot at the goal
+  }
+}
+
+// Each step: the march first, then every member as it answers
+function step(tick: number) {
+  ground.tick = tick;
+  fields.maintain(tick);
+  updateMarches(marches, () => ground, members, rules, dt, tick);
+  for (let i = 0; i < n; i++) {
+    if (marchOf[i] < 0) continue;
+    const what = steerMember(ground, marches[marchOf[i]], rules, rank[i], place[i], offset[i], px[i], py[i],
+      spotX[i], spotY[i], speed[i], speed[i], false);
+    apart[i] = STEER.apart ? 1 : 0;                    // read before the next call overwrites STEER
+    if (what === STEER_KEEP) moveBy(i, STEER.vx * dt, STEER.vy * dt);
+    else if (what === STEER_APART || what === STEER_PUSH) walkOwnRoute(i, STEER.speed * dt);
+    else if (what === STEER_LEAVE) { marchOf[i] = -1; walkToSpot(i); }
+    // STEER_IDLE: move as if there were no march
+  }
+}
+```
+
+A group already marching that gets a new order goes to `rerouteMarch` first; `apps/grid-demo/src/sim.ts` (`order`, `step`, `marchStep`) is a complete working example.
+
 Several sides with different passability (gates that open only for their owner, say) get one layer each; key the cache so different layers never share a key, for example `layer * 1048576 + goalCell`. Sides that always move alike may share keys and fields.
 
 ## Notes
@@ -74,3 +138,10 @@ Several sides with different passability (gates that open only for their owner, 
 - Flow-field costs are integers in tenths; distances are summed as integers, so results do not depend on float rounding.
 - `FlowFields.maintain` refreshes one outdated field at a time, every `refreshEvery` steps, while at most one search is queued; until then units keep using the old directions.
 - `LocalPathfinder`, `BucketGrid` and the flow-field search reuse their buffers: create one per world, or share one when calls never interleave.
+- The march system knows nothing of sides, buildings, combat or weather. Whether a group is compact enough to march together, the members' own spots at the goal, unit collisions and what members do when they find their own way are the game's.
+- Speeds are world units per second, including the `speed` of the units given to `lineFormation`. The defaults suit cells of about 32 units: for other cells use `marchRules(cellSize / 32)` and scale `lineFormation`'s `gap` and `minWidth` alike.
+- `MarchRules.flank` (default off) also keeps ranks clear of an obstacle on one side and of thin obstacles, counts a thin wall that runs on across the column's width as a narrow place, and lets the column turn as tightly as half the usable width where the way is narrower than the column: turn it on where routes run along walls.
+- `MarchRules.faceRoute`, `wheel` and `lookClear` (all off by default) are for rigid formations on routes that hug walls: `faceRoute` forms the column up along the route's first stretch instead of the straight line to the goal, `wheel` makes only the ranks on a bend close up along the trail, and `lookClear` straightens the route toward points that keep clear of walls to each side. With all of them off, the march is exactly the one Pocket War ships (its state checksums are byte-identical on the package).
+- `createMarch` creates the `March` object with its properties in a fixed order, because games hash their state in property order; a game that hashes a march keeps that order.
+- The result objects `STEER`, `MARCH_SLOT`, `MARCH_FOLLOW` and `MARCH_POINT` are shared and overwritten by each call: copy what is needed before the next one.
+- As for flow fields, the outermost ring of the grid must be blocked.

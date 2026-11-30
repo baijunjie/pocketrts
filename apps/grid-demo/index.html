@@ -11,7 +11,7 @@
       <div class="heading">
       <p class="packages">@pocketrts/grid</p>
         <h1>Grid pathfinding</h1>
-        <p class="intro">Flow fields, local A*, field of view, distance fields and line formations on one map.</p>
+        <p class="intro">Flow fields, column march, local A*, field of view, distance fields and formations on maps you can edit.</p>
       </div>
     </header>
 
@@ -31,9 +31,19 @@
         <label><input type="checkbox" id="show-fov" /> Field of view</label>
         <label><input type="checkbox" id="show-dist" /> Distance to walls</label>
         <label><input type="checkbox" id="show-slots" checked /> Formation spots</label>
+        <label><input type="checkbox" id="show-route" checked /> March route</label>
       </fieldset>
       <fieldset>
         <legend>Settings</legend>
+        <label class="wide">Map <select id="preset"></select></label>
+        <label class="wide">Formation
+          <select id="formation">
+            <option value="line" selected>Line</option>
+            <option value="column">Column</option>
+            <option value="wedge">Wedge</option>
+            <option value="loose">Loose</option>
+          </select>
+        </label>
         <label class="wide">Search budget per step
           <select id="budget">
             <option value="22000" selected>22000 (instant here)</option>
@@ -54,10 +64,12 @@
     <details>
       <summary>What am I looking at?</summary>
       <ul>
-        <li><b>Flow field</b> (<code>FlowFields</code>): one Dijkstra search from the goal gives every cell its next step; all units share it. The search runs a fixed number of nodes per step, so on a lower budget you can watch it spread, and units head straight for their spot until their cell is reached. Walls and mud invalidate the grid; the field is recomputed in the background and swapped in whole.</li>
-        <li><b>Line formation</b> (<code>lineFormation</code>): on arrival the group forms ranks facing the drag direction (or the direction of travel), in a fixed class order (cavalry in front, siege engines at the back); current positions decide who goes where, so paths do not cross.</li>
+        <li><b>Flow field</b> (<code>FlowFields</code>): one Dijkstra search from the goal gives every cell its next step; all units share it. The search runs a fixed number of nodes per step, so on a lower budget you can watch it spread; the column sets off once the search reaches it. Walls and mud invalidate the grid; the field is recomputed in the background and swapped in whole, and the army changes its route.</li>
+        <li><b>Formations</b> (<code>lineFormation</code>, <code>formationShape</code>): the group forms ranks in a fixed class order (cavalry in front, siege engines at the back), as a line, a column, a wedge or a loose line, and keeps that formation on the march and at the goal; there the ranks face the drag direction (or the direction of travel). Current positions decide who goes where, so paths do not cross. A formation that would stand across a wall moves away from it, as far as it can while still covering the goal. Changing the formation while an order stands makes the army form up again and carry the order out in the new one.</li>
+        <li><b>Column march</b> (<code>createMarch</code>, <code>updateMarches</code>, <code>steerMember</code>): the package's march system leads the army. An invisible probe walks the field's route ahead of the front rank and records a trail; the ranks follow it one behind the other and turn with it. The army forms up along the start of its route. On a bend the ranks that are on it close up and slow down, so that the units on the outside keep their places, while the ranks before and past it keep the pace. Ahead of a place narrower than the column the ranks close up and narrow to a few units abreast, and spread out again behind it; beside a wall they move over. The front rank waits for units that fall behind. The March route overlay, shown from the order until the column arrives, draws the trail from the probe back to the last rank and, dashed, the band the column fills. This demo moves each unit as the march system says, lets units that have left the column walk to their spots on their own, and keeps units apart.</li>
         <li><b>Neighbour queries</b> (<code>BucketGrid</code>): units are sorted into buckets every step and push apart only from units in nearby buckets.</li>
-        <li><b>Local A*</b> (<code>LocalPathfinder</code>): a bounded search for short detours; it gives up when the way round is longer than the limit.</li>
+        <li><b>Local A*</b> (<code>LocalPathfinder</code>): a bounded search for short detours; it gives up when the way round is longer than the limit. Units use it to get round an obstacle between them and their spot.</li>
+        <li><b>Wall chains</b> (<code>ringChain</code>, <code>stepCells</code>): the wall on “Fortress” and the diagonal wall on “Walls, gates and mud” are one cell thick, linked corner to corner; no corner cutting keeps units from slipping through them.</li>
         <li><b>Field of view</b> (<code>stampDisc</code>): every unit reveals a disc; units in the same cell cost one stamp.</li>
         <li><b>Distance field</b> (<code>chamferDistance</code>): distance from every cell to the nearest wall, in two passes.</li>
         <li><b>No corner cutting</b> (<code>cornerFree</code>): diagonal steps never squeeze between two diagonal walls.</li>

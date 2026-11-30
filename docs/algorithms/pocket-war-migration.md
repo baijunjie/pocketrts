@@ -4,9 +4,9 @@ How Pocket War's simulation maps onto `@pocketrts/determinism` and `@pocketrts/g
 
 ## What moved and what did not
 
-Moved: code that knows nothing about Pocket War's rules — deterministic math, randomness and noise, state hashing, the binary codec, the determinism source check, and grid algorithms (flow fields, bounded A*, line reach, nearest free cell, distance field, bucket grid, disc stamping, polygons, 8-connected wall chains, line formation).
+Moved: code that knows nothing about Pocket War's rules — deterministic math, randomness and noise, state hashing, the binary codec, the determinism source check, grid algorithms (flow fields, bounded A*, line reach, nearest free cell, distance field, bucket grid, disc stamping, polygons, 8-connected wall chains, line formation), and since `@pocketrts/grid` 0.2.0 the march system (the elastic column: probe, trail, narrow places, folding ranks, pace, tally, what each member does).
 
-Stays in the game: everything that encodes rules or content — terrain and building passability (walls you can stand on, gates, breachable buildings, the margin cost next to obstacles), unit behaviour (march columns, melee detours, separation and charges, targeting), combat, economy, sites, morale, AI, the map generation steps (including road building, whose A* weights and tie-breaking shape the generated maps), the command kinds, and `World` itself. The march, detour and separation systems were judged too entangled with `World` fields and rule values to extract now; they can follow when a second game needs them.
+Stays in the game: everything that encodes rules or content — terrain and building passability (walls you can stand on, gates, breachable buildings, the margin cost next to obstacles), unit behaviour apart from marching (melee detours, separation and charges, targeting), combat, economy, sites, morale, AI, the map generation steps (including road building, whose A* weights and tie-breaking shape the generated maps), the command kinds, and `World` itself. The detour and separation systems were judged too entangled with `World` fields and rule values to extract now; they can follow when a second game needs them. Of the march, the game keeps what is its own: when a group marches at all (`RULES.march.maxSpread`), the members' spots at the goal, and giving up near the goal (`giveUpNear`, `giveUpAfter`), all in `orders.ts` and `units.ts`.
 
 ## File-by-file mapping
 
@@ -31,6 +31,11 @@ Stays in the game: everything that encodes rules or content — terrain and buil
 | `src/sim/siteArea.ts` `inPolygon`, `polygonDist` | Same names | Site outlines, `siteContains`, `siteGap`, `fightState`. |
 | `src/sim/walls.ts` `stepCells`, `ringChain`, `wallLinks`, `wallOutSides` | `stepCells`, `ringChain`, `chainLinks`, `chainOutSides` | `wallRing` (gate placement, outlines) and its types; a shim exporting `wallLinks` / `wallOutSides` under the old names, if callers should not change. |
 | `src/sim/systems/formation.ts` `formation` | `lineFormation` | Picking each member's `row` / `radius` / `speed` from its unit definition and its position from `World`. |
+| `src/sim/systems/marchChoke.ts` | Inside the march system (not exported) | Nothing: the file goes. |
+| `src/sim/systems/marchTrail.ts` | Inside the march system; `trailAt` / `TP` are exported as `marchTrailAt` / `MARCH_POINT` | `TRAIL` (numbers per trail point), only because tests read the trail buffer. |
+| `src/sim/systems/marchSlots.ts` `marchSlot`, `marchFollow`, `marchRelease`, `SLOT`, `FOLLOW`, `FOLLOW_*` | `marchSlot`, `marchFollow`, `marchRelease`, `MARCH_SLOT`, `MARCH_FOLLOW`, `FOLLOW_*` | Shims with the old signatures (`w`, `g` instead of ground and rules), and `standable`. |
+| `src/sim/systems/march.ts` `createMarch`, `rerouteMarch`, `updateMarches`, `March` | `createMarch`, `rerouteMarch`, `updateMarches`, `March` | Shims with the old signatures; the ground per team, the member view and the rule values. See "March glue". |
+| The march block of `src/sim/systems/units.ts` (follow the place, wait, find a way, leave) | `steerMember`, `STEER`, `STEER_*` | Applying the answer to the unit: `grp`, `apart`, `spd`, `wx` / `wy`, `inFormation`, `pushOn`. |
 
 ## Glue the game writes
 
@@ -71,13 +76,48 @@ getField(team, cell, tick) { return this.flow.get(this.side[team] * 1048576 + ce
 - `nav`, the per-unit fields and `armed` are hashed after the root fields, as before.
 - If `World` gains a `bucket: BucketGrid` field, add it to `SKIP` (it is rebuilt every step, like `cellStart` / `items`).
 
+### March glue
+
+The march system sees the game through three things the game builds once per world:
+
+- **Rules.** `MARCH_RULES = { ...DEFAULT_MARCH_RULES, …RULES.march, holdEngaged: RULES.march.holdFight, opposedLinger: RULES.combat.linger }` (the defaults are Pocket War's values, with `scale` 1 and the rules Pocket War does not have (`flank`, `faceRoute`, `wheel`, `lookClear`) off; `lagCap`, `probePad` and `leadTime` were literals in the code).
+- **A ground per team** (the march's `layer` is the team):
+
+```ts
+const ground: MarchGround = {
+  w: w.map.w, h: w.map.h, cellSize: TILE,
+  get tick() { return w.tickCount; },
+  cellAt: (x, y) => w.cellAt(x, y),
+  solid: c => w.nav.block[tm][c] !== 0 || w.nav.deck[tm][c] !== 0,
+  blocked: c => w.nav.block[tm][c] > 0,
+  canStep: (a, b) => w.nav.canStep(tm, a, b),
+  barred: c => w.nav.bld[c] >= 0,
+  nearestFree: (c, r) => w.nav.nearestFree(tm, c, r),
+  lineBlocked: (ax, ay, bx, by) => w.lineBlocked(ax, ay, bx, by, tm),
+  lineReach: (ax, ay, bx, by) => w.lineReach(ax, ay, bx, by, tm),
+  standable: (x, y) => standable(w, tm, x, y),
+  field: c => w.nav.getField(tm, c, w.tickCount),
+  finish: f => w.nav.finish(f),
+  speedAt: c => TERRAIN_SPEED[w.map.terrain[c]],
+  get speedScale() { return weatherSpeedMul(w.env); },
+  headingScale: (hx, hy) => windSpeedMul(w.env, hx, hy),
+};
+```
+
+  `blocked` uses `> 0`, not `!== 0`: the probe may ask about a cell index outside the arrays, where the original `blk[nc]` was falsy.
+- **The members**: `march: i => w.grp[i]`, `leave: i => { w.grp[i] = -1; }`, positions, `marchRow` / `marchCol` / `offL`, `apart: i => w.apart[i] !== 0`, and `state`: `MEMBER_OUT` for `S_ROUT`, `MEMBER_ENGAGED` when `target !== NONE` (plus `MEMBER_OPPOSED` when the target is a unit that is not routed), `MEMBER_FREE` for `S_COMBAT`.
+
+`createMarch(w, team, …)`, `rerouteMarch(w, g, …)` and `updateMarches(w)` become one-line shims (`updateMarches(w.marches, tm => ground(w, tm), members(w), MARCH_RULES, DT, w.tickCount)`). In `units.ts` the march block becomes one `steerMember(ground, g, MARCH_RULES, row, col, offL, ux, uy, destX, destY, spd, run, inCombat)` call: `STEER_LEAVE` clears `grp`, `STEER_PUSH` sets `pushOn`, `STEER_APART` takes `STEER.speed` as `spd`, `STEER_KEEP` sets `inFormation` and, when `STEER.set`, takes `STEER.vx` / `STEER.vy`; `STEER.apart` sets `w.apart[i]`.
+
+Fields of `March` were renamed to say nothing about the game: `team` → `layer`, `amove` → `hold`, `fight` / `alert` → `engaged` / `free`, `cFight` / `cAlert` / `cFoe` → `cEngaged` / `cFree` / `cOpposed`, `battleT` → `opposedT`, `pBlk` → `pBarred`. Code and tests that name them change with them (`orders.ts`, two test files). The state checksum is not affected: it hashes a march's properties by order and value, and the march system creates them in the same order as before (a test in the package pins that order). The snapshot code lists a march's properties by name on both ends, so hosts and clients must run the same build, as they already must.
+
 ### Grid and vision glue
 
 `World` can own a `BucketGrid(gw, gh, GRID, MAX_UNITS)` and alias `cellStart`, `cellCur` and `items` to its `start`, `count` and `items`, so every reader of those arrays stays unchanged; `buildGrid` calls `bucket.build(n, x, y, alive)` and then counts coarse presence in its own loop.
 
 ## Behaviour changes
 
-None in the simulation. The codec's error messages are English, and the determinism check reports a `rule` code alongside the message. `wallLinks` / `wallOutSides` are renamed in the package; a shim keeps the old names.
+None in the simulation. The codec's error messages are English, and the determinism check reports a `rule` code alongside the message. `wallLinks` / `wallOutSides` are renamed in the package; a shim keeps the old names. The march system costs one indirection per ground query: the 3000-unit battle benchmark's per-frame median went from about 2.92 ms to 3.03 ms in quiet runs.
 
 ## Building from workspace sources
 
@@ -91,6 +131,8 @@ A copy of Pocket War (the repository itself untouched) was rewired as above, usi
 - The full Vitest suite: 130 files, 3764 passed and 8 skipped, the same set of test names as the unmodified copy.
 - `tools/checksum.ts` printed byte-identical output before and after, with the default match (fingerprint `d71ccbc0`, 301 checksums, digest `6fe160c4`) and with `--n 4 --seed 7 --secs 120` (121 checksums, digest `278581d7`).
 - The 3000-unit battle benchmark, bundled and run alternately 8 times each: median 2.756 ms before and after.
+
+The march system (0.2.0) was checked the same way, with the package built and installed into the copy's `node_modules` and no configuration changed: type checking passed; `tools/checksum.ts` printed byte-identical output for the default match (301 checksums, digest `6fe160c4`) and for `--n 4 --seed 7 --secs 120` (121 checksums, digest `278581d7`); the Vitest suite gave the same 3830 test names and statuses (3822 passed, 8 skipped) as the unmodified copy, with the tests changed only where they name renamed fields.
 
 The packages' own tests carry the ported tests: `dmath` (error bounds, special values, the fingerprint, no use of engine `Math`), the determinism check, the diagonal-step rule and flow fields that never cut corners or break layer rules, line formation, wall chains; plus fixed-value tests (RNG sequence and noise values identical to Pocket War's, a flow-field hash) for cross-run consistency. In the determinism demo (`apps/determinism-demo`), driven by Playwright in Chromium, WebKit and Firefox, all three showed the same fingerprint and the same checksum sequence for the same seed.
 
