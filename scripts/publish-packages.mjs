@@ -63,6 +63,14 @@ function main(argv, workDir) {
   }
   if (!process.env.BJJ_NPM_TOKEN) throw new Failure('BJJ_NPM_TOKEN is not set');
   if (checked('git', ['status', '--porcelain'], 'run it inside the repository')) throw new Failure('the working tree has uncommitted changes');
+  if (!dryRun) {
+    // Publish only what is on GitHub's main. This check replaces pnpm's own branch check, which on any other branch
+    // asks for confirmation and, without a terminal, gives up while still exiting 0
+    checked('git', ['fetch', '--quiet', 'origin', 'main'], 'cannot reach origin');
+    const head = checked('git', ['rev-parse', 'HEAD'], 'no commit checked out');
+    const remote = checked('git', ['rev-parse', 'origin/main'], 'origin/main is missing');
+    if (head !== remote) throw new Failure(`HEAD ${head.slice(0, 7)} is not origin/main ${remote.slice(0, 7)}; push main first`);
+  }
 
   const selected = [...new Set(names.length ? names : Object.keys(PACKAGES))];
   const filters = selected.flatMap(n => ['--filter', n]);
@@ -107,21 +115,29 @@ function main(argv, workDir) {
   }
 
   for (const name of todo) {
-    // On a branch other than the default, pnpm publish asks for confirmation and fails without a terminal; a
-    // rehearsal may run from any branch
-    run('pnpm', ['--filter', name, 'publish', '--access', 'public', ...(dryRun ? ['--dry-run', '--no-git-checks'] : [])], npmEnv);
+    // Git state was checked above; pnpm's own branch prompt would silently give up without a terminal
+    run('pnpm', ['--filter', name, 'publish', '--access', 'public', '--no-git-checks', ...(dryRun ? ['--dry-run'] : [])], npmEnv);
   }
   if (dryRun) return;
-  for (const name of todo) {
+  // pnpm can exit 0 without uploading, so confirm on the registry, allowing for its lag right after a publish
+  const missing = todo.filter(name => {
     const version = versionOf(name);
-    let latest;
-    try {
-      latest = output('npm', ['view', name, 'version'], npmEnv);
-    } catch {
-      latest = 'not visible yet (the registry can lag right after a publish)';
+    for (let attempt = 0; attempt < 12; attempt++) {
+      if (attempt > 0 && spawnSync('sleep', ['5']).signal) throw new Failure('interrupted');
+      let seen = false;
+      try {
+        seen = isPublished(name, version, npmEnv);
+      } catch {
+        // A transient registry error here says nothing about the upload; keep trying
+      }
+      if (seen) {
+        console.log(`published ${name}@${version}`);
+        return false;
+      }
     }
-    console.log(`published ${name}@${version}; npm reports the latest version as ${latest}`);
-  }
+    return true;
+  });
+  if (missing.length) throw new Failure(`not visible on npm after a minute (it may still appear; rerun to check): ${missing.join(', ')}`);
 }
 
 const workDir = mkdtempSync(join(tmpdir(), 'pocketrts-publish-'));
