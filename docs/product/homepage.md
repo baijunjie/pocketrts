@@ -76,13 +76,15 @@ The catalog lists four TypeScript packages. All translations share the demo URLs
 | Package | Purpose | Demo |
 |---|---|---|
 | `@pocketrts/net` | Host or join rooms by code and exchange messages over WebRTC | `/demos/netplay/` |
-| `@pocketrts/lockstep` | Run a synchronized simulation on every peer and check for divergence | `/demos/netplay/` |
+| `@pocketrts/lockstep` | Run a synchronized simulation on every peer and check for divergence | `/demos/lockstep/` |
 | `@pocketrts/determinism` | Reproduce calculations, random sequences and state checksums | `/demos/determinism/` |
 | `@pocketrts/grid` | Find paths, trace sight lines and arrange unit formations on a grid | `/demos/grid/` |
 
-Each card links to the package on npm, its source code, its hosted demo and instructions for running the demo locally. The hosted demo opens in a new tab. Every site build includes all three demos.
+Each card links to the package on npm, its source code, its hosted demo and instructions for running the demo locally. The hosted demo opens in a new tab. Every site build includes all four demos. The `@pocketrts/net` and `@pocketrts/lockstep` cards also show a short hint on what to try in their demo, and the catalog's Markdown copy carries the same hints. The demo pages themselves are English only, so translated hints keep the English button label "Leave" with a translation beside it.
 
-The netplay demo opens two independent clients in the same tab. Create a room as Player A and enter its code as Player B to exchange chat messages or compare the synchronized counters. The player panels sit side by side on wide screens and stack at widths of 780 px or less, with links to jump to either player. To join from separate windows or devices, open the single-client page at `/demos/netplay/client.html` on each.
+The netplay demo opens two independent clients in the same tab. Create a room as Player A and enter its code as Player B to chat, mark players ready, and press Leave as Player A to see Player B take over as host. The player panels sit side by side on wide screens and stack at widths of 780 px or less, with links to jump to either player. To join from separate windows or devices, open the single-client page at `/demos/netplay/client.html` on each.
+
+The lockstep demo runs on one page with no server: three simulated players play one match over an in-memory network, and the first player starts as host. Visitors click a player's field to move its ship (or leave the ships on autopilot) and can restart the match. Each player has a latency setting (none, +100, +300 or +800 ms) and Freeze, Cut off and Desync controls; Desync is not offered on the current host, whose checksum is the reference. Each player card shows its slot, world checksum and last checksum reported to the host, and an event log records the host's verdicts and which players were dropped. The player cards sit side by side and stack at widths of 900 px or less.
 
 The determinism demo lets visitors compare checksums from two seeded replays, generate terrain, inspect binary encoding and check code for nondeterministic operations. In the grid demo, visitors can move units into formation, paint walls and mud, and inspect paths and visibility overlays.
 

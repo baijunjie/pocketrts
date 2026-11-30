@@ -3,12 +3,12 @@
  * End-to-end check of the demo in a real Chrome, over a real local signaling service and real WebRTC links.
  * Not part of `pnpm test`: run `CHROME_PATH=/path/to/chrome pnpm --filter @pocketrts/netplay-demo e2e`.
  *
- * Starts the Node signaling service and a Vite dev server on free ports, opens three isolated browser contexts,
- * and checks: hosting with a password, the room list, joining by code and from the list (wrong password first),
- * chat both ways, HostState changes seen alike, host migration in the room phase after the host's page closes,
- * the lockstep counter showing the same count and checksum on both remaining pages, room sizes following the
- * service limits, the name field locked in a room, leaving shown as a notice, a long default room name cut to fit, and
- * (from a second dev server built with VITE_GAME) a page whose game the service does not serve.
+ * Starts the Node signaling service and a Vite dev server on free ports. On the playground: the two panels join,
+ * chat, share a ready flag and hand the host over when Player A leaves, on desktop and mobile layouts. Then, in three
+ * isolated browser contexts: hosting with a password, the room list, joining by code and from the list (wrong
+ * password first), chat both ways, HostState changes seen alike, host migration after the host's page closes, room
+ * sizes following the service limits, the name field locked in a room, leaving shown as a notice, a long default room
+ * name cut to fit, and (from a second dev server built with VITE_GAME) a page whose game the service does not serve.
  * Everything it starts is stopped before it exits. Screenshots go to E2E_OUT (default: a temp directory).
  *
  * Environment: CHROME_PATH (required), E2E_OUT, HEADED=1 to watch.
@@ -164,10 +164,8 @@ try {
   await guest.locator('#chat-input').fill('Hello from the second panel');
   await guest.locator('#send').click();
   await host.locator('#chat li', { hasText: 'Hello from the second panel' }).waitFor();
-  await host.locator('#start').click();
-  await sameText(players, '#match-status', t => t.startsWith('running'));
-  await host.locator('#add').click();
-  await sameText(players, '#count', t => t === '1');
+  await guest.locator('#ready').click();
+  for (const p of players) await p.locator('#members li[data-member="1"] .badge.ready').waitFor();
   mkdirSync(outDir, { recursive: true });
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
@@ -177,11 +175,13 @@ try {
     assertEqual(await page.evaluate(() => document.body.scrollWidth <= innerWidth), true, 'page fits viewport');
     await page.screenshot({ path: join(outDir, 'playground-' + width + '.png'), fullPage: true });
   }
-  await guest.locator('#double').click();
-  await sameText(players, '#count', t => t === '2');
-  await sameText(players, '#check', t => t.length > 0);
+  // Player A leaves: Player B becomes the host
+  await host.locator('#leave').click();
+  await host.locator('#lobby').waitFor();
+  await guest.locator('#members li[data-member="1"] .badge.host').waitFor();
+  await guest.locator('#role', { hasText: 'You are the host.' }).waitFor();
   await playground.close();
-  ok('two panels in a single tab join, chat and synchronize on desktop and mobile');
+  ok('two panels in a single tab join, chat, share the ready flag and hand the host over, on desktop and mobile');
 
   const a = await openPage(browser, 'Alice');
   const b = await openPage(browser, 'Bob');
@@ -260,33 +260,6 @@ try {
   await b.page.click('#set-title');
   await sameText([b.page, c.page], '#title', t => t === 'New host title');
   ok('HostState keeps working under the new host');
-
-  // Lockstep counter
-  await b.page.click('#start');
-  for (const p of [b.page, c.page]) await p.locator('#match').waitFor();
-  await sameText([b.page, c.page], '#match-status', t => t.startsWith('running'));
-  for (let i = 0; i < 5; i++) {
-    await b.page.click('#add');
-    await c.page.click('#double');
-    await c.page.click('#add');
-  }
-  await b.page.click('#double');
-  // Wait until both pages agree and nothing changes for a while (every command applied)
-  let count = '';
-  let check = '';
-  for (let stable = 0, deadline = Date.now() + TIMEOUT; stable < 10; ) {
-    if (Date.now() > deadline) throw new Error('counter did not settle');
-    const now = await Promise.all([b.page, c.page].flatMap(p => [text(p, '#count'), text(p, '#check')]));
-    const agree = now[0] === now[2] && now[1] === now[3] && now[0] !== '0';
-    stable = agree && now[0] === count && now[1] === check ? stable + 1 : 0;
-    [count, check] = now;
-    await new Promise(r => setTimeout(r, 150));
-  }
-  const slots = await Promise.all([b.page, c.page].map(p => text(p, '#slot')));
-  if (slots.some(s => Number(s) < 30)) throw new Error(`simulation did not advance: ${slots}`);
-  ok(`lockstep counter: both pages show count ${count}, checksum ${check} (slots ${slots.join(' / ')})`);
-  await sameText([b.page, c.page], '#match-status', t => t.startsWith('running'));
-  ok('no peer was dropped (checksums compared by the scheduler agreed)');
 
   mkdirSync(outDir, { recursive: true });
   const shots = [];

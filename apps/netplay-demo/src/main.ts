@@ -1,18 +1,16 @@
 /**
  * Netplay demo page: a lobby (create a room, list the rooms on this network, join by code) and a room (members,
- * chat, host-authoritative room state, and a lockstep counter once the host starts the match).
+ * chat, and host-authoritative room state: a title and a ready flag per member).
  *
- * Every session gets three channels, opened synchronously right after createRoom / joinRoom resolves:
- * 'room' (HostState), 'chat' (plain messages, also used for the session events the page shows) and 'lockstep'.
+ * Every session gets two channels, opened synchronously right after createRoom / joinRoom resolves:
+ * 'room' (HostState) and 'chat' (plain messages, also used for the session events the page shows).
  */
 import {
   HostState, JoinError, LIMITS, SignalClient, browserRoomDeps, channels, createRoom, joinRoom, webSocketFactory,
   type Channel, type GameLimits, type RoomInfo, type RoomSession,
 } from '@pocketrts/net';
-import type { DropReason, SelfDropReason } from '@pocketrts/lockstep';
 import { config } from './config.js';
-import { Counter, type CounterView } from './counter.js';
-import { closeText, dropText, joinText, registerText } from './text.js';
+import { closeText, joinText, registerText } from './text.js';
 import './style.css';
 
 // ---- Room state, held by the host -------------------------------------------------------------------------
@@ -21,11 +19,9 @@ interface RoomData {
   title: string;
   /** Member id → ready. */
   ready: Record<string, boolean>;
-  /** Set when the host starts the match: the members taking part. */
-  match: { members: number[] } | null;
 }
 
-type RoomRequest = { title: string } | { ready: boolean } | { start: true };
+type RoomRequest = { title: string } | { ready: boolean };
 
 const TITLE_MAX = 40;
 const CHAT_MAX = 200;
@@ -34,13 +30,12 @@ function isRoomData(v: unknown): v is RoomData {
   if (typeof v !== 'object' || v === null) return false;
   const d = v as RoomData;
   if (typeof d.title !== 'string' || typeof d.ready !== 'object' || d.ready === null) return false;
-  if (!Object.values(d.ready).every(r => typeof r === 'boolean')) return false;
-  return d.match === null || (typeof d.match === 'object' && Array.isArray(d.match.members) && d.match.members.every(Number.isInteger));
+  return Object.values(d.ready).every(r => typeof r === 'boolean');
 }
 
 function roomState(session: RoomSession, ch: Channel, title: string): HostState<RoomData, RoomRequest> {
   return new HostState<RoomData, RoomRequest>(ch, {
-    initial: () => ({ title, ready: Object.fromEntries([...session.members.keys()].map(id => [id, false])), match: null }),
+    initial: () => ({ title, ready: Object.fromEntries([...session.members.keys()].map(id => [id, false])) }),
     // Requests come from other peers: validate everything
     reduce: (s, from, r) => {
       if (typeof r !== 'object' || r === null) return null;
@@ -50,12 +45,8 @@ function roomState(session: RoomSession, ch: Channel, title: string): HostState<
         return t && t !== s.title ? { ...s, title: t } : s;
       }
       if ('ready' in r) {
-        if (typeof r.ready !== 'boolean' || s.match) return null;
+        if (typeof r.ready !== 'boolean') return null;
         return { ...s, ready: { ...s.ready, [from]: r.ready } };
-      }
-      if ('start' in r) {
-        if (from !== session.host || s.match || session.members.size < 2) return null;
-        return { ...s, match: { members: [...session.members.keys()] } };
       }
       return null;
     },
@@ -233,15 +224,11 @@ function enterRoom(session: RoomSession, title: string): void {
   const mux = channels(session);
   const state = roomState(session, mux.channel('room'), title);
   const chat = mux.channel('chat');
-  const lockstepCh = mux.channel('lockstep');
 
-  let counter: Counter | null = null;
   /** Why this peer left, shown in the lobby: an error (dropped, link lost) or a plain notice (left on purpose). */
   let notice: { text: string; error: boolean } | null = null;
   /** Host: why registering the room failed, until a code arrives. */
   let unlisted = false;
-  const early: [number, unknown][] = [];
-  lockstepCh.onMessage = (from, msg) => void early.push([from, msg]);
 
   // Names stay known after a member leaves, for the messages about it
   const names = new Map<number, string>();
@@ -283,45 +270,16 @@ function enterRoom(session: RoomSession, title: string): void {
     $<HTMLInputElement>('title-input').disabled = !isHost;
     $<HTMLButtonElement>('set-title').disabled = !isHost;
     $<HTMLButtonElement>('ready').textContent = s?.ready[session.self] ? 'Not ready' : 'Ready';
-    $<HTMLButtonElement>('ready').disabled = !s || !!s.match;
-    $<HTMLButtonElement>('start').hidden = !isHost;
-    $<HTMLButtonElement>('start').disabled = !s || !!s.match || session.members.size < 2;
-    $('match').hidden = !counter;
-  };
-
-  const renderCounter = (v: CounterView): void => {
-    $('count').textContent = String(v.count);
-    $('check').textContent = v.check.toString(16).padStart(8, '0');
-    $('slot').textContent = String(v.slot);
-    const ls = v.ls;
-    const waiting = ls.waiting.length ? ` · waiting for ${ls.waiting.map(nameOf).join(', ')}` : '';
-    $('match-status').textContent = `${ls.phase}${ls.migrating ? ' · host changing' : ''}${waiting}`;
-    $('events').replaceChildren(...v.events.map(t => el('li', t)));
+    $<HTMLButtonElement>('ready').disabled = !s;
   };
 
   const leaveRoom = (): void => {
-    counter?.close();
-    counter = null;
     enterLobby();
     setError(notice?.error ? notice.text : '');
     setNotice(notice && !notice.error ? notice.text : '');
   };
 
-  state.onChange = s => {
-    if (s.match && !counter) {
-      session.enterMatch();
-      counter = new Counter(session, lockstepCh, s.match.members, early.splice(0), {
-        render: renderCounter,
-        dropped: (id: number, reason: DropReason) => log('', dropText(nameOf(id), reason), 'system'),
-        selfDropped: (reason: SelfDropReason) => {
-          notice = { text: dropText('You', reason), error: true };
-          session.leave();
-        },
-      });
-      log('', 'The match started.', 'system');
-    }
-    render();
-  };
+  state.onChange = render;
 
   chat.onMessage = (from, msg) => {
     const text = (msg as { text?: unknown } | null)?.text;
@@ -364,13 +322,9 @@ function enterRoom(session: RoomSession, title: string): void {
     state.request({ title: $<HTMLInputElement>('title-input').value });
   };
   $('ready').onclick = () => state.request({ ready: !state.state?.ready[session.self] });
-  $('start').onclick = () => state.request({ start: true });
-  $('add').onclick = () => counter?.submit({ kind: 'add', n: 1 });
-  $('double').onclick = () => counter?.submit({ kind: 'double' });
   $('leave').onclick = () => session.leave();
 
   $('chat').replaceChildren();
-  $('events').replaceChildren();
   // The name was sent when joining; changing it now would not reach anyone
   nameInput.disabled = true;
   showView('room');

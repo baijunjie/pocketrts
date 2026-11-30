@@ -87,11 +87,24 @@ importers:
         specifier: 3.3.11
         version: 3.3.11(typescript@5.9.3)
 
-  apps/netplay-demo:
+  apps/lockstep-demo:
     dependencies:
       '@pocketrts/lockstep':
         specifier: workspace:*
         version: link:../../packages/lockstep
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.4
+        version: 22.20.4
+      playwright-core:
+        specifier: 1.64.0
+        version: 1.64.0
+      vite:
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
+
+  apps/netplay-demo:
+    dependencies:
       '@pocketrts/net':
         specifier: workspace:*
         version: link:../../packages/net

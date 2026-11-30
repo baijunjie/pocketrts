@@ -17,11 +17,11 @@ button { color: #293e31; background: #eaf0e6; font-weight: 650; cursor: pointer 
 button:hover:enabled { filter: brightness(.96) }
 button:disabled, fieldset:disabled button { opacity: .5; cursor: default }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #28779c; outline-offset: 2px }
-#create, #join-code, #send, #start, #add, #double { color: white; background: #344f3b; border-color: #344f3b }
+#create, #join-code, #send { color: white; background: #344f3b; border-color: #344f3b }
 .card { margin-top: 12px; padding: clamp(14px, 2.5vw, 22px); border: 1px solid #d1dace; border-radius: 9px; background: #fffefa }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end }
 fieldset input, fieldset select { display: block; width: 100%; margin-top: 4px }
-#room-code, #code, #check, #slot, #version { font-family: ui-monospace, monospace }
+#room-code, #code, #version { font-family: ui-monospace, monospace }
 #join-code { justify-self: start }
 #code { text-transform: uppercase; letter-spacing: .1em }
 #lobby { display: flex; flex-direction: column }
@@ -41,14 +41,10 @@ fieldset input, fieldset select { display: block; width: 100%; margin-top: 4px }
 .room-name { font-weight: 650 }
 .muted, .system { color: #54675d }
 .system { font-style: italic }
-.chat, #events { max-height: 12rem; overflow-y: auto }
+.chat { max-height: 12rem; overflow-y: auto }
 .badge { background: #edf1e8; color: #354738; border-radius: 4px; padding: 1px 5px; font-size: .78rem }
 .badge.host { background: #f9e2ac; color: #553e12 }
 .badge.ready { background: #d2edc8 }
-.counter { padding: 12px; background: #21342a; color: #e9f4de; border-radius: 7px; display: flex; gap: 8px 18px; flex-wrap: wrap }
-.counter dt { color: #c4d2bf; font-size: .76rem }
-.counter dd { font: bold 1.18rem/1.5 ui-monospace, monospace; color: #c3f399 }
-#match-status { font-size: .86rem; margin: 6px 0 10px }
 footer { margin-top: 12px; font-size: .75rem }
 .busy { opacity: .65; pointer-events: none }
 @media (max-width: 420px) { body { padding: 12px } fieldset { gap: 8px } input, select { font-size: 16px } }

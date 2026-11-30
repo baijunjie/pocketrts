@@ -22,7 +22,7 @@ const icons = { net: PhUsersThree, lockstep: PhGitBranch, determinism: PhCube, g
           <a :href="repository + '/tree/main/packages/' + pkg.id">{{ t('sourceCode') }} <PhArrowSquareOut aria-hidden="true" /></a>
         </div>
         <template v-if="demos.includes(pkg.demo)">
-          <p v-if="pkg.demo === 'netplay'" class="demo-hint">{{ t('netplayHint') }}</p>
+          <p v-if="'hint' in pkg" class="demo-hint">{{ t(pkg.hint) }}</p>
           <div class="package-actions">
             <a class="launch" :href="'/demos/' + pkg.demo + '/'" target="_blank" rel="noopener" :aria-label="t('tryDemo') + ' · ' + t('openDemo')">
               {{ t('tryDemo') }} <PhArrowSquareOut aria-hidden="true" />

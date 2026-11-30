@@ -2,11 +2,10 @@
  * Vite configuration for the netplay demo.
  *
  * - Workspace packages resolve to their TypeScript sources through the `@pocketrts/source` export condition, so
- *   `packages/net` and `packages/lockstep` need no build first.
+ *   `packages/net` needs no build first.
  * - Build version: a production build fills `VITE_BUILD_VERSION` with a hash of everything that ends up in the
- *   bundle (this app's `src/`, the sources of the netplay packages and the lockfile).
- *   Identical code gives the same version, any change gives another one, and only identical versions share a room
- *   (lockstep needs identical code on every peer). An explicit `VITE_BUILD_VERSION` wins; the dev server uses `dev`.
+ *   bundle (this app's `src/`, the sources of `packages/net` and the lockfile).
+ *   Identical code gives the same version, any change gives another one, and only identical versions share a room. An explicit `VITE_BUILD_VERSION` wins; the dev server uses `dev`.
  */
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -31,7 +30,7 @@ function sourceHash(root: string, entries: string[]): string {
 export default defineConfig(({ command }) => {
   const define: Record<string, string> = {};
   if (command === 'build' && !process.env.VITE_BUILD_VERSION) {
-    const version = sourceHash('../..', ['apps/netplay-demo/src', 'packages/net/src', 'packages/lockstep/src', 'pnpm-lock.yaml']);
+    const version = sourceHash('../..', ['apps/netplay-demo/src', 'packages/net/src', 'pnpm-lock.yaml']);
     define['import.meta.env.VITE_BUILD_VERSION'] = JSON.stringify(version);
   }
   return {

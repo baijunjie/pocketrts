@@ -1,6 +1,6 @@
 # Adding online play to a new game
 
-How to put a new browser game on the Pocket RTS netplay layer. The working reference is [`apps/netplay-demo`](../../apps/netplay-demo): every snippet below is taken from it.
+How to put a new browser game on the Pocket RTS netplay layer. The working references are [`apps/netplay-demo`](../../apps/netplay-demo) for rooms, channels and host state, where the snippets below come from, and [`apps/lockstep-demo`](../../apps/lockstep-demo) for the lockstep scheduler.
 
 ## The three pieces
 
@@ -43,9 +43,9 @@ For everything else (turn-based games, card games, lobbies, menus, anything wher
 
 5. **Room state.** Put everything the room shares (title, seats, teams, ready flags, "the match has started") into one `HostState`. Validate every request in `reduce`, and validate broadcasts in `isState`; `reconcile` aligns the state with the member list after a host change (return `null` from it to skip the new host's broadcast, for example during a match). Keep every hook a pure function: no sending, UI or timers inside, because a new host can compute a transition again; react in `onChange` or in channel callbacks. The host can also change the state by itself with `update(fn)` / `set(state)`. See `roomState()` in [`src/main.ts`](../../apps/netplay-demo/src/main.ts).
    If seats differ from members (computer players, closed seats), report them with `session.setOccupancy(players, capacity)` from `onChange` on the host: the room list shows them and the host refuses joiners with `full` when no place is left. `capacity` may not exceed `session.max` (the `max` given when hosting, known to every member and kept across host changes; anything above throws a `RangeError`), so clamp it if your seat count can be larger. Show a notice on `onRegisterFailed(reason)`: after a host change or a return from a match the room may stay unlisted for a while (for example `rooms`), and the session retries by itself.
-6. **Match.** When the room state says the match started, every peer calls `session.enterMatch()` and starts its scheduler on the `lockstep` channel. A game that plays several matches in one session closes that channel when its match ends (`close()`) and opens the name again for the next match. [`src/counter.ts`](../../apps/netplay-demo/src/counter.ts) is the "Minimal usage" of the lockstep README in working form: `authorize`, `dropCommands`, `memberLost` / `hostChanged`, the frame loop with `frameSteps`, and checksums.
+6. **Match.** When the room state says the match started, every peer calls `session.enterMatch()` and starts its scheduler on the `lockstep` channel. A game that plays several matches in one session closes that channel when its match ends (`close()`) and opens the name again for the next match. The lockstep README's "Minimal usage" shows that wiring on a `channels()` sub-channel. [`apps/lockstep-demo/src/sim.ts`](../../apps/lockstep-demo/src/sim.ts) runs it in working form over a simulated network instead of a room session: `authorize`, `dropCommands`, the `dropped` / `dropHost` hooks, `memberLost` / `hostChanged`, the frame loop with `frameSteps`, and checksums.
 
-Run the demo to see it all: two commands in [the demo README](../../apps/netplay-demo/README.md#run).
+Run the demos to see it all: [the netplay demo README](../../apps/netplay-demo/README.md#run) (two commands, with the signaling service) and [the lockstep demo README](../../apps/lockstep-demo/README.md#run) (one page, no server).
 
 ## Configuration and versions
 

@@ -6,13 +6,14 @@ Where the code lives and what each part is for. pnpm workspace (`pnpm-workspace.
 
 | Module | Responsibility |
 |---|---|
-| [`apps/homepage/`](../apps/homepage/README.md) | Nuxt site `@pocketrts/homepage` publishes the localized game homepage, package catalog, agent-readable copies, and all three workspace demos to GitHub Pages. |
+| [`apps/homepage/`](../apps/homepage/README.md) | Nuxt site `@pocketrts/homepage` publishes the localized game homepage, package catalog, agent-readable copies, and all four workspace demos to GitHub Pages. |
 | [`apps/signal/`](../apps/signal/README.md) | Signaling service `@pocketrts/signal`: one lobby per game, room lists, room codes and WebRTC handshakes. Runtime-independent core in `src/core.ts`, with a Node entry (`src/node/`) and a Cloudflare Workers entry (`src/worker/`). |
-| [`apps/netplay-demo/`](../apps/netplay-demo/README.md) | Vite playground for `@pocketrts/net` and `@pocketrts/lockstep`, with two players in one tab and a standalone entry point for each client. |
+| [`apps/netplay-demo/`](../apps/netplay-demo/README.md) | Vite playground for `@pocketrts/net`, with two players in one tab and a standalone entry point for each client. |
+| [`apps/lockstep-demo/`](../apps/lockstep-demo/README.md) | Static Vite page `@pocketrts/lockstep-demo` (port 5183) showing `@pocketrts/lockstep`: three simulated players on an in-memory network, no server. `src/sim.ts` is the network, the stand-in room layer and every package call, `src/world.ts` the deterministic world, `src/main.ts` the page. |
 | [`apps/grid-demo/`](../apps/grid-demo/README.md) | Static Vite page `@pocketrts/grid-demo` (port 5181) showing `@pocketrts/grid` on an editable map. `src/sim.ts` is the world and holds every package call, `src/main.ts` the controls, drawing and loop. |
 | [`apps/determinism-demo/`](../apps/determinism-demo/README.md) | Static Vite page `@pocketrts/determinism-demo` (port 5182) showing `@pocketrts/determinism`: math fingerprint, replay checksums, noise, codec and source check, all in `src/main.ts`. |
 
-The three demo apps import their shared page layout, colors, typography, and focus styles from [`apps/demo-theme.css`](../apps/demo-theme.css).
+The four demo apps import their shared page layout, colors, typography, and focus styles from [`apps/demo-theme.css`](../apps/demo-theme.css).
 
 ## Packages
 

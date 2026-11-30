@@ -6,7 +6,7 @@ import { defaultLocale, homePaths, locales } from './shared/locales'
 import { site } from './shared/site'
 
 const demoDir = fileURLToPath(new URL('./.demo-build/', import.meta.url))
-const packageDemos = ['netplay', 'determinism', 'grid'].filter(name => existsSync(resolve(demoDir, name, 'index.html')))
+const packageDemos = ['netplay', 'lockstep', 'determinism', 'grid'].filter(name => existsSync(resolve(demoDir, name, 'index.html')))
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-09-01',

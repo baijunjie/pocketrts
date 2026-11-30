@@ -2,7 +2,7 @@
   "name": "@pocketrts/netplay-demo",
   "version": "0.1.0",
   "private": true,
-  "description": "Minimal browser demo of the Pocket RTS netplay layer: rooms, chat, host-authoritative state and a lockstep counter",
+  "description": "Minimal browser demo of @pocketrts/net: rooms, chat, host-authoritative state and host migration",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
   "type": "module",
@@ -14,7 +14,6 @@
     "e2e": "node scripts/e2e.mjs"
   },
   "dependencies": {
-    "@pocketrts/lockstep": "workspace:*",
     "@pocketrts/net": "workspace:*"
   },
   "devDependencies": {

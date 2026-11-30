@@ -9,7 +9,7 @@ const output = resolve(apps, 'homepage/.demo-build')
 await rm(output, { recursive: true, force: true })
 await mkdir(output, { recursive: true })
 
-for (const name of ['netplay', 'determinism', 'grid']) {
+for (const name of ['netplay', 'lockstep', 'determinism', 'grid']) {
   const cwd = resolve(apps, name + '-demo')
 
   const require = createRequire(resolve(cwd, 'package.json'))

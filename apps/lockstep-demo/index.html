@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pocket RTS · Lockstep playground</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body class="playground">
+    <header class="overview">
+      <div class="heading">
+        <p class="packages">@pocketrts/lockstep</p>
+        <h1>Lockstep playground</h1>
+        <p class="intro">Three players run the same simulation in this page, linked by a simulated network instead of a real connection. Only commands travel; every player steps its own world and the host compares checksums. Click a player's field to move its ship, then slow it down, freeze it, cut it off or corrupt its world.</p>
+      </div>
+    </header>
+
+    <main>
+      <div class="toolbar">
+        <label><input type="checkbox" id="autopilot" checked /> Ships move on their own</label>
+        <button id="restart" type="button">Restart match</button>
+      </div>
+      <div id="players" class="players"></div>
+
+      <section class="card">
+        <h2>What happened</h2>
+        <ol id="log" class="log" reversed aria-live="polite"></ol>
+      </section>
+
+      <section class="card notes">
+        <h2>Things to try</h2>
+        <ul>
+          <li><strong>Latency:</strong> commands take effect later for everyone (they run in the turn the host orders them into), but all three fields stay identical.</li>
+          <li><strong>Freeze</strong> a player that is not the host: once it falls behind, the host halts the match and every player shows whom it is waiting for. Unfreeze it within 6&nbsp;s and it catches up; otherwise the host drops it for holding everyone up.</li>
+          <li><strong>Freeze the host:</strong> the others stop hearing from it, drop it after 6&nbsp;s and the next player takes over without losing a turn.</li>
+          <li><strong>Cut off</strong> a player: the others notice its links closing and carry on without it; cut off on its own, it becomes host of nobody and leaves.</li>
+          <li><strong>Desync</strong> a player other than the host (the host's checksum is the reference): its world changes behind the scheduler's back, its next checksum differs from the host's, and the host drops it.</li>
+        </ul>
+        <p class="muted">The time limits here are shorter than the package defaults so the outcomes show within seconds.</p>
+      </section>
+    </main>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

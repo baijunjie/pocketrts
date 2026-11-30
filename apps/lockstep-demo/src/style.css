@@ -1,0 +1,45 @@
+@import '../../demo-theme.css';
+
+:root { --line: #c5cfc5 }
+main { margin-top: clamp(14px, 2vw, 28px) }
+.muted { color: #4d6254 }
+button, select {
+  font: inherit; min-height: 36px; border: 1px solid #aebdb2; border-radius: 6px; padding: 5px 10px;
+  background: #fffefa; color: inherit;
+}
+button { background: #344f3b; border-color: #344f3b; color: white; font-weight: 650; cursor: pointer }
+button:disabled, select:disabled { opacity: .45; cursor: default }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: 14px }
+.toolbar label { display: flex; align-items: center; gap: 8px; font-weight: 600 }
+
+.players { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(10px, 1.6vw, 20px); margin-bottom: 16px }
+.player {
+  min-width: 0; padding: 14px; background: #fffefa; border: 1px solid var(--line); border-top: 4px solid var(--player);
+  border-radius: 12px; transition: opacity .2s;
+}
+.player.out canvas, .player.out .stats, .player.out .controls { opacity: .5 }
+.player.out { background: #f4efee }
+.player.frozen { background: #eef4f7 }
+.player h2 { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 1.1rem; letter-spacing: -.02em }
+.swatch { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--player); color: white; font: bold .9rem ui-monospace, monospace }
+.badges { display: flex; gap: 5px }
+.badge { background: #e3e9df; color: #33463a; border-radius: 4px; padding: 1px 6px; font-size: .75rem; font-weight: 600 }
+.badge.host { background: #f9e2ac; color: #553e12 }
+.badge.gone { background: #f4d7d7; color: #7c2530 }
+.status { margin: 8px 0; min-height: 3.2em; font-size: .84rem; color: #3f5546 }
+canvas { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; cursor: crosshair; background: #f6f8f1 }
+.player.out canvas, .player.frozen canvas { cursor: default }
+.stats { display: flex; gap: 6px 18px; margin: 10px 0; font-variant-numeric: tabular-nums }
+.stats dt { font-size: .72rem; color: #55685b }
+.stats dd { margin: 0; font: 600 .95rem ui-monospace, monospace }
+.controls { display: grid; gap: 8px }
+.controls label { display: flex; align-items: center; gap: 6px; font-size: .84rem; font-weight: 600 }
+.buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px }
+.buttons button { padding-inline: 4px }
+
+.card { min-width: 0; margin-bottom: 16px; background: #fffefa; border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 3vw, 28px) }
+.card h2 { margin: 0 0 8px; color: #263e2f; font-size: clamp(1.1rem, 2.2vw, 1.4rem); letter-spacing: -.025em }
+.log { margin: 0; padding-inline-start: 1.4em; max-height: 14rem; overflow-y: auto; font-size: .88rem }
+.log li + li { margin-top: 3px }
+.notes li + li { margin-top: 6px }
+@media (max-width: 900px) { .players { grid-template-columns: 1fr } }

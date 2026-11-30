@@ -81,7 +81,7 @@ The homepage Markdown contains these sections in order, separated by blank lines
 5. `## <vision heading>`, then `### <principle>` and its paragraph for each of the three principles.
 6. `## <FAQ heading>`, then `### <question>` and its answer for each of the three questions.
 
-The catalog Markdown includes the localized heading, canonical URL and introduction, followed by the four package names and their descriptions. Each entry links to npm, source code, the hosted demo and its local run instructions. Both netplay entries explain how to host as Player A and join as Player B.
+The catalog Markdown includes the localized heading, canonical URL and introduction, followed by the four package names and their descriptions. Each entry links to npm, source code, the hosted demo and its local run instructions. The `@pocketrts/net` and `@pocketrts/lockstep` entries also carry their card's demo hint (see `docs/product/homepage.md` "Open-source packages").
 
 ### Full-text format
 
@@ -105,6 +105,6 @@ Publishing (see `docs/product/homepage.md` "Publishing") deploys only if the gen
 - every homepage has the right language and direction, its own canonical URL, consistent Open Graph and Twitter fields, the alternate links described above, a distinct Open Graph locale, and an existing 1200 × 630 PNG share card;
 - every homepage links its Markdown page and `/llms.txt`, the Markdown page appears in its full-text file and in `/llms-full.txt`, and both indexes link it;
 - the homepage JSON-LD graph has exactly the four nodes above, with the FAQ questions and answers matching both the visible page and the Markdown page;
-- each catalog has its canonical and alternate links, a four-item collection, package descriptions and a Markdown copy in both bundles. All three hosted demos must have links that open in a new tab and serve their entry scripts. Both netplay cards must link to the shared demo, and the player instructions must also appear in Markdown;
+- each catalog has its canonical and alternate links, a four-item collection, package descriptions and a Markdown copy in both bundles. All four hosted demos must have links that open in a new tab and serve their entry scripts, with exactly one link to the netplay demo. The catalog must show exactly two demo hints, and both must also appear in its Markdown;
 - the 404 fallback, `/404/` and both Chinese redirects are `noindex, nofollow` with no canonical, alternate links or structured data, and the 404 fallback has no scripts;
 - every site link in `/llms.txt`, `/sitemap.md` and `/llms-full.txt` resolves to a published file.

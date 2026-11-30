@@ -7,7 +7,7 @@ Related documents:
 - [`@pocketrts/net` README](../../packages/net/README.md): interface, reason codes, trust model, limits.
 - [`@pocketrts/lockstep` README](../../packages/lockstep/README.md): interface, minimal usage, reason codes, parameters. The row-by-row mapping of Pocket War's scheduler is in 3.7.
 - [`apps/signal` README](../../apps/signal/README.md), in particular [Differences from Pocket War's service](../../apps/signal/README.md#differences-from-pocket-wars-service) and [Game registry](../../apps/signal/README.md#game-registry).
-- [`apps/netplay-demo`](../../apps/netplay-demo): the smallest working use of the layer (config from `import.meta.env`, a room with chat, a lockstep counter, a code → text table).
+- [`apps/netplay-demo`](../../apps/netplay-demo): the smallest working use of `@pocketrts/net` (config from `import.meta.env`, a room with chat and host state, a code → text table); [`apps/lockstep-demo`](../../apps/lockstep-demo): `@pocketrts/lockstep` wired to a simulated room.
 
 ## 1. Mapping table
 

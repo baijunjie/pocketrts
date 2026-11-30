@@ -58,7 +58,7 @@ export default defineNuxtModule({
             ? `[${copy.tryDemo}](${site.origin}/demos/${pkg.demo}/)` : copy.demoPending)
           if (demos.includes(pkg.demo)) {
             links.push(`[${copy.runLocally}](${repository}/tree/main/apps/${pkg.demo}-demo)`)
-            if (pkg.demo === 'netplay') links.push(copy.netplayHint)
+            if ('hint' in pkg) links.push(copy[pkg.hint])
           }
           return ['## @pocketrts/' + pkg.id, copy[pkg.description], ...links]
         }),

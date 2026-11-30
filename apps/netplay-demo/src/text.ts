@@ -3,7 +3,6 @@
  * game keeps a table like this one in its own language.
  */
 import { LIMITS, type CloseReason, type JoinReason, type SignalReason } from '@pocketrts/net';
-import type { SelfDropReason } from '@pocketrts/lockstep';
 import { config } from './config.js';
 
 const JOIN_TEXT: Record<JoinReason, string> = {
@@ -43,18 +42,4 @@ const CLOSE_TEXT: Record<CloseReason, string> = {
 
 export function closeText(reason: CloseReason): string {
   return CLOSE_TEXT[reason];
-}
-
-const DROP_TEXT: Record<SelfDropReason, string> = {
-  left: 'left the match',
-  desync: 'went out of sync',
-  stall: 'stopped responding',
-  load: 'did not finish loading',
-  isolated: 'was cut off from everyone',
-  hidden: 'stayed in the background too long',
-};
-
-/** "<who> <reason>", for drops of other members and for this peer. */
-export function dropText(who: string, reason: SelfDropReason): string {
-  return `${who} ${DROP_TEXT[reason]}.`;
 }

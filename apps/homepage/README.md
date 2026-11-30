@@ -21,7 +21,7 @@ Nuxt 4 site for pocketrts.com (private workspace package), pre-rendered to stati
 | `modules/agent-documents.ts` | Nuxt module that builds the Markdown pages, `llms.txt`, `llms-full*.txt` and `sitemap.md` from the translations and shared site and package data, and publishes them as static assets |
 | `nuxt.config.ts` | Modules (`@nuxtjs/i18n`; `@nuxtjs/robots` for the crawler policy in `/robots.txt`; `@nuxtjs/sitemap` for the XML sitemap), the static prerender route list, the Nitro mounts for staged demos, and the hook that derives `404.html` from the pre-rendered `/404/` page |
 | `public/` | Static assets: icons, `CNAME`, battle artwork, one share card per language (`og-image-<code>.png`), and the `zh/` and `zh-Hant/` redirect stubs to `/zh-CN/` and `/zh-TW/` |
-| `scripts/build-demos.mjs` | Runs before `dev`, `generate`, and `build`. Builds `apps/netplay-demo`, `apps/determinism-demo`, and `apps/grid-demo` with Vite. All three builds must succeed. Nitro serves their output from `.demo-build/<name>/` at `/demos/<name>/` |
+| `scripts/build-demos.mjs` | Runs before `dev`, `generate`, and `build`. Builds `apps/netplay-demo`, `apps/lockstep-demo`, `apps/determinism-demo`, and `apps/grid-demo` with Vite. All four builds must succeed. Nitro serves their output from `.demo-build/<name>/` at `/demos/<name>/` |
 | `scripts/check-seo.py` | Checks the generated `.output/public/` against what Pages will serve (locale list taken from `i18n/locales/`) |
 | `scripts/generate-share-cards.mjs` | Renders the per-language share cards into `public/` with a local Chromium |
 | `scripts/preview.py` | Serves `.output/public/` locally, answering misses with `404.html` |

@@ -21,7 +21,8 @@ The repository is a pnpm workspace with a single lockfile at the root. `pnpm-wor
 - `apps/signal/` is `@pocketrts/signal` (private), the signaling service shared by the games: room lists, room codes and WebRTC handshakes, one lobby per game, with a Node entry and a Cloudflare Workers entry. See its README for configuration and deployment.
 - `packages/net/` is `@pocketrts/net`, the browser netplay client: wire protocol (`@pocketrts/net/protocol`), signaling client, peer-to-peer room session, channels, and host-authoritative state.
 - `packages/lockstep/` is `@pocketrts/lockstep`, an optional deterministic lockstep turn scheduler for games that run the same simulation on every peer and synchronize only commands. It has no runtime dependencies; see its [README](packages/lockstep/README.md).
-- `apps/netplay-demo/` is `@pocketrts/netplay-demo` (private), a two-player Vite demo for rooms, chat, host-authoritative state and a lockstep counter.
+- `apps/netplay-demo/` is `@pocketrts/netplay-demo` (private), a two-player Vite demo for rooms, chat and host-authoritative state.
+- `apps/lockstep-demo/` is `@pocketrts/lockstep-demo` (private), a static page where three simulated players run one lockstep match on an in-memory network; see its [README](apps/lockstep-demo/README.md).
 - `packages/determinism/` is `@pocketrts/determinism`: math with bit-identical results on every engine, seeded randomness and noise, state checksums, a binary command codec and a source check against nondeterminism; see its [README](packages/determinism/README.md).
 - `packages/grid/` is `@pocketrts/grid`: grid algorithms for RTS games (budgeted flow fields, bounded local A*, bucket grids, field of view, distance fields, wall chains, line formations); see its [README](packages/grid/README.md).
 - `apps/determinism-demo/` and `apps/grid-demo/` (private) are interactive static pages demonstrating those two packages.
@@ -39,6 +40,7 @@ Run the signaling service and netplay demo in separate terminals, then open http
 ```sh
 pnpm --filter @pocketrts/signal dev          # signaling service on ws://localhost:8787, game "demo"
 pnpm --filter @pocketrts/netplay-demo dev    # demo page on http://localhost:5180
+pnpm --filter @pocketrts/lockstep-demo dev   # http://localhost:5183, no signaling service needed
 pnpm --filter @pocketrts/grid-demo dev       # http://localhost:5181
 pnpm --filter @pocketrts/determinism-demo dev   # http://localhost:5182
 ```
@@ -57,7 +59,7 @@ CHROME_PATH=/path/to/chrome pnpm --filter @pocketrts/netplay-demo e2e   # browse
 
 The homepage lives in `apps/homepage/`; its [module README](apps/homepage/README.md) says where each part is. What visitors see is described in [docs/product/homepage.md](docs/product/homepage.md), and what it publishes for search engines and agents in [docs/product/homepage-seo-and-agent-documents.md](docs/product/homepage-seo-and-agent-documents.md).
 
-The catalog at `/packages/` links all four packages to npm and opens their demos in a new tab. Net and lockstep share the multiplayer playground at `/demos/netplay/`. Determinism and grid have their own demos at `/demos/determinism/` and `/demos/grid/`. To run the multiplayer playground with a local signaling service, follow the [netplay demo instructions](apps/netplay-demo/README.md). Site builds use the deployed signaling service by default. Set `VITE_SIGNAL_URL` before starting or generating the homepage to use a different endpoint.
+The catalog at `/packages/` links all four packages to npm and opens their demos in a new tab. Each package has its own demo: `/demos/netplay/` (the multiplayer playground), `/demos/lockstep/`, `/demos/determinism/` and `/demos/grid/`. To run the multiplayer playground with a local signaling service, follow the [netplay demo instructions](apps/netplay-demo/README.md). Site builds use the deployed signaling service by default. Set `VITE_SIGNAL_URL` before starting or generating the homepage to use a different endpoint.
 
 ## Build and verify
 

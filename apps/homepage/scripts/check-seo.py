@@ -118,11 +118,11 @@ for code, canonical in urls.items():
     assert {a["hreflang"]: a["href"] for a in package_page.select("link", rel="alternate", type="text/html")} == {
         k: v + "packages/" for k, v in html_links.items()}
     assert not package_page.select("iframe")
-    assert len(package_page.select("a", href="/demos/netplay/", target="_blank")) == 2
+    assert len(package_page.select("a", href="/demos/netplay/", target="_blank")) == 1
     assert package_page.select("a", href="https://github.com/baijunjie/pocketrts/tree/main/apps/netplay-demo")
-    hint = re.search(r'<p[^>]*class="demo-hint"[^>]*>(.*?)</p>', (asset(package_url) / "index.html").read_text())
-    assert hint and unescape(hint.group(1)) in package_md
-    for name in ("grid", "determinism"):
+    hints = re.findall(r'<p[^>]*class="demo-hint"[^>]*>(.*?)</p>', (asset(package_url) / "index.html").read_text())
+    assert len(hints) == 2 and all(unescape(h) in package_md for h in hints)
+    for name in ("lockstep", "grid", "determinism"):
         assert package_page.select("a", href=f"/demos/{name}/", target="_blank")
     for link in package_page.select("a"):
         href = link.get("href", "")
