@@ -1,0 +1,6 @@
+# Algorithm packages
+
+Rules for changing `packages/determinism` and `packages/grid`.
+
+- **Mathematically equivalent is not the same result.** Lockstep checksums compare results bit for bit, so unless a change is meant to change results, keep the exact order of floating-point operations, the iteration order and every tie-break (heap order, sort order, ring and row order). Refactors that look harmless change results: reassociating arithmetic, swapping a sort or a heap, visiting cells in another order, or folding a near-duplicate algorithm into a package one (a game's road-building A* into `LocalPathfinder`, say). A change that is meant to change results is a release matter; see `docs/publishing.md`, section "New versions".
+- **Prove "results unchanged" with Pocket War's checksum run, not only the package tests.** The packages' fixed-value tests catch only what they sample. For a change to code Pocket War uses that is meant to keep results, rewire a copy of Pocket War to the package sources as in `docs/algorithms/pocket-war-migration.md`, section "How the mapping was checked", and require the same set of passing tests and byte-identical `tools/checksum.ts` output before and after. Work in a copy; leave the Pocket War repository itself untouched.

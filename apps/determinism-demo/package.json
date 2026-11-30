@@ -1,0 +1,22 @@
+{
+  "name": "@pocketrts/determinism-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Interactive browser demo of @pocketrts/determinism: cross-engine math, replayable simulation checksums, noise, the binary codec and the source check",
+  "license": "MIT",
+  "author": "Junjie Bai <bjj19851010@gmail.com>",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "pnpm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@pocketrts/determinism": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "vite": "7.3.8"
+  }
+}

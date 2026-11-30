@@ -4,7 +4,7 @@
 
 ## When to use lockstep
 
-Lockstep applies only when **every peer runs the same deterministic simulation and only commands are exchanged**: the same commands must give bit-identical results on every device (seeded randomness, no wall-clock reads, deterministic iteration order, controlled floating point). In return bandwidth stays small whatever the size of the world. The costs:
+Lockstep applies only when **every peer runs the same deterministic simulation and only commands are exchanged**: the same commands must give bit-identical results on every device (seeded randomness, no wall-clock reads, deterministic iteration order, controlled floating point). `@pocketrts/determinism` provides cross-engine math, seeded randomness and world checksums for this (`docs/product/algorithms-determinism.md`). In return bandwidth stays small whatever the size of the world. The costs:
 
 - the match runs at the pace of the slowest peer;
 - commands take effect about `lead` turns after they are issued (0.2 s with the defaults);

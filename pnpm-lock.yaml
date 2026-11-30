@@ -15,6 +15,35 @@ importers:
         specifier: 3.2.4
         version: 3.2.4(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
 
+  apps/determinism-demo:
+    dependencies:
+      '@pocketrts/determinism':
+        specifier: workspace:*
+        version: link:../../packages/determinism
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.4
+        version: 22.20.4
+      vite:
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
+
+  apps/grid-demo:
+    dependencies:
+      '@pocketrts/determinism':
+        specifier: workspace:*
+        version: link:../../packages/determinism
+      '@pocketrts/grid':
+        specifier: workspace:*
+        version: link:../../packages/grid
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.4
+        version: 22.20.4
+      vite:
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
+
   apps/homepage:
     dependencies:
       '@fontsource-variable/geist':
@@ -101,6 +130,18 @@ importers:
       wrangler:
         specifier: 4.169.0
         version: 4.169.0(@cloudflare/workers-types@5.20261129.1)(@types/node@22.20.4)(vitest@3.2.4(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1))
+
+  packages/determinism:
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.4
+        version: 22.20.4
+
+  packages/grid:
+    dependencies:
+      '@pocketrts/determinism':
+        specifier: workspace:^
+        version: link:../determinism
 
   packages/lockstep: {}
 

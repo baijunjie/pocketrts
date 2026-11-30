@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import { lineFormation, type FormationUnit } from '../src/index.js';
+
+const CX = 1000, CY = 1500;
+const cavalry: FormationUnit = { row: 0, radius: 9, speed: 3.2 };
+const infantry: FormationUnit = { row: 1, radius: 6, speed: 1.6 };
+const archer: FormationUnit = { row: 2, radius: 6, speed: 1.5 };
+const engine: FormationUnit = { row: 3, radius: 14, speed: 0.8 };
+/** A mixed army, deliberately not in rank order */
+const mixed = (): FormationUnit[] => [...Array(12).fill(engine), ...Array(40).fill(archer), ...Array(70).fill(infantry), ...Array(25).fill(cavalry)];
+const sp = (u: FormationUnit): number => u.radius * 2 + 3;
+
+describe('lineFormation', () => {
+  it('ranks by class: lower classes in front, one class per rank, rank offsets decreasing front to back', () => {
+    const us = mixed();
+    const f = lineFormation(us, CX, CY, 1, 0);
+    const rowClass = new Map<number, number>();
+    us.forEach((u, m) => {
+      const r = f.row[m];
+      if (rowClass.has(r)) expect(u.row).toBe(rowClass.get(r));
+      else rowClass.set(r, u.row);
+    });
+    const rows = [...rowClass.keys()].sort((a, b) => a - b);
+    for (let k = 0; k < rows.length; k++) expect(rows[k]).toBe(k);
+    for (let k = 1; k < rows.length; k++) expect(rowClass.get(rows[k])!).toBeGreaterThanOrEqual(rowClass.get(rows[k - 1])!);
+    expect(us[f.row.indexOf(0)]).toBe(cavalry);
+    expect(us[f.row.indexOf(rows.length - 1)]).toBe(engine);
+    expect(f.rowFa.length).toBe(rows.length);
+    for (let k = 1; k < f.rowFa.length; k++) expect(f.rowFa[k]).toBeLessThan(f.rowFa[k - 1]);
+    expect(f.rowFa[0]).toBeGreaterThan(0);
+    expect(f.rowFa[f.rowFa.length - 1]).toBeLessThan(0);
+  });
+
+  it('per-rank statistics match the members: count, width, depth, largest radius, slowest speed', () => {
+    const us = mixed();
+    const f = lineFormation(us, CX, CY, 1, 0);
+    const R = f.rowW.length;
+    expect(f.rowN.reduce((a, b) => a + b, 0)).toBe(us.length);
+    for (let r = 0; r < R; r++) {
+      const mem = us.map((u, m) => ({ u, m })).filter(e => f.row[e.m] === r);
+      expect(f.rowN[r]).toBe(mem.length);
+      expect(f.rowW[r]).toBeCloseTo(mem.reduce((a, e) => a + sp(e.u), 0), 6);
+      expect(f.rowD[r]).toBeCloseTo(Math.max(...mem.map(e => sp(e.u))), 6);
+      expect(f.rowRad[r]).toBe(Math.max(...mem.map(e => e.u.radius)));
+      expect(f.rowRun[r]).toBe(Math.min(...mem.map(e => e.u.speed)));
+      expect(f.rowW[r]).toBeLessThanOrEqual(f.width + 1e-6);
+      for (const e of mem) expect(f.fa[e.m]).toBeCloseTo(f.rowFa[r], 4);
+    }
+  });
+
+  it('places in a rank run 0, 1, 2 … left to right, centred on the rank\'s middle', () => {
+    const us = mixed();
+    const f = lineFormation(us, CX, CY, 1, 0);
+    for (let r = 0; r < f.rowW.length; r++) {
+      const mem = us.map((_, m) => m).filter(m => f.row[m] === r).sort((a, b) => f.col[a] - f.col[b]);
+      mem.forEach((m, k) => expect(f.col[m]).toBe(k));
+      for (let k = 1; k < mem.length; k++) expect(f.fl[mem[k]]).toBeGreaterThan(f.fl[mem[k - 1]]);
+      const first = mem[0], last = mem[mem.length - 1];
+      expect(f.fl[first] - sp(us[first]) / 2).toBeCloseTo(-f.rowW[r] / 2, 4);
+      expect(f.fl[last] + sp(us[last]) / 2).toBeCloseTo(f.rowW[r] / 2, 4);
+    }
+  });
+
+  it('spot = centre + lateral offset × lateral unit + forward offset × facing unit (facing of any length; facing east, lateral is +y)', () => {
+    const us = mixed();
+    const e = lineFormation(us, CX, CY, 1, 0);
+    us.forEach((_, m) => {
+      expect(e.sx[m]).toBeCloseTo(CX + e.fa[m], 3);
+      expect(e.sy[m]).toBeCloseTo(CY + e.fl[m], 3);
+    });
+    const hx = 3, hy = 4, l = 5;
+    const d = lineFormation(us, CX, CY, hx, hy);
+    us.forEach((_, m) => {
+      expect(d.sx[m]).toBeCloseTo(CX + (-hy / l) * d.fl[m] + (hx / l) * d.fa[m], 3);
+      expect(d.sy[m]).toBeCloseTo(CY + (hx / l) * d.fl[m] + (hy / l) * d.fa[m], 3);
+    });
+    expect(d.rowN).toEqual(e.rowN);
+    expect(d.width).toBeCloseTo(e.width, 6);
+  });
+
+  it('width, depth and radius: depth is the sum of rank depths, radius the circumscribed circle, width at least minWidth', () => {
+    const f = lineFormation(mixed(), CX, CY, 1, 0);
+    expect(f.depth).toBeCloseTo(f.rowD.reduce((a, b) => a + b, 0), 6);
+    expect(f.radius).toBeCloseTo(Math.hypot(f.width, f.depth) / 2, 6);
+    const one = lineFormation([infantry], CX, CY, 1, 0);
+    expect(one.width).toBe(48);
+    expect(one.rowN).toEqual([1]);
+    expect(one.fl[0]).toBeCloseTo(0, 6);
+    expect(lineFormation([infantry], CX, CY, 1, 0, null, { minWidth: 10 }).width).toBeCloseTo(Math.sqrt(15 * 15 * 2.6), 9);
+  });
+
+  it('options change spacing and proportions', () => {
+    const us = Array(100).fill(infantry);
+    const base = lineFormation(us, CX, CY, 1, 0);
+    const wide = lineFormation(us, CX, CY, 1, 0, null, { aspect: 10 });
+    expect(wide.width).toBeGreaterThan(base.width);
+    expect(wide.rowN.length).toBeLessThan(base.rowN.length);
+    const loose = lineFormation(us, CX, CY, 1, 0, null, { gap: 10 });
+    expect(loose.rowW[0] / loose.rowN[0]).toBe(22);
+  });
+
+  it('a zero facing faces −y: the front rank has the smallest y, and lateral is +x', () => {
+    const f = lineFormation(mixed(), CX, CY, 0, 0);
+    const front = f.row.indexOf(0), back = f.row.indexOf(f.rowW.length - 1);
+    expect(f.sy[front]).toBeLessThan(f.sy[back]);
+    expect(f.sy[front]).toBeCloseTo(CY - f.fa[front], 3);
+    expect(f.sx[front]).toBeCloseTo(CX + f.fl[front], 3);
+  });
+
+  it('with current positions: places in each rank follow the current lateral order, and those in front now take the front ranks', () => {
+    const us = Array(80).fill(infantry);
+    const pos = us.map((_, i) => ({ x: 600 + ((i * 37) % 200), y: 800 + ((i * 53) % 400) }));
+    const f = lineFormation(us, CX, CY, 1, 0, pos);
+    for (let r = 0; r < f.rowW.length; r++) {
+      const mem = us.map((_, m) => m).filter(m => f.row[m] === r).sort((a, b) => f.col[a] - f.col[b]);
+      for (let k = 1; k < mem.length; k++) expect(pos[mem[k]].y).toBeGreaterThanOrEqual(pos[mem[k - 1]].y);
+    }
+    const meanX = (r: number): number => {
+      const mem = us.map((_, m) => m).filter(m => f.row[m] === r);
+      return mem.reduce((a, m) => a + pos[m].x, 0) / mem.length;
+    };
+    expect(meanX(0)).toBeGreaterThan(meanX(f.rowW.length - 1));
+  });
+});

@@ -22,6 +22,9 @@ The repository is a pnpm workspace with a single lockfile at the root. `pnpm-wor
 - `packages/net/` is `@pocketrts/net`, the browser netplay client: wire protocol (`@pocketrts/net/protocol`), signaling client, peer-to-peer room session, channels, and host-authoritative state.
 - `packages/lockstep/` is `@pocketrts/lockstep`, an optional deterministic lockstep turn scheduler for games that run the same simulation on every peer and synchronize only commands. It has no runtime dependencies; see its [README](packages/lockstep/README.md).
 - `apps/netplay-demo/` is `@pocketrts/netplay-demo` (private), a minimal Vite page that exercises the netplay layer: rooms, chat, host-authoritative state and a lockstep counter.
+- `packages/determinism/` is `@pocketrts/determinism`: math with bit-identical results on every engine, seeded randomness and noise, state checksums, a binary command codec and a source check against nondeterminism; see its [README](packages/determinism/README.md).
+- `packages/grid/` is `@pocketrts/grid`: grid algorithms for RTS games (budgeted flow fields, bounded local A*, bucket grids, field of view, distance fields, wall chains, line formations); see its [README](packages/grid/README.md).
+- `apps/determinism-demo/` and `apps/grid-demo/` (private) are interactive static pages demonstrating those two packages.
 
 Run `pnpm install` once at the root. The root scripts `build`, `typecheck`, and `test` run the script of the same name in every workspace package that has one (`build` includes the homepage's `nuxt generate`). The root scripts `dev`, `generate`, `check:seo`, `preview`, and `cards` forward to the homepage through `pnpm --filter @pocketrts/homepage`, and pass on any extra arguments. The root script `publish:packages` runs `scripts/publish-packages.mjs`, which publishes the npm packages. To run one package's script, use `pnpm --filter <package> <script>`.
 
@@ -36,17 +39,19 @@ Try it locally in two terminals, then open http://localhost:5180 in two windows:
 ```sh
 pnpm --filter @pocketrts/signal dev          # signaling service on ws://localhost:8787, game "demo"
 pnpm --filter @pocketrts/netplay-demo dev    # demo page on http://localhost:5180
+pnpm --filter @pocketrts/grid-demo dev       # http://localhost:5181
+pnpm --filter @pocketrts/determinism-demo dev   # http://localhost:5182
 ```
 
 Package commands:
 
 ```sh
-pnpm --filter @pocketrts/net test            # also lockstep, signal
+pnpm --filter @pocketrts/net test            # also lockstep, determinism, grid, signal
 pnpm --filter @pocketrts/signal dev:worker   # the Workers entry under wrangler dev
 CHROME_PATH=/path/to/chrome pnpm --filter @pocketrts/netplay-demo e2e   # browser end-to-end check, not part of pnpm test
 ```
 
-`@pocketrts/net` and `@pocketrts/lockstep` are published to npm by hand with `pnpm publish:packages` (needs `BJJ_NPM_TOKEN`); see [docs/netplay/publishing.md](docs/netplay/publishing.md). The signaling service is deployed by hand; see [apps/signal/README.md](apps/signal/README.md).
+`@pocketrts/net`, `@pocketrts/lockstep`, `@pocketrts/determinism` and `@pocketrts/grid` are published to npm by hand with `pnpm publish:packages` (needs `BJJ_NPM_TOKEN`); see [docs/publishing.md](docs/publishing.md). The signaling service is deployed by hand; see [apps/signal/README.md](apps/signal/README.md).
 
 ## Homepage structure
 

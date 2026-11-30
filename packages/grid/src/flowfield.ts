@@ -1,0 +1,267 @@
+/**
+ * Flow fields over an 8-connected grid: one field per goal, shared by every unit heading there, so pathfinding cost
+ * does not grow with the number of units.
+ *
+ * A field is a Dijkstra search spreading out from the goal cells, recording for each cell the direction of the next
+ * step. Searches are spread over steps with a fixed node budget per `maintain` call, so no single step stalls; a cell
+ * not reached yet reads `DIR_NONE`, and units should head straight for the goal until it fills in. The budget is a
+ * node count, not a time, so every peer finishes a field on the same step.
+ *
+ * The game owns the grid itself as layers (typically one per side or per movement class), each a cost array plus its
+ * step rules; after changing any layer, call `invalidate()`: fields still in use are recomputed in the background and
+ * swapped in whole when done.
+ */
+import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
+
+/** One movement layer of the grid. */
+export interface FlowLayer {
+  /**
+   * Cost of entering each cell, in tenths (an ordinary cell is 10); 0 = impassable. A diagonal step costs ⌊cost × 1.4142⌋.
+   * The outermost ring of cells must be 0: searches do not check the grid bounds.
+   */
+  readonly cost: Uint16Array;
+  /** Whether a unit may step straight from cell `a` to the adjacent cell `b` (both passable). */
+  canStep(a: number, b: number): boolean;
+  /** Whether a unit may step diagonally from cell `a` to the diagonal cell `b`. See `cornerFree` for the usual rule. */
+  canStepDiag(a: number, b: number): boolean;
+}
+
+export interface FlowField {
+  /** The cache key the field was requested under. */
+  readonly key: number;
+  /** The layer it was computed on. */
+  readonly layer: number;
+  /** The first goal cell. */
+  readonly cell: number;
+  readonly seeds: Int32Array;
+  /** Per cell: the direction index (`DIRX` / `DIRY`) of the next step, `DIR_HERE` on a goal, `DIR_NONE` if not reached. */
+  dirs: Uint8Array;
+  /** The grid version the current `dirs` were computed for. */
+  version: number;
+  /** The last step it was requested on. */
+  lastUse: number;
+  /** Evicted from the cache: request a new field instead of keeping this one. */
+  dead: boolean;
+  /** A search is running: the first one (`dirs` partial), or a refresh after `invalidate` (`dirs` still the previous result). */
+  pending: boolean;
+}
+
+export interface FlowFieldOptions {
+  /** Heap pops per `maintain` call, across all searches (about 1–2 ms at the default). Default 22000. */
+  budget: number;
+  /** Every this many steps, one outdated field still in use starts recomputing (when at most one search is queued). Default 20. */
+  refreshEvery: number;
+  /** A field counts as in use when it was requested within this many steps. Default 60. */
+  refreshWithin: number;
+  /** Fields are evicted only while the cache holds more than this many. Default 48. */
+  evictAbove: number;
+  /** Every this many steps, fields unused for `evictAfter` steps are evicted. Default 64. */
+  evictEvery: number;
+  /** Steps without a request after which a field may be evicted. Default 300. */
+  evictAfter: number;
+}
+
+export const DEFAULT_FLOW_FIELD_OPTIONS: Readonly<FlowFieldOptions> = Object.freeze({
+  budget: 22000,
+  refreshEvery: 20,
+  refreshWithin: 60,
+  evictAbove: 48,
+  evictEvery: 64,
+  evictAfter: 300,
+});
+
+/**
+ * The usual diagonal rule: a diagonal step from `a` to `b` is allowed only when neither cell nor either of the two
+ * corner cells it brushes past is blocked, so units never squeeze through the gap between two diagonal obstacles.
+ * Symmetric in `a` and `b`. `w` is the grid width.
+ */
+export function cornerFree(block: ArrayLike<number>, w: number, a: number, b: number): boolean {
+  const dx = (b % w) - (a % w);
+  return !(block[a] || block[b] || block[a + dx] || block[b - dx]);
+}
+
+interface Job {
+  field: FlowField;
+  dirs: Uint8Array;
+  dist: Uint32Array;
+  hd: Uint32Array;
+  hc: Int32Array;
+  hs: number;
+  version: number;
+}
+
+export class FlowFields {
+  /** Number of cells. */
+  readonly n: number;
+  readonly options: Readonly<FlowFieldOptions>;
+  /** Grid version: raised by `invalidate()`. */
+  version = 1;
+  /** Cached fields by key, in creation order. */
+  readonly fields = new Map<number, FlowField>();
+  /** Searches started so far (statistics). */
+  computed = 0;
+
+  private readonly jobs: Job[] = [];
+  private readonly pool: { dist: Uint32Array; hd: Uint32Array; hc: Int32Array }[] = [];
+  private readonly off: Int32Array;
+
+  constructor(readonly w: number, readonly h: number, readonly layers: readonly FlowLayer[], options: Partial<FlowFieldOptions> = {}) {
+    this.n = w * h;
+    this.options = { ...DEFAULT_FLOW_FIELD_OPTIONS, ...options };
+    this.off = Int32Array.from(DIRX.map((dx, i) => dx + DIRY[i] * w));
+  }
+
+  /** Call after changing any layer's costs or step rules. */
+  invalidate(): void {
+    this.version++;
+  }
+
+  /**
+   * The field cached under `key`, or a new one computed on `layer` towards `seeds` (called only when it is not cached).
+   * Keys are the caller's: they must tell layers and goals apart, and two layers that always move alike may share keys.
+   */
+  get(key: number, layer: number, tick: number, seeds: () => Int32Array): FlowField {
+    let f = this.fields.get(key);
+    if (!f) {
+      const s = seeds();
+      f = {
+        key, layer, cell: s[0], seeds: s, dirs: new Uint8Array(this.n).fill(DIR_NONE), version: this.version, lastUse: tick,
+        dead: false, pending: true,
+      };
+      this.fields.set(key, f);
+      this.start(f, f.dirs);
+    }
+    f.lastUse = tick;
+    return f;
+  }
+
+  /** Finish a field's pending search at once (tests and the few callers that need a synchronous result). */
+  finish(f: FlowField): void {
+    const i = this.jobs.findIndex(j => j.field === f);
+    if (i < 0) return;
+    const job = this.jobs[i];
+    this.step(job, Infinity);
+    this.done(job);
+    this.jobs.splice(i, 1);
+  }
+
+  /** Call once per simulation step: advance queued searches, refresh outdated fields, evict unused ones. */
+  maintain(tick: number): void {
+    const o = this.options;
+    let budget = o.budget;
+    while (budget > 0 && this.jobs.length) {
+      const job = this.jobs[0];
+      budget = this.step(job, budget);
+      if (job.hs > 0) break;
+      this.done(job);
+      this.jobs.shift();
+    }
+    if (tick % o.refreshEvery === 0 && this.jobs.length < 2) {
+      for (const f of this.fields.values()) {
+        if (f.version !== this.version && !f.pending && f.lastUse >= tick - o.refreshWithin) {
+          this.start(f, new Uint8Array(this.n).fill(DIR_NONE));
+          break;
+        }
+      }
+    }
+    if (this.fields.size > o.evictAbove && tick % o.evictEvery === 0) {
+      for (const [k, f] of this.fields) {
+        if (f.lastUse < tick - o.evictAfter && !f.pending) {
+          f.dead = true;
+          this.fields.delete(k);
+        }
+      }
+    }
+  }
+
+  private start(f: FlowField, dirs: Uint8Array): void {
+    this.computed++;
+    const buf = this.pool.pop() ?? { dist: new Uint32Array(this.n), hd: new Uint32Array(this.n * 2), hc: new Int32Array(this.n * 2) };
+    const job: Job = { field: f, dirs, dist: buf.dist, hd: buf.hd, hc: buf.hc, hs: 0, version: this.version };
+    job.dist.fill(0xffffffff);
+    for (let i = 0; i < f.seeds.length; i++) {
+      const s = f.seeds[i];
+      job.dist[s] = 0;
+      dirs[s] = DIR_HERE;
+      job.hd[job.hs] = 0;
+      job.hc[job.hs++] = s;
+    }
+    f.pending = true;
+    this.jobs.push(job);
+  }
+
+  private done(job: Job): void {
+    const f = job.field;
+    f.dirs = job.dirs;
+    f.version = job.version;
+    f.pending = false;
+    this.pool.push({ dist: job.dist, hd: job.hd, hc: job.hc });
+  }
+
+  /** Advance one search by at most `budget` heap pops; returns the budget left. */
+  private step(job: Job, budget: number): number {
+    const layer = this.layers[job.field.layer], cost = layer.cost;
+    const dist = job.dist, dirs = job.dirs;
+    const off = this.off;
+    let hd = job.hd, hc = job.hc, hs = job.hs;
+    while (hs > 0 && budget-- > 0) {
+      const d = hd[0], c = hc[0];
+      hs--;
+      if (hs > 0) {
+        const ld = hd[hs], lc = hc[hs];
+        let i = 0;
+        for (;;) {
+          let l = 2 * i + 1;
+          if (l >= hs) break;
+          if (l + 1 < hs && hd[l + 1] < hd[l]) l++;
+          if (hd[l] >= ld) break;
+          hd[i] = hd[l];
+          hc[i] = hc[l];
+          i = l;
+        }
+        hd[i] = ld;
+        hc[i] = lc;
+      }
+      if (d > dist[c]) continue;
+      // Cost of entering c; a goal cell always costs 10
+      const cc = d === 0 ? 10 : cost[c];
+      const cd = (cc * 1.4142) | 0;
+      for (let dir = 0; dir < 8; dir++) {
+        const nc = c + off[dir];
+        if (cost[nc] === 0) continue;
+        let nd: number;
+        // The search spreads out from the goal: this edge is a unit stepping from nc to c
+        if (dir & 1) {
+          if (!layer.canStepDiag(nc, c)) continue;
+          nd = d + cd;
+        } else {
+          if (!layer.canStep(nc, c)) continue;
+          nd = d + cc;
+        }
+        if (nd < dist[nc]) {
+          dist[nc] = nd;
+          dirs[nc] = (dir + 4) & 7;
+          if (hs >= hd.length) {
+            const nhd = new Uint32Array(hd.length * 2), nhc = new Int32Array(hc.length * 2);
+            nhd.set(hd);
+            nhc.set(hc);
+            hd = job.hd = nhd;
+            hc = job.hc = nhc;
+          }
+          let i = hs++;
+          while (i > 0) {
+            const p = (i - 1) >> 1;
+            if (hd[p] <= nd) break;
+            hd[i] = hd[p];
+            hc[i] = hc[p];
+            i = p;
+          }
+          hd[i] = nd;
+          hc[i] = nc;
+        }
+      }
+    }
+    job.hs = hs;
+    return budget;
+  }
+}

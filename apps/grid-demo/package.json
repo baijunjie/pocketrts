@@ -1,0 +1,23 @@
+{
+  "name": "@pocketrts/grid-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Interactive browser demo of @pocketrts/grid: flow fields, local A*, field of view, distance fields and line formations",
+  "license": "MIT",
+  "author": "Junjie Bai <bjj19851010@gmail.com>",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "pnpm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@pocketrts/determinism": "workspace:*",
+    "@pocketrts/grid": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "vite": "7.3.8"
+  }
+}

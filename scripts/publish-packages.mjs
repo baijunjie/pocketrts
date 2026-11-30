@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Publishes the public workspace packages to npm with the token in BJJ_NPM_TOKEN.
 //
-//   pnpm publish:packages [--dry-run] [@pocketrts/net] [@pocketrts/lockstep]
+//   pnpm publish:packages [--dry-run] [package name …]
 //
-// With no package names, every package in PACKAGES is considered. A version that is already on npm is skipped, so
+// With no package names, every package in PACKAGES is considered, in its order: a package comes after the workspace
+// packages it depends on, so their versions are on npm before it. A version that is already on npm is skipped, so
 // the script can be rerun after raising one package's version or after a partial failure. The token's value is never
 // printed or written: npm reads a temporary user config that holds only the reference `${BJJ_NPM_TOKEN}`; see
-// docs/netplay/publishing.md's "Token" section.
+// docs/publishing.md's "Token" section.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const PACKAGES = { '@pocketrts/net': 'packages/net', '@pocketrts/lockstep': 'packages/lockstep' };
+const PACKAGES = {
+  '@pocketrts/net': 'packages/net',
+  '@pocketrts/lockstep': 'packages/lockstep',
+  '@pocketrts/determinism': 'packages/determinism',
+  '@pocketrts/grid': 'packages/grid',
+};
 // Paths a published tarball may contain (npm prefixes every entry with `package/`)
 const ALLOWED = [/^package\/package\.json$/, /^package\/README\.md$/, /^package\/LICENSE$/, /^package\/dist\/.+\.(js|d\.ts)$/];
 
@@ -72,7 +78,7 @@ function main(argv, workDir) {
     if (head !== remote) throw new Failure(`HEAD ${head.slice(0, 7)} is not origin/main ${remote.slice(0, 7)}; push main first`);
   }
 
-  const selected = [...new Set(names.length ? names : Object.keys(PACKAGES))];
+  const selected = Object.keys(PACKAGES).filter(n => !names.length || names.includes(n));
   const filters = selected.flatMap(n => ['--filter', n]);
 
   // npm expands the reference itself when it reads this file; the value never touches the disk
@@ -94,6 +100,15 @@ function main(argv, workDir) {
     return;
   }
   const todoFilters = todo.flatMap(n => ['--filter', n]);
+  // pnpm turns `workspace:^` into the dependency's current version: that version must be on npm, or be published here
+  for (const name of todo) {
+    const deps = JSON.parse(readFileSync(join(root, PACKAGES[name], 'package.json'), 'utf8')).dependencies ?? {};
+    for (const [dep, range] of Object.entries(deps)) {
+      if (!String(range).startsWith('workspace:') || todo.includes(dep)) continue;
+      if (!(dep in PACKAGES)) throw new Failure(`${name} depends on unpublishable workspace package ${dep}`);
+      if (!isPublished(dep, versionOf(dep), npmEnv)) throw new Failure(`${name} needs ${dep}@${versionOf(dep)} on npm; publish it too`);
+    }
+  }
 
   run('pnpm', ['install', '--frozen-lockfile']);
   run('pnpm', [...filters, 'run', 'typecheck']);
@@ -102,6 +117,8 @@ function main(argv, workDir) {
   // tsc never empties dist/, so a stale file from a removed module would otherwise ship; `pack` runs `prepack`,
   // which rebuilds dist/
   for (const name of todo) rmSync(join(root, PACKAGES[name], 'dist'), { recursive: true, force: true });
+  // A package's build reads the types of its workspace dependencies from their dist/ (gitignored), so build those first
+  run('pnpm', [...todo.flatMap(n => ['--filter', `${n}^...`]), 'run', 'build']);
   const packDir = join(workDir, 'pack');
   run('pnpm', [...todoFilters, 'pack', '--pack-destination', packDir]);
   const tarballs = readdirSync(packDir).filter(f => f.endsWith('.tgz'));

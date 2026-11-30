@@ -1,0 +1,38 @@
+{
+  "name": "@pocketrts/grid",
+  "version": "0.1.0",
+  "description": "Grid algorithms for RTS games: budgeted flow fields, bounded local A*, line reach, distance fields, bucket grids, field of view, polygons, cell chains and line formations",
+  "license": "MIT",
+  "author": "Junjie Bai <bjj19851010@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baijunjie/pocketrts.git",
+    "directory": "packages/grid"
+  },
+  "keywords": ["pathfinding", "flow-field", "astar", "spatial-hash", "formation", "rts", "game"],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "@pocketrts/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "LICENSE"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --maxWorkers=2",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@pocketrts/determinism": "workspace:^"
+  }
+}

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Grid algorithms demo</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <header>
+      <h1>@pocketrts/grid</h1>
+      <p class="muted">Flow fields, local A*, field of view, distance fields and line formations on one map.</p>
+    </header>
+
+    <main>
+    <div class="toolbar">
+      <fieldset>
+        <legend>Tap, click or drag on the map to</legend>
+        <label><input type="radio" name="tool" value="move" checked /> Move units (drag to set facing)</label>
+        <label><input type="radio" name="tool" value="wall" /> Paint walls</label>
+        <label><input type="radio" name="tool" value="mud" /> Paint mud (3× cost)</label>
+        <label><input type="radio" name="tool" value="erase" /> Erase</label>
+        <label><input type="radio" name="tool" value="path" /> Local A* (start, then goal)</label>
+      </fieldset>
+      <fieldset>
+        <legend>Show</legend>
+        <label><input type="checkbox" id="show-flow" checked /> Flow directions</label>
+        <label><input type="checkbox" id="show-fov" /> Field of view</label>
+        <label><input type="checkbox" id="show-dist" /> Distance to walls</label>
+        <label><input type="checkbox" id="show-slots" checked /> Formation spots</label>
+      </fieldset>
+      <fieldset>
+        <legend>Settings</legend>
+        <label class="wide">Search budget per step
+          <select id="budget">
+            <option value="22000" selected>22000 (instant here)</option>
+            <option value="600">600 (watch it spread)</option>
+            <option value="120">120 (slow motion)</option>
+          </select>
+        </label>
+        <label class="wide">A* length limit <span class="nowrap"><input id="limit" type="range" min="4" max="80" value="30" /> <output id="limit-out">30</output></span></label>
+        <button id="reset" type="button">Reset map</button>
+      </fieldset>
+    </div>
+
+    <canvas id="map" role="img" aria-label="Interactive map: units, walls and mud, operated with the tools above">Interactive map; operated with the tools above.</canvas>
+    <ul id="legend" class="legend" aria-label="Unit classes, front rank first"></ul>
+    <p id="message" role="status"></p>
+    <p id="stats" class="muted"></p>
+
+    <details>
+      <summary>What am I looking at?</summary>
+      <ul>
+        <li><b>Flow field</b> (<code>FlowFields</code>): one Dijkstra search from the goal gives every cell its next step; all units share it. The search runs a fixed number of nodes per step, so on a lower budget you can watch it spread, and units head straight for their spot until their cell is reached. Walls and mud invalidate the grid; the field is recomputed in the background and swapped in whole.</li>
+        <li><b>Line formation</b> (<code>lineFormation</code>): on arrival the group forms ranks facing the drag direction (or the direction of travel), in a fixed class order (cavalry in front, siege engines at the back); current positions decide who goes where, so paths do not cross.</li>
+        <li><b>Neighbour queries</b> (<code>BucketGrid</code>): units are sorted into buckets every step and push apart only from units in nearby buckets.</li>
+        <li><b>Local A*</b> (<code>LocalPathfinder</code>): a bounded search for short detours; it gives up when the way round is longer than the limit.</li>
+        <li><b>Field of view</b> (<code>stampDisc</code>): every unit reveals a disc; units in the same cell cost one stamp.</li>
+        <li><b>Distance field</b> (<code>chamferDistance</code>): distance from every cell to the nearest wall, in two passes.</li>
+        <li><b>No corner cutting</b> (<code>cornerFree</code>): diagonal steps never squeeze between two diagonal walls.</li>
+      </ul>
+    </details>
+
+    </main>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

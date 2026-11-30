@@ -1,0 +1,144 @@
+# Algorithms: grid algorithms (@pocketrts/grid)
+
+`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view, polygons, 8-connected wall chains and line formations. It is a public npm package (ES module, TypeScript types included) of pure logic over typed arrays, with no DOM access, depending only on `@pocketrts/determinism`.
+
+## Grid conventions
+
+- **Cells** are numbered row-major: `cell = y × w + x`. A world position maps to a cell by truncating `position / cellSize`; functions that take world positions do not clamp them, so callers keep positions inside the grid.
+- **Directions** are indices into `DIRX` / `DIRY`, clockwise from east with y pointing down; even indices are straight steps, odd ones diagonal:
+
+  | Index | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+  |-------|---|---|---|---|---|---|---|---|
+  | (dx, dy) | (1, 0) | (1, 1) | (0, 1) | (−1, 1) | (−1, 0) | (−1, −1) | (0, −1) | (1, −1) |
+
+  `DIR_HERE` (8) marks a goal cell of a flow field, `DIR_NONE` (255) a cell not reached.
+- **The game owns the grid.** The package reads the arrays and callbacks it is given (costs, blocks, step rules) and never stores game objects.
+- **Corner rule.** `cornerFree(block, w, a, b)` allows a diagonal step from `a` to `b` only when neither cell nor either of the two corner cells it brushes past is blocked (non-zero in `block`); it is symmetric in `a` and `b`. With this rule units never squeeze between two diagonal obstacles, so a one-cell-wide 8-connected wall closes.
+- **Determinism.** Every result is deterministic for identical inputs and identical call sequences, including budgeted flow-field progress, so the package is safe in lockstep simulations. Results are part of the contract: see `docs/product/algorithms-determinism.md` "Compatibility: results are part of the contract".
+- **Reused buffers.** `FlowFields`, `LocalPathfinder` and `BucketGrid` own and reuse their buffers and are not re-entrant: one instance per world, or one shared instance when calls never interleave.
+
+## Flow fields
+
+A flow field holds, for every cell, the direction of the next step towards a set of goal cells. One field serves every unit heading to the same goal, so pathfinding cost does not grow with the number of units.
+
+### Layers and costs
+
+`FlowFields(w, h, layers, options?)` works over one or more `FlowLayer`s (typically one per side or movement class), each with:
+
+- `cost`: a `Uint16Array` with the cost of entering each cell in tenths (an ordinary cell is 10); 0 means impassable. The outermost ring of cells must be 0: searches do not check the grid bounds.
+- `canStep(a, b)`: whether a unit may step straight from cell `a` to the adjacent cell `b`.
+- `canStepDiag(a, b)`: whether a unit may step diagonally from `a` to `b` (usually `cornerFree`).
+
+A straight step into cell `c` costs `cost[c]`, a diagonal step ⌊`cost[c]` × 1.4142⌋; a step into a goal cell always counts as 10. Distances are integer sums, so results do not depend on floating-point rounding. Cells with cost 0 are never entered. The step rules are asked in the direction a unit moves (from `a` towards the goal).
+
+### Requesting a field
+
+`get(key, layer, tick, seeds)` returns the field cached under `key`. Only when none is cached does it call `seeds()` for the goal cells and start a new field on `layer`. Keys are the caller's: a key must tell layers and goals apart (for example `layer × 1048576 + goalCell`); layers that always move alike may share keys and fields. Every call records `tick` as the field's last use.
+
+A `FlowField` exposes `key`, `layer`, `cell` (the first goal cell), `seeds`, `dirs`, `version` (the grid version its directions were computed for), `lastUse`, `pending` and `dead`.
+
+- `dirs[cell]` is a direction index, `DIR_HERE` on a goal cell, or `DIR_NONE` where the search has not reached (yet, or at all).
+- A new field starts with every cell `DIR_NONE` and its goal cells `DIR_HERE`, and is `pending` until its first search finishes. Its `dirs` fill in as the search spreads, and a filled-in direction can still change until the search finishes. Units on a `DIR_NONE` cell should head straight for the goal meanwhile.
+
+### Per-step maintenance
+
+`maintain(tick)` is called once per simulation step and does, in order:
+
+1. **Advance searches.** Queued searches run one at a time in the order they were queued, sharing `budget` heap pops per call; a search that finishes leaves the rest of the budget to the next. The budget counts nodes, not time, so every peer finishes a field on the same step.
+2. **Refresh one outdated field.** When `tick` is a multiple of `refreshEvery` and at most one search is queued, the first cached field (in creation order) that is outdated (computed for an older grid version), not pending, and requested within the last `refreshWithin` steps starts recomputing. Until the new search finishes, the field keeps its previous directions, then the new ones replace them whole; it is `pending` meanwhile.
+3. **Evict unused fields.** When the cache holds more than `evictAbove` fields and `tick` is a multiple of `evictEvery`, every non-pending field not requested for more than `evictAfter` steps is removed and marked `dead` (this may take the cache below `evictAbove`). Requesting a dead field's key again starts a new field.
+
+- `invalidate()` must be called after changing any layer's costs or step rules: it raises the grid version, which makes every field outdated. Outdated fields keep their old directions until refreshed one at a time as above; an outdated field not requested within `refreshWithin` steps is refreshed only after it is requested again.
+- `finish(field)` completes the field's queued search (first or refresh) at once; it does nothing when the field has no queued search.
+- `fields` (the cache by key, in creation order), `version`, `computed` (searches started so far) and `options` are readable.
+
+### Options
+
+`FlowFieldOptions`, defaults in `DEFAULT_FLOW_FIELD_OPTIONS`:
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `budget` | 22000 | Heap pops per `maintain` call, across all searches. |
+| `refreshEvery` | 20 | Steps between refresh attempts. |
+| `refreshWithin` | 60 | A field counts as in use when requested within this many steps. |
+| `evictAbove` | 48 | Eviction runs only while the cache holds more fields than this. |
+| `evictEvery` | 64 | Steps between eviction passes. |
+| `evictAfter` | 300 | Steps without a request after which a field may be evicted. |
+
+## Local pathfinding
+
+`LocalPathfinder(maxNodes = 1200)` is a bounded A* for short detours, where a flow field per target would be waste (a chaser whose target cell changes every few steps, say).
+
+- `find(w, h, start, goal, limit, rules)` returns whether a path was found. Path length counts straight steps as 1 and diagonal steps as √2, and the search keeps only candidates whose length plus the octile-distance estimate stays within `limit`, so a found path is at most `limit` long. It gives up after expanding `maxNodes` cells; its open list holds at most 8 × `maxNodes` + 1 entries, and further candidates are dropped.
+- `LocalStepRules`: `block` (non-zero = the cell cannot be entered), `canStep(a, b)` and `canStepDiag(a, b)`. A blocked goal fails at once; the start cell is not checked. Grid bounds are checked, so no blocked outer ring is needed.
+- The path is in `path`, goal first and start last, with `length` cells (0 after a failed search); it is truncated to `maxNodes` + 1 cells when longer, and stays valid until the next `find`. Ties are broken the same way every time, so the same inputs always give the same path.
+
+## Straight-line reach
+
+`lineReach(ax, ay, bx, by, cellSize, w, stuck, sample = 16)` returns the fraction (0 to 1) of the straight move from (ax, ay) to (bx, by), in world units, that is clear. The line is sampled every `sample` world units (⌈length / `sample`⌉ samples); at each new cell, `stuck(fromCell, toCell)` decides whether the move is blocked. When the line crosses a corner diagonally, it is also blocked when both ways around the corner (via either orthogonal neighbour) are blocked. On a block the result is the fraction at the last clear sample, so a unit stops less than one sample short of the obstacle. A zero-length move returns 1.
+
+## Nearest acceptable cell
+
+`nearestCell(w, h, cell, maxR, ok)` returns `cell` when `ok` accepts it. Otherwise it searches square rings of radius 1 to `maxR` around it (within the grid) and returns, from the first ring with any accepted cell, the one closest by Euclidean distance, ties going to the first in row order. When nothing within `maxR` is accepted it returns `cell` itself.
+
+## Distance field
+
+`chamferDistance(src, w, h)` returns a `Float32Array` with the approximate distance, in cells, from every cell to the nearest non-zero cell of `src`, by a two-pass chamfer transform (straight steps 1, diagonal √2). Source cells read 0; when `src` has no source at all, every cell reads 1e9.
+
+## Bucket grid
+
+`BucketGrid(gw, gh, cellSize, capacity)` groups entities by cell for neighbour queries and is rebuilt every step.
+
+- `build(n, x, y, alive)` sorts entities 0 to n − 1 at (`x[i]`, `y[i]`) into cells, skipping those whose `alive[i]` is 0. Positions must lie inside the grid (0 ≤ x < `gw` × `cellSize`, same for y) and at most `capacity` entities may be alive.
+- The entities in cell `c` are `items[start[c]]` up to (not including) `items[start[c + 1]]`, in increasing index order; `start` has `gw × gh + 1` entries. Because cells are row-major, one row segment from column x0 to x1 is the single run `start[row + x0]` to `start[row + x1 + 1]`. `count` is scratch space whose contents after `build` are unspecified.
+- `cellAt(x, y)` is the cell holding a world position.
+- `forEachNear(x, y, range, visit)` calls `visit(i)` for every entity in the cells overlapping the square of half-size `range` around (x, y), clamped to the grid, row by row; entities are not filtered by distance. `visit` returning true stops the walk; the call returns whether it was stopped.
+
+## Field of view
+
+`stampDisc(vis, stamped, w, h, cx, cy, r)` sets to 1 the cells of `vis` in a disc of radius `r` cells around cell (cx, cy), clipped to the `w` × `h` raster. Row dy spans ⌊√(r² + r − dy²)⌋ cells to each side of the centre. `stamped` (a `Uint8Array` or `Uint16Array`) holds per cell the largest radius stamped from it; a stamp no larger than that is skipped, so many viewers in one cell cost one stamp, and a radius of 0 stamps nothing. `vis` and `stamped` are cleared together (filled with 0) before each recomputation.
+
+## Polygons
+
+Polygons are flat vertex lists `[x0, y0, x1, y1, …]`; the last vertex joins back to the first.
+
+- `inPolygon(points, x, y)`: even–odd containment; a point exactly on an edge may count either way.
+- `polygonDist(points, x, y)`: distance to the nearest point of the outline, whether the point is inside or outside.
+
+## Wall chains
+
+8-connected chains (walls, fences) are runs of cells where consecutive cells touch straight or diagonally. With the corner rule, a closed one-cell-wide chain separates its inside from its outside.
+
+- `stepCells(ax, ay, bx, by)` returns the cells from (ax, ay) to (bx, by) as `[x, y]` pairs, excluding the start and including the end: the first half (rounded down) of the straight part, then the diagonal part, then the rest of the straight part. The straight part runs along the axis with the larger difference.
+- `ringChain(marks, keep?)` builds a closed chain through waypoints (cell coordinates, x and y alternating, the last joining back to the first) and returns it as a flat x, y list without repeating the first cell. When a cell comes up a second time, the loop between its two visits is cut out; a corner cell whose two chain neighbours already touch is dropped unless `keep(x, y)` returns true (for gates and the cells next to them), never below 4 cells. Coordinates must be in [0, 65535].
+- `chainLinks(linked, x, y)` returns which of the eight neighbours a chain cell joins, as a bit mask (bit d = direction d). A linked straight neighbour always joins; a linked diagonal neighbour joins only when neither cell between them is linked.
+- `chainOutSides(links, ox, oy)` returns, for each joined direction d in `links`, bit d set when the side (−DIRY[d], DIRX[d]) of that segment points along the outward vector (ox, oy) (positive dot product), cleared when the opposite side does.
+
+## Line formations
+
+`lineFormation(units, cx, cy, dx, dy, positions?, options?)` arranges a group in ranks centred on (cx, cy), facing (dx, dy).
+
+- Each `FormationUnit` has `row` (rank class: lower classes stand further forward, and a rank only ever holds one class), `radius` and `speed`. A member's spacing is 2 × `radius` + `gap`.
+- The facing vector may have any length; one shorter than 1e-4 faces −y. The lateral (left-to-right) axis is (−dy, dx): facing east (+x), left to right is +y.
+- **Frontage** is max(`minWidth`, √(sum of spacing² × `aspect`)), so the block is about `aspect` times wider than deep.
+- **Rank order.** Members are sorted by rank class, then, when `positions` (each member's current position, in input order) is given, those further forward along the facing first, then by input order. They are poured into ranks in that order; a new rank starts when the next member would make the rank wider than the frontage, or when the class changes. A rank always takes at least one member.
+- **Places in a rank.** With `positions`, members are placed left to right by current lateral position, so paths do not cross; without, in the poured order. Each rank is centred on the lateral axis, and the block is centred on (cx, cy) along the facing, front rank forward.
+
+`FormationOptions`, defaults in `DEFAULT_FORMATION_OPTIONS`:
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `gap` | 3 | Spacing added to each unit's diameter, side by side and front to back. |
+| `minWidth` | 48 | Narrowest frontage. |
+| `aspect` | 2.6 | Frontage-to-depth ratio of the block. |
+
+The result (`Formation`):
+
+| Field | Content |
+|-------|---------|
+| `sx`, `sy` | Per member (input order): its spot. |
+| `fa`, `fl` | Per member: offset from the centre along the facing direction and across it. |
+| `row`, `col` | Per member (`Int16Array`): rank (0 = front) and place in the rank (0 = smallest lateral offset). |
+| `rowW`, `rowD`, `rowN`, `rowFa`, `rowRad`, `rowRun` | Per rank, front to back: total width (sum of spacings), depth (largest spacing), member count, offset along the facing direction, largest radius, slowest speed. |
+| `width`, `depth` | The frontage and the total depth (sum of rank depths). |
+| `radius` | Half the diagonal of the `width` × `depth` block. |

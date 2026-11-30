@@ -1,0 +1,38 @@
+{
+  "name": "@pocketrts/determinism",
+  "version": "0.1.0",
+  "description": "Deterministic building blocks for lockstep games: cross-engine math, seeded randomness and noise, state checksums, a binary codec and a source check",
+  "license": "MIT",
+  "author": "Junjie Bai <bjj19851010@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baijunjie/pocketrts.git",
+    "directory": "packages/determinism"
+  },
+  "keywords": ["deterministic", "lockstep", "fdlibm", "checksum", "random", "rts", "game"],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "@pocketrts/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "LICENSE"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --maxWorkers=2",
+    "prepack": "pnpm run build"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4"
+  }
+}

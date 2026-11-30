@@ -1,0 +1,98 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.45;
+  --line: color-mix(in srgb, currentColor 20%, transparent);
+}
+body {
+  margin: 0 auto;
+  max-width: 44rem;
+  padding: 1rem;
+}
+h1 {
+  font-size: 1.3rem;
+  margin: 0;
+}
+h2 {
+  font-size: 1.05rem;
+  margin: 0 0 0.5rem;
+}
+header p {
+  margin: 0.25rem 0 0.75rem;
+}
+.muted {
+  opacity: 0.7;
+}
+.card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+canvas {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.scroll {
+  overflow-x: auto;
+}
+table {
+  border-collapse: collapse;
+  margin-top: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  white-space: nowrap;
+  text-align: left;
+  padding: 0.15rem 0.5rem 0.15rem 0;
+  border-bottom: 1px solid var(--line);
+}
+input,
+select,
+button {
+  font: inherit;
+}
+button,
+input:not([type='checkbox']):not([type='range']) {
+  padding: 0.25rem 0.5rem;
+}
+/* 16px keeps iOS from zooming on focus; no wrapping, so reported line numbers match the lines shown */
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: 1rem ui-monospace, monospace;
+  white-space: pre;
+  overflow-x: auto;
+}
+input[type='number'] {
+  width: 7rem;
+}
+.wrap {
+  overflow-wrap: anywhere;
+}
+.ok {
+  color: #15803d;
+}
+.bad {
+  color: #dc2626;
+}
+@media (prefers-color-scheme: dark) {
+  .ok {
+    color: #4ade80;
+  }
+  .bad {
+    color: #f87171;
+  }
+}
