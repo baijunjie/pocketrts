@@ -31,6 +31,7 @@ export default {
   "showcase": "Unsere Spiele",
   "status": "In Entwicklung",
   "placeholder": "Wir entwickeln gerade unser erstes Spiel. Sobald das Schlachtfeld bereit ist, findest du es hier.",
+  "gameIntroduction": "Führe von Anfang an eine ganze Armee in einem Echtzeitstrategiespiel für den Browser, in dem Tausende Soldaten aufeinandertreffen. Du brauchst keine Einheiten auszubilden oder Arbeiter zum Sammeln loszuschicken. Spiele gegen den Computer oder im lokalen Netzwerk mit bis zu 8 Spielern. Stützpunkte haben drei Stufen: Lager, Stadt und Zitadelle. Erobere Stützpunkte, um regelmäßig Verstärkung zu erhalten. An eroberten Rohstoffpunkten werden Ressourcen automatisch gesammelt. Wer alle seine Stützpunkte verliert, scheidet aus. Die letzte verbliebene Seite oder Allianz gewinnt.",
   "gameSite": "Zur Projektwebsite",
   "visionTitle": "So wollen wir RTS spielen",
   "easy": "Leicht zu lernen",

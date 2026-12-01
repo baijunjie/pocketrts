@@ -31,6 +31,7 @@ export default {
   "showcase": "Nuestros juegos",
   "status": "En desarrollo",
   "placeholder": "Estamos desarrollando nuestro primer juego. Cuando el campo de batalla esté listo, lo encontrarás aquí.",
+  "gameIntroduction": "Dirige un ejército completo desde el inicio en este juego de estrategia en tiempo real para navegador, con batallas de miles de soldados. No tienes que entrenar tropas ni enviar unidades a recolectar. Juega contra la computadora o en red local con hasta 8 jugadores. Hay tres niveles de enclaves: campamento, poblado y ciudadela. Captura enclaves para recibir refuerzos periódicos. Los puntos de recursos que controles proporcionan recursos automáticamente. Un bando queda eliminado al perder todos sus enclaves. Gana el último bando o alianza que quede en pie.",
   "gameSite": "Web del proyecto",
   "visionTitle": "El RTS que queremos jugar",
   "easy": "Fácil de aprender",

@@ -31,6 +31,7 @@ export default {
   "showcase": "Trò chơi của chúng tôi",
   "status": "Đang phát triển",
   "placeholder": "Chúng tôi đang phát triển trò chơi đầu tiên. Khi chiến trường sẵn sàng, bạn sẽ tìm thấy trò chơi tại đây.",
+  "gameIntroduction": "Chỉ huy cả một đội quân ngay từ đầu trong trò chơi chiến thuật thời gian thực trên trình duyệt, với những trận đánh có hàng nghìn binh lính. Bạn không cần huấn luyện quân hay cử người đi thu thập tài nguyên. Đấu với máy hoặc chơi qua mạng LAN với tối đa 8 người. Cứ điểm có ba cấp: doanh trại, thị trấn và thành trì. Chiếm cứ điểm để nhận viện binh định kỳ. Khi chiếm điểm tài nguyên, tài nguyên được thu thập tự động. Phe mất hết cứ điểm sẽ bị loại. Phe hoặc liên minh trụ lại cuối cùng sẽ thắng.",
   "gameSite": "Trang web dự án",
   "visionTitle": "Tựa game RTS chúng tôi muốn chơi",
   "easy": "Dễ làm quen",

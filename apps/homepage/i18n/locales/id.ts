@@ -31,6 +31,7 @@ export default {
   "showcase": "Koleksi game",
   "status": "Dalam pengembangan",
   "placeholder": "Game pertama kami sedang dikembangkan. Saat medan tempurnya siap, kamu bisa menemukannya di sini.",
+  "gameIntroduction": "Pimpin pasukan lengkap sejak awal dalam game strategi waktu nyata di peramban dengan pertempuran yang melibatkan ribuan prajurit. Kamu tak perlu melatih pasukan atau menugaskan pengumpul sumber daya. Lawan komputer atau main di jaringan lokal dengan hingga 8 pemain. Pos punya tiga tingkat: perkemahan, kota, dan benteng. Rebut pos untuk mendapat bala bantuan berkala. Kuasai titik sumber daya agar sumber daya terkumpul otomatis. Pihak yang kehilangan semua posnya akan tersingkir. Pihak atau aliansi terakhir yang bertahan menang.",
   "gameSite": "Situs proyek",
   "visionTitle": "RTS yang ingin kami mainkan",
   "easy": "Mudah dipelajari",

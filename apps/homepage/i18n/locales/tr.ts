@@ -31,6 +31,7 @@ export default {
   "showcase": "Oyunlarımız",
   "status": "Geliştiriliyor",
   "placeholder": "İlk oyunumuz üzerinde çalışıyoruz. Savaş alanı hazır olduğunda oyunu burada bulacaksın.",
+  "gameIntroduction": "Binlerce askerin çarpıştığı bu gerçek zamanlı strateji oyununda, tarayıcıdan ilk andan itibaren tam bir orduya komuta et. Birlik eğitmene veya kaynak toplamaya işçi göndermene gerek yok. Bilgisayara karşı veya yerel ağda 8 oyuncuya kadar oyna. Mevzilerin üç seviyesi vardır: ordugâh, kasaba ve iç kale. Düzenli takviye almak için mevzileri ele geçir. Kaynak noktalarını ele geçirdiğinde kaynaklar otomatik olarak toplanır. Tüm mevzilerini kaybeden taraf elenir. Son kalan taraf ya da ittifak kazanır.",
   "gameSite": "Proje sitesi",
   "visionTitle": "Oynamak istediğimiz RTS",
   "easy": "Öğrenmesi kolay",

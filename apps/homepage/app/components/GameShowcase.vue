@@ -13,7 +13,7 @@ const { t } = useI18n()
       <div class="game-info">
         <span class="status"><i/>{{ t('status') }}</span>
         <h3>{{ site.game.name }}</h3>
-        <p>{{ t('placeholder') }}</p>
+        <p>{{ t('gameIntroduction') }}</p>
         <a class="project-link" :href="site.game.url" target="_blank" rel="noopener noreferrer">{{ t('gameSite') }} <PhArrowUpRight :size="16" weight="bold"/></a>
       </div>
     </article>
