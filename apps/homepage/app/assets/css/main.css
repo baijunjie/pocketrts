@@ -153,6 +153,7 @@ html:is(:lang(ar), :lang(hi), :lang(th)) :is(h1, h2, h3, .genre, .status, figcap
 .faq summary { cursor: pointer; font-weight: 620 }
 .faq details p { color: #59635a; line-height: 1.65; max-width: 70ch; margin-block: 10px 4px }
 
+.footer-brand { display: grid; justify-items: start; gap: 4px }
 .footer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 22px }
 .footer-actions button { background: none; border: 0; padding: 0; min-height: 44px }
 .analytics-consent {

@@ -2,7 +2,7 @@
   "name": "@pocketrts/homepage",
   "private": true,
   "type": "module",
-  "author": "Junjie Bai <bjj19851010@gmail.com>",
+  "author": "BaiJunjie <bjj19851010@gmail.com>",
   "scripts": {
     "dev": "node scripts/build-demos.mjs && nuxt dev",
     "generate": "node scripts/build-demos.mjs && nuxt generate",

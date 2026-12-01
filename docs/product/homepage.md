@@ -43,7 +43,7 @@ The homepage and the package catalog share these navigation controls:
 
 - A **skip link** ("skip to content") to the main content.
 - A **header** with the brand mark linking to the localized homepage. “Games” and “Our vision” jump to their homepage sections, including from the catalog. “Open-source packages” opens the catalog in the current language. The language picker is available on both pages.
-- The **footer** brand links to the localized homepage and the back-to-top link stays on the current page.
+- The **footer** brand links to the localized homepage. The footer displays a copyright notice naming BaiJunjie, and the back-to-top link stays on the current page.
 
 ### Language picker
 

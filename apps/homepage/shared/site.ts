@@ -1,7 +1,8 @@
 export const site = {
   name: 'Pocket RTS',
   origin: 'https://pocketrts.com',
-  operator: 'Junjie Bai',
+  operator: 'BaiJunjie',
+  copyrightYear: 2026,
   email: 'bjj19851010@gmail.com',
   game: { name: 'Pocket War', url: 'https://war.pocketrts.com/' },
 }
