@@ -32,7 +32,7 @@ export default {
   "status": "Em desenvolvimento",
   "placeholder": "Nosso primeiro jogo está em desenvolvimento. Assim que o campo de batalha estiver pronto, você vai encontrá-lo aqui.",
   "gameIntroduction": "Comande um exército completo desde o início neste jogo de estratégia em tempo real para navegador, com batalhas entre milhares de soldados. Você não precisa treinar tropas nem enviar unidades para coletar recursos. Jogue contra o computador ou em rede local com até 8 jogadores. Os postos têm três níveis: acampamento, vila e cidadela. Conquiste postos para receber reforços periódicos. Nos pontos de recursos que você controla, a coleta é automática. Uma força é eliminada ao perder todos os seus postos. A última força ou aliança que permanecer na batalha vence.",
-  "gameSite": "Site do projeto",
+  "startGame": "Iniciar jogo",
   "visionTitle": "O RTS que queremos jogar",
   "easy": "Fácil de aprender",
   "easyBody": "Com controles simples, sobra tempo para pensar na próxima jogada. Comece com poucas unidades e descubra seu jeito de comandar.",

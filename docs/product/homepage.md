@@ -65,7 +65,7 @@ The site remembers the decision for one year in the `pocketrts_analytics_consent
 
 The hero pairs a pixel-art battle illustration and caption with the genre, headline, introduction and links to the game showcase and vision sections.
 
-- The **game showcase** features Pocket War with its pixel-art knight on horseback. The card labels the game as in development, introduces its gameplay and modes in the current language, and opens the project website in a new tab. The [homepage configuration](../../apps/homepage/shared/site.ts) supplies the game name and URL.
+- The **game showcase** features Pocket War with its pixel-art knight on horseback. The card labels the game as in development and introduces its gameplay and modes in the current language. The localized link to play opens the game in a new tab. The [homepage configuration](../../apps/homepage/shared/site.ts) supplies the game name and URL.
 - **Vision** ("The RTS we want to play"): three principles in this order, each with a title and a paragraph: easy to pick up, made for phones, better with friends.
 - **FAQ**: three questions, each expandable to show its answer:
 

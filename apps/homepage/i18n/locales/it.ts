@@ -32,7 +32,7 @@ export default {
   "status": "In sviluppo",
   "placeholder": "Stiamo sviluppando il nostro primo gioco. Quando il campo di battaglia sarà pronto, lo troverai qui.",
   "gameIntroduction": "Comanda un intero esercito fin dall’inizio in questo gioco di strategia in tempo reale per browser, con battaglie tra migliaia di soldati. Non devi addestrare truppe né mandare unità a raccogliere risorse. Gioca contro il computer o in rete locale fino a 8 giocatori. Le postazioni hanno tre livelli: accampamento, cittadina e cittadella. Conquista le postazioni per ricevere rinforzi regolari. Nei punti di raccolta che controlli, le risorse vengono raccolte automaticamente. Uno schieramento viene eliminato quando perde tutte le proprie postazioni. Vince l’ultimo schieramento o l’ultima alleanza ancora in gioco.",
-  "gameSite": "Sito del progetto",
+  "startGame": "Inizia a giocare",
   "visionTitle": "L’RTS che vorremmo giocare",
   "easy": "Facile da imparare",
   "easyBody": "Con comandi semplici puoi concentrarti sulle scelte. Inizia con poche unità e trova il tuo modo di guidarle.",

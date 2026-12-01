@@ -32,7 +32,7 @@ export default {
   "status": "En développement",
   "placeholder": "Notre premier jeu est en cours de développement. Vous le retrouverez ici dès que le champ de bataille sera prêt.",
   "gameIntroduction": "Prenez le commandement d’une armée complète dès le départ dans ce jeu de stratégie en temps réel sur navigateur, où des milliers de soldats s’affrontent. Vous n’avez ni troupes à former ni collecteurs à envoyer. Jouez contre l’ordinateur ou jusqu’à 8 en réseau local. Les sites ont trois niveaux : camp, bourg et citadelle. Capturez des sites pour recevoir des renforts réguliers. Les ressources sont récoltées automatiquement aux points de ressources que vous contrôlez. Un participant est éliminé quand il perd tous ses sites. Le dernier participant ou la dernière alliance encore en lice remporte la partie.",
-  "gameSite": "Site du projet",
+  "startGame": "Lancer le jeu",
   "visionTitle": "Le jeu de stratégie qui nous fait envie",
   "easy": "Facile à prendre en main",
   "easyBody": "Des commandes simples laissent du temps pour décider. Commencez avec une poignée d’unités et trouvez votre style de jeu.",

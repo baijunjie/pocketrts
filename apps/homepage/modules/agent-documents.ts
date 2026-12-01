@@ -17,7 +17,7 @@ function homepage(copy: Copy, canonical: string) {
     '## ' + copy.showcase,
     '### ' + site.game.name,
     copy.status, copy.gameIntroduction,
-    `[${copy.gameSite}](${site.game.url})`,
+    `[${copy.startGame}](${site.game.url})`,
     '## ' + copy.visionTitle,
     ...principles.flatMap(({ key, body }) => ['### ' + copy[key], copy[body]]),
     '## ' + copy.faq,
@@ -69,7 +69,7 @@ export default defineNuxtModule({
     const en = pages[0]!
     const header = (copy: Copy) => `# ${site.name}\n\n> ${copy.description}\n\nCanonical Origin: ${site.origin}/`
     const overview = [header(en.copy), '## Notes', en.copy.intro,
-      `${site.game.name} — ${en.copy.status}. ${en.copy.gameIntroduction} [${en.copy.gameSite}](${site.game.url})`,
+      `${site.game.name} — ${en.copy.status}. ${en.copy.gameIntroduction} [${en.copy.startGame}](${site.game.url})`,
       ...principles.map(({ key, body }) => `**${en.copy[key]}** — ${en.copy[body]}`),
       ...questions.map(({ question, answer }) => `**${en.copy[question]}** ${en.copy[answer]}`),
       '## Pages', `- [${en.copy.seoTitle}](${site.origin}${en.md}) — ${en.copy.description}`,

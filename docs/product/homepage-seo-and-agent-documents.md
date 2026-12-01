@@ -77,7 +77,7 @@ The homepage Markdown contains these sections in order, separated by blank lines
 1. `# <headline> <accent>`
 2. `Canonical: <homepage URL>`
 3. The introduction.
-4. `## <game showcase heading>`, `### <game name>`, the status, the in-development text, and a Markdown link to the game's website with the localized "project website" label.
+4. `## <game showcase heading>`, `### <game name>`, the status, the in-development text, and the same localized link to play as the showcase card.
 5. `## <vision heading>`, then `### <principle>` and its paragraph for each of the three principles.
 6. `## <FAQ heading>`, then `### <question>` and its answer for each of the three questions.
 
@@ -92,7 +92,7 @@ The catalog Markdown includes the localized heading, canonical URL and introduct
 
 In English: the site header, then
 
-- **Notes**: the introduction, a line on the featured game (name, status, in-development text, project website link), each vision principle with its paragraph, and each FAQ question with its answer.
+- **Notes**: the introduction, a line on the featured game (name, status, in-development text, link to play), each vision principle with its paragraph, and each FAQ question with its answer.
 - **Pages**: links to both English Markdown pages.
 - **Languages**: one line per language (English first) with its name, code and a link to its full-text file, plus, for every language but English, links to both of its Markdown pages.
 - **Indexes**: `/llms-full.txt` (all languages) and `/sitemap.md`.
