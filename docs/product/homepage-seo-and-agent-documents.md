@@ -14,7 +14,7 @@ The homepage and package catalog each carry the following metadata in all 17 lan
 - A Markdown alternate (`rel="alternate"`, type `text/markdown`) pointing to the language's Markdown page, and `rel="describedby"` pointing to `/llms.txt` (see "Agent documents").
 - Theme colour `#161d1b` and favicons (ICO, 32 px PNG, SVG, 180 px Apple touch icon).
 
-Both localized pages are indexable. The 404 fallback, the load-error page and the `/zh/` and `/zh-Hant/` redirects are `noindex, nofollow`.
+Both localized pages are indexable. The 404 fallback and the load-error page are `noindex, nofollow`.
 
 ## Structured data
 
@@ -38,7 +38,7 @@ The catalog graph contains the same `Person` and localized `WebSite` and a `Coll
 
 ## Sitemap
 
-- One XML sitemap at `/sitemap.xml`, listed in `/robots.txt`. It lists 34 URLs: 17 homepages and 17 package catalogs. Each entry links to all 17 translations of its page and to the English version as `x-default`. Demo applications, redirects and the 404 fallback are excluded.
+- One XML sitemap at `/sitemap.xml`, listed in `/robots.txt`. It lists 34 URLs: 17 homepages and 17 package catalogs. Each entry links to all 17 translations of its page and to the English version as `x-default`. Demo applications and error pages are excluded.
 - It references the stylesheet `/__sitemap__/style.xsl`, so opening it in a browser shows a readable table.
 
 ## Robots policy
@@ -106,5 +106,5 @@ Publishing (see `docs/product/homepage.md` "Publishing") deploys only if the gen
 - every homepage links its Markdown page and `/llms.txt`, the Markdown page appears in its full-text file and in `/llms-full.txt`, and both indexes link it;
 - the homepage JSON-LD graph has exactly the four nodes above, with the FAQ questions and answers matching both the visible page and the Markdown page;
 - each catalog has its canonical and alternate links, a four-item collection, package descriptions and a Markdown copy in both bundles. All four hosted demos must have links that open in a new tab and serve their entry scripts, with exactly one link to the netplay demo. The catalog must show exactly two demo hints, and both must also appear in its Markdown;
-- the 404 fallback, `/404/` and both Chinese redirects are `noindex, nofollow` with no canonical, alternate links or structured data, and the 404 fallback has no scripts;
+- the 404 fallback and `/404/` are `noindex, nofollow` with no canonical, alternate links or structured data, and the 404 fallback has no scripts;
 - every site link in `/llms.txt`, `/sitemap.md` and `/llms-full.txt` resolves to a published file.

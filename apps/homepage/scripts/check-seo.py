@@ -146,7 +146,7 @@ for code, canonical in urls.items():
         for value in (item["name"], item["acceptedAnswer"]["text"]):
             assert value in md and value in page.chunks
 assert len(og_languages) == len(codes)
-for path in ["404.html", "404/index.html", "zh/index.html", "zh-Hant/index.html"]:
+for path in ["404.html", "404/index.html"]:
     page = Page(PUBLIC / path)
     assert page.meta("robots") == ["noindex, nofollow"]
     assert not page.select("link", rel="canonical") and not page.select("link", rel="alternate")

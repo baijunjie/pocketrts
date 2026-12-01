@@ -76,7 +76,7 @@ The production site is pre-rendered to `apps/homepage/.output/public/`. Every la
 
 ## Search and agent-readable content
 
-The single XML sitemap lists 34 canonical URLs for the homepage and the open-source packages page across 17 languages, with reciprocal language links and English as `x-default`. Open `/sitemap.xml` in a browser to view the table. The compatibility redirects at `/zh/` and `/zh-Hant/`, and the static 404 fallback, request exclusion from indexing. The robots policy allows search, agent retrieval, and model training.
+The single XML sitemap lists 34 canonical URLs for the homepage and the open-source packages page across 17 languages, with reciprocal language links and English as `x-default`. Open `/sitemap.xml` in a browser to view the table. The static 404 fallback requests exclusion from indexing. The robots policy allows search, agent retrieval, and model training.
 
 Each localized homepage and packages page advertises its Markdown alternate and the English `/llms.txt` discovery index in its HTML head. GitHub Pages serves these at separate static URLs. The Markdown sitemap is at `/sitemap.md`, with English at `/index.md` and other homepages at `/<locale>.md`. Packages pages have Markdown at `/packages.md` and `/<locale>/packages.md`. Use `/llms-full-<locale>.txt` for one language or `/llms-full.txt` for all languages. These files are generated from the same translations and section definitions as the visible page. The FAQ and the development status of Pocket War are also present in the homepage JSON-LD.
 

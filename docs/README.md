@@ -6,7 +6,7 @@
 
 ## Product
 
-- [product/homepage.md](product/homepage.md) — the homepage at pocketrts.com as visitors see it: the 17 languages and their URLs, choosing and remembering a language, layout and navigation, the showcase, vision and FAQ sections, the open-source package catalog and demos, not-found pages and redirects, publishing to GitHub Pages.
+- [product/homepage.md](product/homepage.md) — the homepage at pocketrts.com as visitors see it: the 17 languages and their URLs, choosing and remembering a language, layout and navigation, the showcase, vision and FAQ sections, the open-source package catalog and demos, error pages, publishing to GitHub Pages.
 - [product/homepage-seo-and-agent-documents.md](product/homepage-seo-and-agent-documents.md) — what the homepage publishes for search engines, link previews and agents: per-language metadata, JSON-LD, share cards, sitemap and robots, Markdown and `llms.txt` agent documents, and the release check before deployment.
 - [product/netplay-overview.md](product/netplay-overview.md) — the netplay pieces (signaling service, `@pocketrts/net`, `@pocketrts/lockstep`), the design rules every package follows, shared terms, the trust model and known limits.
 - [product/netplay-signaling.md](product/netplay-signaling.md) — signaling service behaviour: per-game lobbies, game registry and defaults, the deployed service (address and registered games), room list per network, hosting, codes, joins and refusals, passwords, transport limits, heartbeat, wire protocol.

@@ -1,6 +1,6 @@
 # Homepage
 
-The Pocket RTS homepage (`apps/homepage`) is a static, multilingual site at https://pocketrts.com. The homepage and the open-source package catalog are pre-rendered in every language. The site also serves interactive demos, a 404 fallback and two legacy redirects. Its search metadata, share cards, sitemap, robots policy and agent-readable documents are described in `docs/product/homepage-seo-and-agent-documents.md`.
+The Pocket RTS homepage (`apps/homepage`) is a static, multilingual site at https://pocketrts.com. The homepage and the open-source package catalog are pre-rendered in every language. The site also serves interactive demos and a 404 fallback. Its search metadata, share cards, sitemap, robots policy and agent-readable documents are described in `docs/product/homepage-seo-and-agent-documents.md`.
 
 ## Languages and URLs
 
@@ -94,11 +94,10 @@ The lockstep demo runs on one page with no server: three simulated players play 
 
 The determinism demo lets visitors compare checksums from two seeded replays, generate terrain, inspect binary encoding and check code for nondeterministic operations. In the grid demo, visitors can pick one of six preset maps and one of four formations (line, column, wedge or loose), send an army that forms up along the start of its route, marches in that formation through gates and narrow passages and then takes its spots at the goal in it, paint walls and mud while it marches, draw local A* paths, and turn on overlays for flow directions, field of view, distance to walls, formation spots and the march route. Changing the formation while an order stands makes the army form up again and carry the order out in the new formation. Routes keep to the middle of the way, away from walls; units gather speed and slow down gradually rather than starting and stopping at once. When walls close every way to the goal, the column stops where it is, and the army is ordered to the goal again the next time the map is edited; a unit walled off from the goal on its own stops where it is. When the goal lies in a place too small for the army, the units that do not fit there take the free cells nearest the goal by walking distance, so the army fills the place from the goal outwards.
 
-## Not found and redirects
+## Error pages
 
 - **404 fallback**: any URL that does not exist is answered with a static, English-only "page not found" page (status 404) with a link to `/`. It contains no scripts, is excluded from indexing (`noindex, nofollow`), and has no canonical or alternate-language links. The same content is also published at `/404/` as an ordinary pre-rendered page that does load the site's scripts; it is likewise excluded from indexing and has no canonical or alternate-language links.
 - **Load errors**: if the page fails after it has loaded in the browser, an error page shows "page not found" or "this page could not be loaded", in the language named by the first path segment (English otherwise), with a link to that language's homepage; it is excluded from indexing.
-- **Chinese redirects**: `/zh/` redirects to `/zh-CN/` and `/zh-Hant/` to `/zh-TW/`, keeping the query string and fragment. Without scripts, a zero-delay meta refresh and a visible link do the same. Both are excluded from indexing and have no canonical or alternate-language links.
 
 ## Publishing
 
