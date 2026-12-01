@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "आप फ़ोन के लिए कंट्रोल कैसे बना रहे हैं?",
   "gameQuestion": "क्या मैं अभी Pocket War खेल सकता हूँ?",
   "notFound": "पेज नहीं मिला",
-  "loadError": "यह पेज लोड नहीं हो सका।"
+  "loadError": "यह पेज लोड नहीं हो सका।",
+  "footerAnalyticsSettings": "एनालिटिक्स सेटिंग",
+  "consentLabel": "एनालिटिक्स सहमति",
+  "consentBody": "क्या हम यह समझने के लिए Google Analytics का उपयोग कर सकते हैं कि इस वेबसाइट पर लोग कैसे आते हैं? यह सेवा कुकी सेट करती है और उपयोग का डेटा Google को भेजती है। आपकी अनुमति के बिना Google Analytics लोड नहीं होता।",
+  "consentAllow": "अनुमति दें",
+  "consentDecline": "अस्वीकार करें",
+  "privacyTitle": "गोपनीयता नीति",
 }

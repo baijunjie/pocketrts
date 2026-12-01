@@ -31,5 +31,11 @@ export default {
   "mobileQuestion": "你们如何为手机设计操作？",
   "gameQuestion": "现在能玩 Pocket War 吗？",
   "notFound": "找不到这个页面",
-  "loadError": "页面加载失败。"
+  "loadError": "页面加载失败。",
+  "footerAnalyticsSettings": "分析设置",
+  "consentLabel": "分析许可",
+  "consentBody": "我们可以使用 Google Analytics 了解本网站的访问情况吗？该服务会设置 Cookie，并向 Google 发送使用数据。未经你允许，不会加载 Google Analytics。",
+  "consentAllow": "允许",
+  "consentDecline": "拒绝",
+  "privacyTitle": "隐私政策",
 }

@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "Как вы разрабатываете управление для телефона?",
   "gameQuestion": "Можно ли уже играть в Pocket War?",
   "notFound": "Страница не найдена",
-  "loadError": "Не удалось загрузить страницу."
+  "loadError": "Не удалось загрузить страницу.",
+  "footerAnalyticsSettings": "Настройки аналитики",
+  "consentLabel": "Согласие на аналитику",
+  "consentBody": "Можно ли нам использовать Google Analytics, чтобы понимать, как посещают этот сайт? Сервис устанавливает cookie и отправляет данные об использовании в Google. Без вашего разрешения Google Analytics не загружается.",
+  "consentAllow": "Разрешить",
+  "consentDecline": "Отклонить",
+  "privacyTitle": "Политика конфиденциальности",
 }

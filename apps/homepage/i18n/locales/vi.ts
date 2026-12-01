@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "Các bạn thiết kế điều khiển cho điện thoại như thế nào?",
   "gameQuestion": "Tôi đã có thể chơi Pocket War chưa?",
   "notFound": "Không tìm thấy trang",
-  "loadError": "Không thể tải trang này."
+  "loadError": "Không thể tải trang này.",
+  "footerAnalyticsSettings": "Cài đặt phân tích",
+  "consentLabel": "Đồng ý phân tích",
+  "consentBody": "Chúng tôi có thể dùng Google Analytics để tìm hiểu lượt truy cập trang web này không? Dịch vụ này đặt cookie và gửi dữ liệu sử dụng đến Google. Google Analytics sẽ không được tải nếu bạn không cho phép.",
+  "consentAllow": "Cho phép",
+  "consentDecline": "Từ chối",
+  "privacyTitle": "Chính sách quyền riêng tư",
 }

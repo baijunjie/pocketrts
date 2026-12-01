@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "¿Cómo diseñan los controles para el móvil?",
   "gameQuestion": "¿Ya se puede jugar a Pocket War?",
   "notFound": "Página no encontrada",
-  "loadError": "No se pudo cargar esta página."
+  "loadError": "No se pudo cargar esta página.",
+  "footerAnalyticsSettings": "Ajustes de analítica",
+  "consentLabel": "Consentimiento de analítica",
+  "consentBody": "¿Podemos usar Google Analytics para conocer las visitas a este sitio web? Este servicio usa cookies y envía datos de uso a Google. Google Analytics no se carga a menos que lo permitas.",
+  "consentAllow": "Permitir",
+  "consentDecline": "Rechazar",
+  "privacyTitle": "Política de privacidad",
 }

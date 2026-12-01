@@ -55,6 +55,12 @@ The homepage and the package catalog share these navigation controls:
 - At 590 px or less the navigation links fold behind a menu button. Opening it moves focus to the first link and makes the rest of the page (skip link, main content, footer) inert until it closes.
 - The menu and the language list close on Escape (focus returns to the button that opened them), on a pointer press outside the header, when focus leaves the header, when a link is followed, and when the viewport crosses 590 px.
 
+## Analytics consent
+
+The homepage and package catalog ask visitors in their current language whether to allow Google Analytics. The prompt explains that Analytics uses cookies and sends usage data to Google, and it links to Google's privacy policy. The Google Analytics script loads only after the visitor allows it.
+
+The site remembers the decision for one year in the `pocketrts_analytics_consent` cookie. The footer's analytics settings let visitors change their choice. Withdrawing consent clears the site's Analytics cookies and disables further collection in the current tab and in other open tabs when they receive the updated choice.
+
 ## Homepage sections
 
 The hero pairs a pixel-art battle illustration and caption with the genre, headline, introduction and links to the game showcase and vision sections.

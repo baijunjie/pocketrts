@@ -31,5 +31,11 @@ export default {
   "mobileQuestion": "How are you designing for phones?",
   "gameQuestion": "Can I play Pocket War yet?",
   "notFound": "Page not found",
-  "loadError": "This page could not be loaded."
+  "loadError": "This page could not be loaded.",
+  "footerAnalyticsSettings": "Analytics settings",
+  "consentLabel": "Analytics consent",
+  "consentBody": "May we use Google Analytics to understand how this website is visited? It sets cookies and sends usage data to Google. Google Analytics is not loaded unless you allow it.",
+  "consentAllow": "Allow",
+  "consentDecline": "Decline",
+  "privacyTitle": "Privacy policy",
 }

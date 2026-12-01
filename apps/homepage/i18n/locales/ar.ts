@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "كيف تصمّمون أدوات التحكّم للهاتف؟",
   "gameQuestion": "هل يمكنني لعب Pocket War الآن؟",
   "notFound": "الصفحة غير موجودة",
-  "loadError": "تعذّر تحميل هذه الصفحة."
+  "loadError": "تعذّر تحميل هذه الصفحة.",
+  "footerAnalyticsSettings": "إعدادات التحليلات",
+  "consentLabel": "الموافقة على التحليلات",
+  "consentBody": "هل تسمح لنا باستخدام Google Analytics لفهم زيارات هذا الموقع؟ تضع هذه الخدمة ملفات تعريف ارتباط وترسل بيانات الاستخدام إلى Google. لا يُحمَّل Google Analytics ما لم تسمح بذلك.",
+  "consentAllow": "السماح",
+  "consentDecline": "الرفض",
+  "privacyTitle": "سياسة الخصوصية",
 }

@@ -11,7 +11,8 @@ const packageDemos = ['netplay', 'lockstep', 'determinism', 'grid'].filter(name 
 export default defineNuxtConfig({
   compatibilityDate: '2026-09-01',
   devtools: { enabled: false },
-  modules: ['@nuxtjs/i18n', '@nuxtjs/robots', '@nuxtjs/sitemap'],
+  modules: ['@nuxtjs/i18n', '@nuxtjs/robots', '@nuxtjs/sitemap', 'nuxt-gtag'],
+  gtag: { id: 'G-7SDVZD8N6N', initMode: 'manual', enabled: process.env.NODE_ENV === 'production' },
   site: { url: site.origin, name: site.name, trailingSlash: true },
   robots: {
     groups: [{

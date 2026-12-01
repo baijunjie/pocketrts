@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "Wie gestaltet ihr die Steuerung fürs Handy?",
   "gameQuestion": "Kann ich Pocket War schon spielen?",
   "notFound": "Seite nicht gefunden",
-  "loadError": "Diese Seite konnte nicht geladen werden."
+  "loadError": "Diese Seite konnte nicht geladen werden.",
+  "footerAnalyticsSettings": "Analyse-Einstellungen",
+  "consentLabel": "Einwilligung zur Analyse",
+  "consentBody": "Dürfen wir Google Analytics verwenden, um zu verstehen, wie diese Website besucht wird? Der Dienst setzt Cookies und sendet Nutzungsdaten an Google. Ohne deine Erlaubnis wird Google Analytics nicht geladen.",
+  "consentAllow": "Erlauben",
+  "consentDecline": "Ablehnen",
+  "privacyTitle": "Datenschutzerklärung",
 }

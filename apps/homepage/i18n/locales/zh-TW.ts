@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "你們如何為手機設計操作？",
   "gameQuestion": "現在可以玩 Pocket War 嗎？",
   "notFound": "找不到這個頁面",
-  "loadError": "無法載入這個頁面。"
+  "loadError": "無法載入這個頁面。",
+  "footerAnalyticsSettings": "分析設定",
+  "consentLabel": "分析許可",
+  "consentBody": "我們可以使用 Google Analytics 瞭解本網站的瀏覽情況嗎？它會設定 Cookie，並將使用資料傳送給 Google。未經你允許，不會載入任何分析內容。",
+  "consentAllow": "允許",
+  "consentDecline": "拒絕",
+  "privacyTitle": "隱私權政策",
 }

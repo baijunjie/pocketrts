@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "Telefon kontrollerini nasıl tasarlıyorsunuz?",
   "gameQuestion": "Pocket War şu anda oynanabiliyor mu?",
   "notFound": "Sayfa bulunamadı",
-  "loadError": "Bu sayfa yüklenemedi."
+  "loadError": "Bu sayfa yüklenemedi.",
+  "footerAnalyticsSettings": "Analiz ayarları",
+  "consentLabel": "Analiz izni",
+  "consentBody": "Bu web sitesinin nasıl ziyaret edildiğini anlamak için Google Analytics kullanabilir miyiz? Bu hizmet çerez yerleştirir ve kullanım verilerini Google’a gönderir. İzin vermediğiniz sürece Google Analytics yüklenmez.",
+  "consentAllow": "İzin ver",
+  "consentDecline": "Reddet",
+  "privacyTitle": "Gizlilik politikası",
 }

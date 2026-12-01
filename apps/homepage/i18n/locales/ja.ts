@@ -31,5 +31,11 @@ export default {
   "mobileQuestion": "スマホ向けの操作をどう設計していますか？",
   "gameQuestion": "Pocket War はもう遊べますか？",
   "notFound": "ページが見つかりません",
-  "loadError": "ページを読み込めませんでした。"
+  "loadError": "ページを読み込めませんでした。",
+  "footerAnalyticsSettings": "アクセス解析の設定",
+  "consentLabel": "アクセス解析の同意",
+  "consentBody": "このウェブサイトのアクセス状況を把握するためにGoogle Analyticsを使用してもよろしいですか？Google AnalyticsはCookieを設定し、利用データをGoogleに送信します。許可しない限り読み込まれません。",
+  "consentAllow": "許可",
+  "consentDecline": "拒否",
+  "privacyTitle": "プライバシーポリシー",
 }

@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "휴대폰 조작은 어떻게 설계하나요?",
   "gameQuestion": "Pocket War를 지금 플레이할 수 있나요?",
   "notFound": "페이지를 찾을 수 없습니다",
-  "loadError": "이 페이지를 불러올 수 없습니다."
+  "loadError": "이 페이지를 불러올 수 없습니다.",
+  "footerAnalyticsSettings": "분석 설정",
+  "consentLabel": "분석 동의",
+  "consentBody": "웹사이트 방문 현황을 파악하기 위해 Google Analytics를 사용해도 될까요? Google Analytics는 쿠키를 설정하고 이용 데이터를 Google에 전송합니다. 허용하지 않으면 Google Analytics를 불러오지 않습니다.",
+  "consentAllow": "허용",
+  "consentDecline": "거부",
+  "privacyTitle": "개인정보 처리방침",
 }

@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "Bagaimana kontrol untuk ponsel dirancang?",
   "gameQuestion": "Apakah Pocket War sudah bisa dimainkan?",
   "notFound": "Halaman tidak ditemukan",
-  "loadError": "Halaman ini gagal dimuat."
+  "loadError": "Halaman ini gagal dimuat.",
+  "footerAnalyticsSettings": "Pengaturan analitik",
+  "consentLabel": "Persetujuan analitik",
+  "consentBody": "Bolehkah kami menggunakan Google Analytics untuk memahami kunjungan ke situs ini? Layanan ini memasang cookie dan mengirimkan data penggunaan ke Google. Google Analytics tidak dimuat tanpa izin Anda.",
+  "consentAllow": "Izinkan",
+  "consentDecline": "Tolak",
+  "privacyTitle": "Kebijakan privasi",
 }

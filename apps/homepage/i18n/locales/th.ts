@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "ออกแบบการควบคุมบนมือถืออย่างไร",
   "gameQuestion": "เล่น Pocket War ได้แล้วหรือยัง",
   "notFound": "ไม่พบหน้านี้",
-  "loadError": "โหลดหน้านี้ไม่สำเร็จ"
+  "loadError": "โหลดหน้านี้ไม่สำเร็จ",
+  "footerAnalyticsSettings": "การตั้งค่าการวิเคราะห์",
+  "consentLabel": "การยินยอมด้านการวิเคราะห์",
+  "consentBody": "เราขอใช้ Google Analytics เพื่อทำความเข้าใจการเข้าชมเว็บไซต์นี้ได้ไหม บริการนี้จะตั้งค่าคุกกี้และส่งข้อมูลการใช้งานให้ Google และจะไม่โหลด Google Analytics หากคุณไม่อนุญาต",
+  "consentAllow": "อนุญาต",
+  "consentDecline": "ปฏิเสธ",
+  "privacyTitle": "นโยบายความเป็นส่วนตัว",
 }

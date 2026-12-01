@@ -4,6 +4,7 @@ import { PhArrowUp } from '@phosphor-icons/vue'
 const { t } = useI18n()
 const localePath = useLocalePath()
 const menuOpen = ref(false)
+const { open, reopen } = useAnalyticsConsent()
 </script>
 
 <template>
@@ -14,8 +15,14 @@ const menuOpen = ref(false)
     <footer :inert="menuOpen">
       <div class="shell foot">
         <a :href="localePath('/') + '#top'" :aria-label="t('home')"><BrandMark /></a>
-        <a class="back" href="#top">{{ t('top') }} <PhArrowUp :size="15" /></a>
+        <div class="footer-actions">
+          <button type="button" class="back" data-analytics-settings :aria-expanded="open" @click="reopen">
+            {{ t('footerAnalyticsSettings') }}
+          </button>
+          <a class="back" href="#top">{{ t('top') }} <PhArrowUp :size="15" /></a>
+        </div>
       </div>
     </footer>
+    <AnalyticsConsent v-if="!menuOpen" />
   </div>
 </template>

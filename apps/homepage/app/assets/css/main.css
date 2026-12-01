@@ -10,8 +10,9 @@
   background: var(--paper);
 }
 * { box-sizing: border-box }
-html { scroll-behavior: smooth }
+html { scroll-behavior: smooth; scroll-padding-bottom: var(--analytics-consent-inset, 0px) }
 body, h1, h2, h3, p, figure { margin: 0 }
+body { padding-bottom: var(--analytics-consent-inset, 0px) }
 a { color: inherit; text-decoration: none }
 button { font: inherit; color: inherit; cursor: pointer }
 a:focus-visible, button:focus-visible { outline: 3px solid #4f9bc7; outline-offset: 5px }
@@ -92,7 +93,7 @@ h3 { font-size: 24px; line-height: 1.2; font-weight: 680; letter-spacing: -.04em
 .ideas article { border-top: 2px solid #abb9a3; padding: 20px 0 4px }
 .ideas article > svg { color: #4c7153 }
 .ideas h3 { margin: 12px 0 8px }
-.foot { min-height: 92px }
+.foot { min-height: 92px; flex-wrap: wrap; column-gap: 20px; padding-block: 12px }
 .back { color: #c3ccbd; font-size: 13px }
 @media (max-width: 900px) {
   .shell { width: calc(100% - 56px) }
@@ -151,3 +152,39 @@ html:is(:lang(ar), :lang(hi), :lang(th)) :is(h1, h2, h3, .genre, .status, figcap
 .faq details { border-bottom: 1px solid var(--line); padding: 14px 0 }
 .faq summary { cursor: pointer; font-weight: 620 }
 .faq details p { color: #59635a; line-height: 1.65; max-width: 70ch; margin-block: 10px 4px }
+
+.footer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 22px }
+.footer-actions button { background: none; border: 0; padding: 0; min-height: 44px }
+.analytics-consent {
+  position: fixed;
+  z-index: 8;
+  inset-inline: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: grid;
+  gap: 12px;
+  max-width: 540px;
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+  margin-inline: auto;
+  padding: clamp(16px, 3vw, 24px);
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  box-shadow: 0 8px 32px #171e1c40;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.analytics-consent:focus-visible, .analytics-consent :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px }
+.analytics-consent a { text-decoration: underline; text-underline-offset: 3px }
+.analytics-consent-actions { display: flex; flex-wrap: wrap; gap: 12px }
+.consent-button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  background: transparent;
+  font-weight: 620;
+}
+.consent-button:hover { background: var(--ink); color: var(--paper) }

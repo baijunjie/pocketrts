@@ -45,5 +45,11 @@ export default {
   "mobileQuestion": "Como vocês projetam os controles para celular?",
   "gameQuestion": "Já posso jogar Pocket War?",
   "notFound": "Página não encontrada",
-  "loadError": "Não foi possível carregar esta página."
+  "loadError": "Não foi possível carregar esta página.",
+  "footerAnalyticsSettings": "Configurações de análise",
+  "consentLabel": "Consentimento de análise",
+  "consentBody": "Podemos usar o Google Analytics para entender as visitas a este site? O serviço define cookies e envia dados de uso ao Google. O Google Analytics não é carregado sem a sua permissão.",
+  "consentAllow": "Permitir",
+  "consentDecline": "Recusar",
+  "privacyTitle": "Política de privacidade",
 }
