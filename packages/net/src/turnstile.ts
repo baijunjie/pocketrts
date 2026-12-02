@@ -6,7 +6,7 @@ interface Turnstile {
     sitekey: string;
     action: string;
     appearance: 'interaction-only';
-    size: 'compact';
+    size: 'normal' | 'compact';
     retry: 'never';
     callback: (token: string) => void;
     'error-callback': () => void;
@@ -65,9 +65,11 @@ export function turnstileSignalTicket(sitekey: string, mount?: () => HTMLElement
 async function challenge(sitekey: string, signal: AbortSignal, mount?: () => HTMLElement): Promise<string> {
   const turnstile = await loadTurnstile();
   signal.throwIfAborted();
+  const host = mount?.();
   const container = document.createElement('div');
-  if (!mount) container.style.cssText = 'position:fixed;bottom:0;right:0;z-index:10000;';
-  (mount?.() ?? document.body).append(container);
+  if (!host) container.style.cssText = 'position:fixed;bottom:0;right:0;z-index:10000;';
+  (host ?? document.body).append(container);
+  const size = host && container.getBoundingClientRect().width >= 300 ? 'normal' : 'compact';
   let widget: string | undefined;
   let abort: (() => void) | undefined;
   try {
@@ -79,7 +81,7 @@ async function challenge(sitekey: string, signal: AbortSignal, mount?: () => HTM
         sitekey,
         action: 'netplay',
         appearance: 'interaction-only',
-        size: 'compact',
+        size,
         retry: 'never',
         callback: resolve,
         'error-callback': fail,

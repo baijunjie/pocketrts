@@ -25,6 +25,8 @@ fieldset input, fieldset select { display: block; width: 100%; margin-top: 4px }
 #join-code { justify-self: start }
 #code { text-transform: uppercase; letter-spacing: .1em }
 #lobby { display: flex; flex-direction: column }
+#signal-verification { margin-block-start: 10px; overflow-x: auto }
+#signal-verification:empty { display: none }
 #status { color: #486250; margin-top: 12px; font-size: .83rem }
 #status::before { content: ''; display: inline-block; width: .55em; height: .55em; margin-right: .55em; border-radius: 50%; background: currentColor }
 #status[data-connected="true"]::before { background: #4e8a41 }
