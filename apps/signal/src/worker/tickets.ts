@@ -9,20 +9,8 @@ const TOKEN_LIMIT = 2048;
 const encoder = new TextEncoder();
 
 export interface TicketEnv {
-  SIGNAL_ORIGINS?: string;
   TURNSTILE_SECRET?: string;
   SIGNAL_TICKET_SECRET?: string;
-}
-
-export function allowedOrigin(env: TicketEnv, game: string, origin: string | null): origin is string {
-  if (!origin || !env.SIGNAL_ORIGINS) return false;
-  try {
-    const origins: unknown = JSON.parse(env.SIGNAL_ORIGINS);
-    return typeof origins === 'object' && origins !== null && Object.hasOwn(origins, game)
-      && (origins as Record<string, unknown>)[game] === origin;
-  } catch {
-    return false;
-  }
 }
 
 export function offeredTicket(req: Request): string | undefined {

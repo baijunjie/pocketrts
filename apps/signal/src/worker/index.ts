@@ -1,7 +1,7 @@
 /**
- * Cloudflare Workers entry of the signaling service (production). Configuration: ../../wrangler.jsonc.
+ * Cloudflare Workers entry of the signaling service (production).
  *
- * Routing: a WebSocket upgrade to `/<game>` is checked against the registry in `env.GAMES` (parsed once per isolate).
+ * Routing: a WebSocket upgrade to `/<game>` is checked against the bundled game registry.
  * Unregistered games are refused at the edge. The ticket endpoint reports their absence before a browser attempts
  * an upgrade. Each registered game has its own Durable Object (`Lobby`, addressed by
  * `idFromName(game)`) holding all of that game's connections and rooms, not one object per room.
@@ -14,14 +14,13 @@
 import { DurableObject } from 'cloudflare:workers';
 import { CLOSE, PING, PONG, SIGNAL_TICKET_PROTOCOL } from '@pocketrts/net/protocol';
 import { SignalCore, type ConnState, type Effect } from '../core.js';
-import { parseGames, resolveGame, type GamesConfig } from '../games.js';
+import { gameFromPath } from '../games.js';
 import { netKey } from '../netKey.js';
-import { allowedOrigin, issueTicket, offeredTicket, redeemTicket, ticketHeaders, verifyTicket, type TicketEnv } from './tickets.js';
+import { workerGames } from './config.js';
+import { issueTicket, offeredTicket, redeemTicket, ticketHeaders, verifyTicket, type TicketEnv } from './tickets.js';
 
 export interface Env extends TicketEnv {
   LOBBY: DurableObjectNamespace<Lobby>;
-  /** Game registry: a JSON string (`vars.GAMES` in wrangler.jsonc); an object is accepted too. */
-  GAMES: string | GamesConfig;
 }
 
 /** Headers (not exported: the main module may only export handlers and classes) through which the Worker hands the computed network key and the game id to the Durable Object. */
@@ -34,14 +33,6 @@ const VERIFIED_TAG = 'verified-ticket';
 
 const TEXT = { 'content-type': 'text/plain; charset=utf-8' };
 
-let parsed: { raw: Env['GAMES']; games: GamesConfig } | undefined;
-
-/** The registry, parsed once per isolate (and again only if the binding changes). Throws when invalid. */
-function gamesOf(env: Env): GamesConfig {
-  if (parsed?.raw !== env.GAMES) parsed = { raw: env.GAMES, games: parseGames(env.GAMES) };
-  return parsed.games;
-}
-
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const path = new URL(req.url).pathname;
@@ -50,25 +41,19 @@ export default {
     if (!upgrade && !ticketRoute) {
       return new Response('pocketrts signal\n', { headers: TEXT });
     }
-    let games: GamesConfig;
-    try {
-      games = gamesOf(env);
-    } catch (err) {
-      console.error(err instanceof Error ? err.message : err);
-      return new Response('invalid games config\n', { status: 500, headers: TEXT });
-    }
-    const game = resolveGame(games, path);
+    const game = gameFromPath(path);
+    const settings = game !== null && Object.hasOwn(workerGames, game) ? workerGames[game] : undefined;
     const origin = req.headers.get('Origin');
     if (ticketRoute) {
       const requested = path.slice('/ticket/'.length);
       if (!requested || requested.includes('/')) return new Response(null, { status: 403 });
-      if (game === null) return new Response(null, { status: 404, headers: ticketHeaders('*') });
-      if (!allowedOrigin(env, requested, origin)) return new Response(null, { status: 403 });
+      if (game === null || !settings) return new Response(null, { status: 404, headers: ticketHeaders('*') });
+      if (origin !== settings.origin) return new Response(null, { status: 403 });
       return issueTicket(req, env, game, origin);
     }
-    if (game === null) return new Response(null, { status: 404 });
+    if (game === null || !settings) return new Response(null, { status: 404 });
     const ticket = offeredTicket(req);
-    if (!ticket || !allowedOrigin(env, game, origin)) return new Response(null, { status: 403 });
+    if (!ticket || origin !== settings.origin) return new Response(null, { status: 403 });
     if (!env.SIGNAL_TICKET_SECRET) return new Response(null, { status: 503 });
     const nonce = await verifyTicket(req, env.SIGNAL_TICKET_SECRET, game, origin, ticket);
     if (!nonce) return new Response(null, { status: 403 });
@@ -156,13 +141,7 @@ export class Lobby extends DurableObject<Env> {
   }
 
   private createCore(game: string): SignalCore {
-    let limits: GamesConfig[string] | undefined;
-    try {
-      limits = gamesOf(this.env)[game];
-    } catch {
-      // The Worker refuses upgrades while the registry is invalid; connections already here keep the defaults
-    }
-    return new SignalCore({ limits });
+    return new SignalCore({ limits: workerGames[game]?.limits });
   }
 
   private idOf(ws: WebSocket): string | undefined {

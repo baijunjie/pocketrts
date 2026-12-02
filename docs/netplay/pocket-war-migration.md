@@ -44,7 +44,7 @@ Related documents:
 | `core.ts`, `netKey.ts`, `sha256.ts` | `apps/signal/src/core.ts`, `netKey.ts`, `sha256.ts` | One `SignalCore` per game with `limits?: Partial<GameLimits>`. |
 | `node/main.ts` | `apps/signal/src/node/` (`createSignalServer`, `--games` / `SIGNAL_GAMES`) | |
 | `worker/index.ts` (one `Lobby` via `idFromName('lobby')`, any path) | `apps/signal/src/worker/index.ts` (one `Lobby` per game via `idFromName(game)`, path `/<game>`) | Unknown or malformed game: the Worker accepts the upgrade and closes it at once with 4003 (`CLOSE.game`), without waking a lobby. |
-| `wrangler.jsonc` (`name: "pocket-war-signal"`) | `apps/signal/wrangler.jsonc` (`name: "pocketrts-signal"`, `vars.GAMES`) | Separate deployment; never deploy over `pocket-war-signal`. |
+| `wrangler.jsonc` (`name: "pocket-war-signal"`) | `apps/signal/wrangler.jsonc` (`name: "pocketrts-signal"`), `apps/signal/src/worker/config.ts` (game registry) | Separate deployment; never deploy over `pocket-war-signal`. |
 
 ### `src/ui/`, `src/sim/` and build files (game side)
 
@@ -126,7 +126,7 @@ export function netConfig(q: URLSearchParams): NetConfig | null {
 
 Deployment order:
 
-1. `pocket-war` is registered in `vars.GAMES` in `apps/signal/wrangler.jsonc` (`"pocket-war":{"maxPlayers":8}`; the other limits default to `minPlayers` 2 and `roomsPerNet` 8, Pocket War's current values), and `pocketrts-signal` is deployed ([Deployed service](../product/netplay-signaling.md#deployed-service)). Redeploy after changing the registry ([Deploy to Cloudflare](../../apps/signal/README.md#deploy-to-cloudflare)).
+1. `pocket-war` is registered in `apps/signal/src/worker/config.ts` with origin `https://war.pocketrts.com` and `maxPlayers` 8. The other limits default to `minPlayers` 2 and `roomsPerNet` 8. Registry changes take effect after the next Worker deployment. [Deploy to Cloudflare](../../apps/signal/README.md#deploy-to-cloudflare)
 2. Point `VITE_SIGNAL_URL` in Pocket War's `.env.production` at `wss://pocketrts-signal.bjj19851010.workers.dev`.
 3. Locally: `pnpm --filter @pocketrts/signal dev --games games.json` (or `SIGNAL_GAMES='{"pocket-war":{}}'`) and `VITE_SIGNAL_URL=ws://localhost:8787`. The dev default registry is `{"demo":{}}`, which does **not** include `pocket-war`.
 
@@ -474,7 +474,7 @@ Each row was checked in the sources named.
 | Malformed game id | n/a | Never connects; `gameRefused` is `true` from construction (`onGameRefused` does not fire); `host()` / `join()` reject with `'game'` at once (`JoinError('game')`); `watch()` shows nothing and `onStatus` never fires | `signalClient.ts` (`badGame`) |
 | Well-formed but unregistered game id | n/a | The service accepts the upgrade and closes it at once with 4003 (`CLOSE.game`): the client stops reconnecting, sets `gameRefused` and fires `onGameRefused` once, `onStatus` may report a brief connect, and `createRoom` / `joinRoom` (and every later request) fail with `'game'`; a host in the room phase gets `onRegisterFailed('game')` and its `code` turns `null` | `apps/signal/src/worker/index.ts`, `node/server.ts`, `games.ts`; `signalClient.ts` |
 | Service is multi-game | One lobby for everything | One lobby (Durable Object) per registered game; rooms, codes, network lists and `roomsPerNet` are per game; a Pocket War room code does not resolve under another game id | `apps/signal` |
-| Per-game limits | `LIMITS.maxPlayers` / `minPlayers` / `roomsPerNet` in the shared protocol, importable by the client | Configured per game on the service (`vars.GAMES`); the service tells them after every `hello` (`SignalClient.limits`, `onLimits`). A `max` outside them fails with `'limits'` (checked by the client once it knows the limits, and refused by the service otherwise); the connection stays | `protocol.ts` `GameLimits`, `signalClient.ts`, `apps/signal` README |
+| Per-game limits | `LIMITS.maxPlayers` / `minPlayers` / `roomsPerNet` in the shared protocol, importable by the client | Configured per game in the service registry. The service reports them after every `hello` (`SignalClient.limits`, `onLimits`). A `max` outside them fails with `'limits'` and the connection stays open | `protocol.ts` `GameLimits`, `signalClient.ts`, `apps/signal` README |
 | ICE servers configurable | `rtcLinkFactory()` with `STUN_SERVERS` | `NetConfig.iceServers` (default `DEFAULT_ICE_SERVERS`, same STUN server) | `browser.ts` |
 | Message envelope | `{ t: 'app', d: { t: …, … } }` | `{ t: 'app', d: { c: channel, m: … } }`. Old and new builds never share a room anyway (different source hash → `version`) | `channels.ts`, `room.ts` |
 | Lockstep options | Module constants | `LockstepOptions` (same defaults, plus `freezeMarginMs`) | `lockstep.ts` |

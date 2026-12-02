@@ -14,11 +14,5 @@
   },
   // SQLite stores short-lived ticket redemptions. Room state lives in each connection's attachment.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }],
-  "vars": {
-    // Game registry (allowlist): JSON object of game id → limits (maxPlayers, minPlayers, roomsPerNet; missing fields
-    // use 8, 2, 8).
-    "GAMES": "{\"demo\":{},\"pocket-war\":{\"maxPlayers\":8}}",
-    "SIGNAL_ORIGINS": "{\"demo\":\"https://pocketrts.com\",\"pocket-war\":\"https://war.pocketrts.com\"}"
-  },
   "observability": { "enabled": false }
 }

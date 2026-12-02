@@ -29,14 +29,15 @@ Any change must keep these properties:
 | Path | Role |
 |------|------|
 | `src/core.ts` | `SignalCore`: input "connection opened (`open`) / message (`message`) / closed (`close`)", output the messages to send and connections to close (`Effect`). One core per game, with `limits?: Partial<GameLimits>`. `restore`, `takeDirty`, `parse`, `normalizeCode`, `resolveLimits` |
-| `src/games.ts` | Game registry: `GamesConfig`, `parseGames` (validation), `gameFromPath`, `resolveGame` |
+| `src/games.ts` | Shared game registry types, validation and URL path lookup. |
 | `src/netKey.ts` | Network key from a client address (IPv4: whole address; IPv6: first 64 bits) |
 | `src/sha256.ts` | Synchronous SHA-256 for password hashes (the core stays synchronous; Web Crypto is async only) |
 | `src/node/server.ts` | Node entry: `createSignalServer({ games, trustProxy })`, one core per game; unknown games are upgraded and closed at once with `CLOSE.game` |
 | `src/node/config.ts`, `src/node/main.ts` | Node command line: registry from `--games` / `SIGNAL_GAMES`, `PORT`, `HOST`, `TRUST_PROXY` |
 | `src/worker/index.ts` | Cloudflare Workers entry routes ticket requests and admits WebSocket connections to each game's `Lobby` Durable Object. |
-| `src/worker/tickets.ts` | Checks allowed origins, verifies Turnstile challenges, signs and validates connection tickets, and records their redemption. |
-| `wrangler.jsonc` | Cloudflare Workers configuration for the Worker, `LOBBY` binding, game registry and ticket policy. |
+| `src/worker/config.ts` | The committed game registry, limits and allowed page origins for the Worker. |
+| `src/worker/tickets.ts` | Verifies Turnstile challenges, signs and validates connection tickets, and records their redemption. |
+| `wrangler.jsonc` | Cloudflare Workers deployment configuration and the `LOBBY` binding. |
 | `tsconfig.json`, `tsconfig.node.json`, `tsconfig.worker.json`, `tsconfig.test.json` | Typecheck configurations: core (plain ES2022), Node entry (Node types), Workers entry (Workers types), tests |
 
 ## Game registry
@@ -57,10 +58,10 @@ Any change must keep these properties:
 | `minPlayers` | 2 | Smallest room size a host may ask for |
 | `roomsPerNet` | 8 | Rooms allowed per network key; extra hosting is refused with reason `rooms`, the connection stays |
 
-Missing fields use the defaults (`DEFAULT_GAME_LIMITS`). The service answers every `hello` with the game's resolved limits (`{ t: 'limits', limits }`), so clients do not need to hard-code them. Every limit must be a positive integer and `minPlayers` must not exceed `maxPlayers`; an invalid registry stops the Node entry at startup and makes the Worker answer upgrades with HTTP 500. Global transport limits (message size and rate, password tries, text length; `LIMITS`) are the same for every game.
+Missing fields use the defaults (`DEFAULT_GAME_LIMITS`). The service answers every `hello` with the game's resolved limits (`{ t: 'limits', limits }`), so clients do not need to hard-code them. Every limit must be a positive integer and `minPlayers` must not exceed `maxPlayers`. The Node entry validates outside input at startup. The Worker validates its bundled registry when the module loads. Global transport limits in `LIMITS` apply to every game.
 
 - Node entry: `--games <file>` (a JSON file) or the `SIGNAL_GAMES` environment variable (JSON). `--games` wins when both are given. With neither, the development default `{"demo":{}}` is used.
-- Worker: `vars.GAMES` in `wrangler.jsonc`, a JSON string, parsed once per isolate.
+- Worker: `src/worker/config.ts` supplies the committed registry, including the allowed page origin of each game.
 
 ## Run locally
 
@@ -84,17 +85,17 @@ Node entry environment: `PORT` (default 8787), `HOST` (default `0.0.0.0`, so oth
 
 Cloudflare Workers Builds watches `baijunjie/pocketrts` on `main` for production releases of `pocketrts-signal`. It runs the build and deploy commands from the repository root. The service runs on a plan that supports SQLite-backed Durable Objects, including Workers Free.
 
-1. Set `vars.GAMES` and `vars.SIGNAL_ORIGINS` in `apps/signal/wrangler.jsonc`. Register each game's exact HTTPS origin and add its hostname to a managed Turnstile widget.
-2. Configure the runtime Worker secrets `TURNSTILE_SECRET` (the widget's secret key) and `SIGNAL_TICKET_SECRET` (at least 32 random bytes, for example from `openssl rand -hex 32`) in Cloudflare.
+1. Set the game registry in `apps/signal/src/worker/config.ts`. Register each game's exact HTTPS origin and add its hostname to a managed Turnstile widget.
+2. Configure only the secrets listed in `apps/signal/.env.secret.example` under the Worker's Cloudflare runtime variables and secrets. Keep the actual values in Cloudflare. The public registry ships with the Worker and the public Turnstile site key ships with the browser client.
 3. Configure `pnpm --filter @pocketrts/signal run deploy` as the deploy command for the production branch.
 4. Each browser client passes the public widget site key to `turnstileSignalTicket(siteKey)` as `NetConfig.getSignalTicket`, alongside its existing `signalUrl` and `game`.
 5. Check with two devices: host a room, join it by code, exchange a message.
 
-The Worker always requires a ticket. Set a matching local origin, site key, and development secrets to exercise authentication with `dev:worker`. Use the Node service for ordinary local development and LAN play.
+The Worker always requires a ticket. To exercise authentication locally, copy `.env.secret.example` to the ignored `.env.secret` in `apps/signal`, fill it with development credentials, and run `pnpm --filter @pocketrts/signal run dev:worker --env-file .env.secret`. Use a matching origin and site key in your local checkout. Use the Node service for ordinary local development and LAN play.
 
 The Worker name is `pocketrts-signal`. Pocket War's existing service `pocket-war-signal` is a separate deployment: do not rename this Worker to it or deploy over it.
 
-To add or remove a game, update `vars.GAMES` and `vars.SIGNAL_ORIGINS` and deploy again. Hosts register their rooms again after reconnecting. Removing a game returns HTTP 404 for new ticket and upgrade requests to its lobby.
+To add or remove a game, update the committed Worker registry and deploy again. Hosts register their rooms again after reconnecting. Removing a game returns HTTP 404 for new ticket and upgrade requests to its lobby.
 
 ## Costs
 
@@ -103,7 +104,7 @@ Estimates from Cloudflare's published pricing, not measurements; check the curre
 - A protected connection uses a Worker request for the ticket and another for the WebSocket upgrade. The accepted upgrade also reaches the Durable Object. Incoming WebSocket messages count at a reduced ratio, and automatic heartbeat responses do not wake the object.
 - Ticket redemption writes a short-lived row to the lobby's SQLite storage. The next redemption clears expired rows. Room state lives in the WebSocket attachments.
 - Duration: hibernated objects are not billed. Objects are only awake while handling a message, so duration stays far below the free allowance in normal use.
-- A connection to a game that is not registered costs one Worker request: the Worker accepts and closes it itself, without waking any Durable Object. The `limits` answer to `hello` is an outgoing message, which is not billed as a request.
+- A request for an unregistered game returns HTTP 404 from the Worker without waking a Durable Object. The `limits` answer to `hello` is an outgoing message and does not count as a request.
 - More games add no fixed cost: each game's Durable Object only exists while it has connections and sleeps between messages.
 - Beyond the free plan, the Workers Paid plan (5 USD a month) raises the allowances; at this service's footprint that is unlikely to be needed.
 

@@ -13,7 +13,7 @@ The signaling service (`apps/signal`) does matchmaking for every game on the net
 
 ## Game registry
 
-The registry is an allowlist mapping each game id to that game's limits. Missing fields use the defaults.
+The registry is an allowlist mapping each game id to that game's limits. Workers also associate each game with an exact page origin. Missing limit fields use the defaults.
 
 | Limit | Default | Meaning |
 |-------|---------|---------|
@@ -21,13 +21,15 @@ The registry is an allowlist mapping each game id to that game's limits. Missing
 | `minPlayers` | 2 | Smallest room size a host may ask for. |
 | `roomsPerNet` | 8 | Rooms allowed at once per network in this game. |
 
+Example Node configuration:
+
 ```json
 { "demo": {}, "duel": { "maxPlayers": 2, "roomsPerNet": 4 } }
 ```
 
 - Every limit must be a positive integer, no other fields are allowed, game ids must be valid, and `minPlayers` must not exceed `maxPlayers` after defaults.
 - Node: the registry comes from `--games <file>` (JSON file), else the `SIGNAL_GAMES` environment variable (JSON), else the development default `{"demo":{}}`. An invalid registry stops the service at startup.
-- Workers: the registry is `vars.GAMES` (a JSON string) in `apps/signal/wrangler.jsonc`. While it is invalid, every WebSocket upgrade is answered with HTTP 500 (`invalid games config`). A registry change takes effect only once the Worker is deployed again.
+- Workers: the game allowlist, limits and origins are bundled from `apps/signal/src/worker/config.ts`. Changes take effect with a new Worker deployment. Runtime environment variables provide the Turnstile and ticket-signing secrets.
 - Removing a game from the registry makes new connections follow the unregistered-game behavior described in "Lobbies per game".
 
 ## Deployed service

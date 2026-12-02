@@ -11,6 +11,11 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
+vi.mock('../../src/worker/config.js', async importOriginal => {
+  const { workerGames } = await importOriginal<typeof import('../../src/worker/config.js')>();
+  return { workerGames: { ...workerGames, duel: { origin: 'https://duel.example.com', limits: { maxPlayers: 2, roomsPerNet: 1 } } } };
+});
+
 class FakeWs {
   sent: string[] = [];
   closedWith: { code?: number; reason?: string } | null = null;
@@ -117,8 +122,7 @@ async function load(): Promise<WorkerModule> {
   return (await import(/* @vite-ignore */ WORKER_PATH)) as WorkerModule;
 }
 
-const GAMES = '{"demo":{},"duel":{"maxPlayers":2,"roomsPerNet":1}}';
-const ENV = { GAMES };
+const ENV = {};
 
 /** Connect a client: returns the server-side FakeWs (Lobby sends to it; client messages enter through Lobby.webSocketMessage) */
 async function connect(lobby: Lobby, net = 'lan', game = 'demo') {
@@ -160,10 +164,9 @@ const upgrade = (path: string, headers: Record<string, string> = {}) => new Requ
 const globalFetch = globalThis.fetch;
 
 describe('Worker: protected upgrades', () => {
-  const origin = 'https://play.example.com';
+  const origin = 'https://pocketrts.com';
   const ip = '203.0.113.9';
   const env = {
-    GAMES, SIGNAL_ORIGINS: JSON.stringify({ demo: origin, duel: 'https://duel.example.com' }),
     TURNSTILE_SECRET: 'test-turnstile-secret', SIGNAL_TICKET_SECRET: 'test-signal-secret',
   };
   const issue = () => new Request('https://x/ticket/demo', {
@@ -173,7 +176,7 @@ describe('Worker: protected upgrades', () => {
   it('requires a valid challenge and rejects direct, cross-origin, forged and replayed upgrades', async () => {
     const { default: worker, Lobby } = await load();
     const ns = fakeNamespace();
-    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, hostname: 'play.example.com', action: 'other' }) });
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, hostname: 'pocketrts.com', action: 'other' }) });
     vi.stubGlobal('fetch', fetch);
     try {
       const config = { ...env, LOBBY: ns.LOBBY };
@@ -183,7 +186,7 @@ describe('Worker: protected upgrades', () => {
       expect(removed.headers.get('Access-Control-Allow-Origin')).toBe('*');
       expect((await handle(upgrade('/demo', { Origin: origin }))).status).toBe(403);
       expect((await handle(issue())).status).toBe(403);
-      fetch.mockResolvedValue({ ok: true, json: async () => ({ success: true, hostname: 'play.example.com', action: 'netplay' }) });
+      fetch.mockResolvedValue({ ok: true, json: async () => ({ success: true, hostname: 'pocketrts.com', action: 'netplay' }) });
       const issued = await handle(issue());
       expect(issued.status).toBe(200);
       expect(issued.headers.get('Access-Control-Allow-Origin')).toBe(origin);
@@ -225,7 +228,7 @@ describe('Worker: routing to Durable Objects', () => {
     expect(ns.names).toEqual([]);
   });
 
-  it('refuses upgrades without a ticket even when the origin and ticket secrets are unset', async () => {
+  it('refuses upgrades without a ticket even when the ticket secrets are unset', async () => {
     const { default: worker } = await load();
     const ns = fakeNamespace();
     const env = { ...ENV, LOBBY: ns.LOBBY };
@@ -246,16 +249,15 @@ describe('Worker: routing to Durable Objects', () => {
     expect(pairs).toEqual([]);
   });
 
-  it('reads GAMES as a JSON string or an object, and answers 500 while it is invalid', async () => {
+  it('uses the bundled game registry and page origins independently of stale runtime variables', async () => {
     const { default: worker } = await load();
     const ns = fakeNamespace();
-    const asObject = (await worker.fetch(upgrade('/solo'), { GAMES: { solo: {} }, LOBBY: ns.LOBBY } as never)) as unknown;
-    expect((asObject as FakeResponse).status).toBe(403);
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const bad = (await worker.fetch(upgrade('/demo'), { GAMES: '{"demo":', LOBBY: ns.LOBBY } as never)) as unknown as FakeResponse;
-    expect(bad.status).toBe(500);
+    const env = { GAMES: '{"solo":{}}', SIGNAL_ORIGINS: '{"demo":"https://other.example.com"}', LOBBY: ns.LOBBY };
+    expect((await worker.fetch(upgrade('/solo'), env) as FakeResponse).status).toBe(404);
+    const issue = (origin: string) => new Request('https://x/ticket/demo', { method: 'POST', headers: { Origin: origin }, body: 'challenge-token' });
+    expect((await worker.fetch(issue('https://other.example.com'), env) as FakeResponse).status).toBe(403);
+    expect((await worker.fetch(issue('https://pocketrts.com'), env) as FakeResponse).status).toBe(503);
     expect(ns.names).toEqual([]);
-    vi.restoreAllMocks();
   });
 });
 
