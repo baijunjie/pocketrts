@@ -1,6 +1,25 @@
 # @pocketrts/homepage
 
-Nuxt 4 site for pocketrts.com (private workspace package), pre-rendered to static files with `nuxt generate` and served by GitHub Pages. It renders the homepage and the open-source package catalog in every supported language. Commands and the deployment workflow are described in the repository's root README ("Build and verify", "Search and agent-readable content", "GitHub Pages"). This document only says where things live.
+This Nuxt 4 app builds the localized homepage and package catalog at [pocketrts.com](https://pocketrts.com/). It also serves the four browser demos.
+
+## Local development
+
+Use Node.js 22.22.3 or later in the 22.x series and pnpm 10.33.2. From the repository root, start the development server and open the URL it prints.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Run `pnpm typecheck` and `pnpm test` to check the workspace. To preview the production site, run the following commands from the same directory. The release check and preview server require Python 3.
+
+```sh
+pnpm generate
+pnpm check:seo
+pnpm preview
+```
+
+On pushes to `main`, the [GitHub Pages workflow](../../.github/workflows/pages.yml) generates the site, runs the release check, and deploys the resulting files.
 
 ## Layout
 

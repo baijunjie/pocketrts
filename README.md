@@ -1,42 +1,20 @@
 # Pocket RTS
 
-Pocket RTS is a multilingual home for mobile-friendly real-time strategy games you can play with friends.
+Pocket RTS makes mobile-friendly real-time strategy games. If you're building a browser game, you can use our TypeScript packages for multiplayer, deterministic simulation, and unit movement. Each package has a [playable demo](https://pocketrts.com/packages/).
 
-- [Browse the games](https://pocketrts.com/#games)
-- [Explore the open-source tools and try the browser demos](https://pocketrts.com/packages/)
+Looking for a game to play? [Browse the Pocket RTS games](https://pocketrts.com/#games).
 
-## About the project
+## Choose a package
 
-This repository brings together the Pocket RTS website and TypeScript tools for building real-time strategy games. The tools help developers set up multiplayer rooms, keep games in sync, reproduce the same results across devices, and move units around grid-based maps.
+| What you want to do | Package documentation | Try it in your browser |
+| --- | --- | --- |
+| Let players host a room, join by code, and exchange messages over WebRTC. | [@pocketrts/net](packages/net/README.md) | [Join a room with two players](https://pocketrts.com/demos/netplay/) |
+| Advance a multiplayer simulation in lockstep and detect when peers disagree. | [@pocketrts/lockstep](packages/lockstep/README.md) | [Simulate lag or a desync](https://pocketrts.com/demos/lockstep/) |
+| Reproduce random sequences from a seed and compare simulation state using checksums. | [@pocketrts/determinism](packages/determinism/README.md) | [Compare two replays](https://pocketrts.com/demos/determinism/) |
+| Find paths on a grid and move groups of units through narrow passages in formation. | [@pocketrts/grid](packages/grid/README.md) | [March an army across a map](https://pocketrts.com/demos/grid/) |
 
-[Developer documentation](https://github.com/baijunjie/pocketrts/tree/main/docs) covers integration, package behavior, and publishing.
+To add multiplayer to an existing game, start with the [netplay integration guide](docs/netplay/integration-guide.md). It walks through joining a room, exchanging game messages, and choosing whether your game needs lockstep.
 
-## Local preview
+## Work on the project
 
-To run the website on your computer, use Node.js 22.22.3 or later in the 22.x series and pnpm 10.33.2.
-
-```sh
-pnpm install --frozen-lockfile
-pnpm dev
-```
-
-Open the local address shown in your terminal.
-
-## Build and verify
-
-```sh
-pnpm typecheck
-pnpm test
-pnpm generate
-pnpm check:seo
-```
-
-To preview the generated site, run `pnpm preview` with Python 3 installed.
-
-## Search and agent-readable content
-
-The website helps search engines discover all 17 languages and provides text versions of the homepage and package catalog for automated readers.
-
-## GitHub Pages
-
-GitHub Pages hosts the [official website](https://pocketrts.com/). Changes pushed to the main branch are published after the website builds and passes its release checks.
+The [project map](docs/project-map.md) points to the packages, demos, and signaling service. To run the website and demos locally, follow the [website README](apps/homepage/README.md).
