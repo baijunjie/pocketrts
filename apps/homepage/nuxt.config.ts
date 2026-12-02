@@ -29,7 +29,7 @@ export default defineNuxtConfig({
     discoverImages: false,
   },
   css: ['@fontsource-variable/geist', '~/assets/css/main.css'],
-  runtimeConfig: { public: { packageDemos } },
+  runtimeConfig: { public: { packageDemos, analyticsCookieDomain: '' } },
   nitro: {
     publicAssets: packageDemos.map(name => ({ dir: resolve(demoDir, name), baseURL: '/demos/' + name })),
     preset: 'static',
@@ -66,6 +66,7 @@ export default defineNuxtConfig({
     },
     async 'nitro:build:public-assets'(nitro) {
       const directory = nitro.options.output.publicDir
+      const brandName = site.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 
       // GitHub Pages serves static files, so old localized URLs need files of their own.
       for (const suffix of ['', 'packages/']) {
@@ -79,9 +80,9 @@ export default defineNuxtConfig({
 <script>location.replace(${JSON.stringify(target)} + location.search + location.hash)</script>
 <meta http-equiv="refresh" content="0; url=${target}">
 <link rel="canonical" href="${site.origin + target}">
-<title>Pocket RTS</title>
+<title>${brandName}</title>
 </head>
-<body><a href="${target}">Pocket RTS</a></body>
+<body><a href="${target}">${brandName}</a></body>
 </html>
 `)
       }

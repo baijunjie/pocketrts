@@ -59,11 +59,13 @@ The homepage and the package catalog share these navigation controls:
 
 ## Analytics consent
 
-The homepage and package catalog ask visitors in their current language whether to allow Google Analytics. The prompt explains that Analytics uses cookies and sends usage data to Google, and it links to Google's privacy policy. The Google Analytics script loads only after the visitor allows it.
+The main Pocket RTS site (`pocketrts.com`) and the game sites that participate in its shared Analytics setting use the same Google Analytics measurement ID and consent choice. Pocket War (`war.pocketrts.com`) participates. The homepage and package catalog show a localized prompt that explains the scope of the choice, describes cookie use and data sent to Google, and links to Google's privacy policy. The Analytics script loads only with permission.
 
 While open, the prompt stays near the bottom of the viewport as visitors scroll. At the end of the page, it sits above the footer so the footer's links and controls remain reachable.
 
-The site remembers the decision for one year in the `pocketrts_analytics_consent` cookie. The footer's analytics settings let visitors change their choice. Withdrawing consent clears the site's Analytics cookies and disables further collection in the current tab and in other open tabs when they receive the updated choice.
+The shared cookie, `pocketrts_analytics_consent_v2`, stores the plain value `granted` or `denied` for one year on the `pocketrts.com` domain with `Path=/`, `SameSite=Lax`, and `Secure` on HTTPS. A deployment without a matching shared domain keeps the choice on the current host and prompts for that site alone. When the shared cookie is absent, the homepage carries forward a prior host-only refusal and asks a visitor who previously allowed Analytics to choose again.
+
+Visitors can change their choice at any time in Analytics settings on any participating site. On the main site, the setting is in the footer. Open tabs pick up a changed choice while visible or when the visitor returns to them. Withdrawing consent stops collection and clears accessible Analytics cookies in each tab as it applies the updated choice.
 
 ## Homepage sections
 

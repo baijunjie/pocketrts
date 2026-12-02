@@ -15,6 +15,8 @@ Where the code lives and what each part is for. pnpm workspace (`pnpm-workspace.
 
 The four demo apps import their shared page layout, colors, typography, and focus styles from [`apps/demo-theme.css`](../apps/demo-theme.css).
 
+[`apps/brand.json`](../apps/brand.json) defines the canonical brand name and its localized variants. The homepage, netplay demo, and lockstep demo read this configuration.
+
 ## Packages
 
 | Module | Responsibility |

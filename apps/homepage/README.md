@@ -23,7 +23,7 @@ On pushes to `main`, the [GitHub Pages workflow](../../.github/workflows/pages.y
 
 ## Public build settings
 
-The committed [`.env`](.env) supplies the official site's public Google Analytics ID and the embedded netplay demo's signaling URL and Turnstile site key. [`.env.example`](.env.example) describes each setting. Nuxt loads the Analytics ID during generation and initializes Analytics only after consent. The demo build script reads the signaling settings from the same file.
+The committed [`.env`](.env) supplies the official site's public settings. [`.env.example`](.env.example) describes each setting. Nuxt reads `NUXT_PUBLIC_GTAG_ID` and `NUXT_PUBLIC_ANALYTICS_COOKIE_DOMAIN` during generation. The official build uses the same Google Analytics Measurement ID as Pocket War and shares consent under `pocketrts.com`. An empty domain or a host outside the configured domain uses a host-only cookie. The demo build script reads the signaling URL and Turnstile site key from the same file.
 
 Shell variables override the file for a single build. When switching to a different signaling URL through the shell, also supply its Turnstile site key if it requires tickets. The [Worker secret example](../signal/.env.secret.example) lists the separate server credentials.
 
@@ -38,9 +38,10 @@ Shell variables override the file for a single build. When switching to a differ
 | `app/layouts/default.vue` | Shared page frame: skip link, header, footer |
 | `app/components/` | `SiteHeader` (navigation and language picker), `BrandMark` (the logo, used in the header and footer), `BattleMap` (the hero illustration) and `GameShowcase` (the Pocket War showcase section) |
 | `app/composables/`, `app/plugins/` | Page metadata and structured data for both routes, plus the remembered-language cookie and the client plugin that restores it on the root URL |
+| `app/composables/useAnalyticsConsent.ts`, `app/plugins/analytics-consent.client.ts`, `app/components/AnalyticsConsent.vue` | Analytics consent state, client-side restoration, and the localized prompt |
 | `app/assets/css/main.css` | Shared site styles and homepage styles |
 | `shared/locales.ts` | The single list of supported languages and their URL helpers; language selection, the pre-rendered routes and the sitemap all derive from it |
-| `shared/site.ts` | Site identity (name, origin, operator, the Pocket War entry) and the ordered vision principles and FAQ items, shared by the page, the SEO data and the agent documents |
+| `shared/site.ts` | Site identity (brand, origin, operator, the Pocket War entry), brand formatting helpers, and the ordered vision principles and FAQ items shared by the page, SEO data, and agent documents |
 | `shared/packages.ts` | Catalog entries and their demo associations, used by the page, structured data and Markdown generator |
 | `i18n/locales/<code>.ts` | One translation object per language (navigation, accessibility labels, search and sharing metadata, page copy); `en.ts` defines the full set of keys |
 | `modules/agent-documents.ts` | Nuxt module that builds the Markdown pages, `llms.txt`, `llms-full*.txt` and `sitemap.md` from the translations and shared site and package data, and publishes them as static assets |
@@ -48,8 +49,8 @@ Shell variables override the file for a single build. When switching to a differ
 | `public/` | Static assets including icons, `CNAME`, battle artwork, and one share card per language (`og-image-<code>.png`) |
 | `scripts/build-demos.mjs` | Runs before `dev`, `generate`, and `build`. Builds `apps/netplay-demo`, `apps/lockstep-demo`, `apps/determinism-demo`, and `apps/grid-demo` with Vite. All four builds must succeed. Nitro serves their output from `.demo-build/<name>/` at `/demos/<name>/` |
 | `scripts/check-seo.py` | Checks the generated `.output/public/` against what Pages will serve (locale list taken from `i18n/locales/`) |
-| `scripts/generate-share-cards.mjs` | Renders the per-language share cards into `public/` with a local Chromium |
-| `scripts/preview.py` | Serves `.output/public/` locally, answering misses with `404.html` |
+| `scripts/generate-share-cards.mjs` | Renders the per-language share cards into `public/` with a local Chromium and the wordmark from `shared/site.ts` |
+| `scripts/preview.py` | Serves `.output/public/` locally, answering misses with `404.html`. It reads `apps/brand.json` for the startup message |
 
 ## Interfaces shared inside the app
 
@@ -62,4 +63,5 @@ Shell variables override the file for a single build. When switching to a differ
 ## Design notes
 
 - A new language is a `shared/locales.ts` entry plus its `i18n/locales/<code>.ts`; the agent-documents module fails the build when a locale lacks any key or has an empty string for one that `en.ts` has.
+- Keep brand names in [`apps/brand.json`](../brand.json). Locale messages use the named parameter `{siteName}` for the canonical name or `{localizedSiteName}` for a localized variant with the canonical name as the fallback. The Vue pages and the agent-documents module share the values provided by `shared/site.ts`.
 - The module reads the locale files itself at build time rather than through the Nuxt runtime, so the Markdown output and the visible page are generated from the same translations and shared catalog and site definitions.

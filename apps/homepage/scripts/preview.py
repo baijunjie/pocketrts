@@ -1,10 +1,12 @@
 """Serve the Pages artifact locally, including its branded 404 response."""
 import argparse
+import json
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-public = Path(__file__).resolve().parents[1] / ".output/public"
+homepage = Path(__file__).resolve().parents[1]
+public = homepage / ".output/public"
 
 
 class PagesHandler(SimpleHTTPRequestHandler):
@@ -40,5 +42,6 @@ if __name__ == "__main__":
         parser.error("Run pnpm generate before starting the preview.")
     handler = partial(PagesHandler, directory=str(public))
     with ThreadingHTTPServer((args.bind, args.port), handler) as server:
-        print(f"Pocket RTS preview: http://{args.bind}:{args.port}/", flush=True)
+        brand_name = json.loads((homepage.parent / "brand.json").read_text(encoding="utf-8"))["name"]
+        print(f"{brand_name} preview: http://{args.bind}:{args.port}/", flush=True)
         server.serve_forever()

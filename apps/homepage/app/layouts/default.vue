@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { PhArrowUp } from '@phosphor-icons/vue'
-import { site } from '~~/shared/site'
+import { site, siteNameParams } from '~~/shared/site'
 import { repository } from '~~/shared/packages'
 
-const { t } = useI18n()
+const { locale, t } = useI18n()
 const localePath = useLocalePath()
 const menuOpen = ref(false)
 const { open, reopen } = useAnalyticsConsent()
@@ -18,7 +18,7 @@ const { open, reopen } = useAnalyticsConsent()
     <footer :inert="menuOpen">
       <div class="shell foot">
         <div class="footer-brand">
-          <a :href="localePath('/') + '#top'" :aria-label="t('home')"><BrandMark /></a>
+          <a :href="localePath('/') + '#top'" :aria-label="t('home', siteNameParams(locale))"><BrandMark /></a>
           <small dir="ltr">© {{ site.copyrightYear }} {{ site.operator }}</small>
         </div>
         <div class="footer-actions">

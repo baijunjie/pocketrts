@@ -1,10 +1,30 @@
+import brand from '../../brand.json' with { type: 'json' }
+
 export const site = {
-  name: 'Pocket RTS',
+  name: brand.name,
   origin: 'https://pocketrts.com',
   operator: 'BaiJunjie',
   copyrightYear: 2026,
   email: 'bjj19851010@gmail.com',
   game: { name: 'Pocket War', url: 'https://war.pocketrts.com/' },
+}
+
+const localizedNames: Partial<Record<string, string>> = brand.localizedNames
+const lastSpace = site.name.lastIndexOf(' ')
+
+export const siteWordmark = {
+  name: lastSpace < 0 ? site.name : site.name.slice(0, lastSpace),
+  accent: lastSpace < 0 ? '' : site.name.slice(lastSpace + 1),
+}
+
+export function siteNameParams(locale: string) {
+  return { siteName: site.name, localizedSiteName: localizedNames[locale] ?? site.name }
+}
+
+export function formatSiteName(message: string, locale: string) {
+  const { siteName, localizedSiteName } = siteNameParams(locale)
+  return message.replace(/\{(?:siteName|localizedSiteName)\}/g,
+    token => token === '{siteName}' ? siteName : localizedSiteName)
 }
 
 export const principles = [

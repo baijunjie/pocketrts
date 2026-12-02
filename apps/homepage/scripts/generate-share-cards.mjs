@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { locales } from '../shared/locales.ts'
-import { site } from '../shared/site.ts'
+import { site, siteWordmark } from '../shared/site.ts'
 
 const assets = new URL('../public/', import.meta.url)
 async function dataUrl(file, type) {
@@ -24,22 +24,23 @@ try {
   em{display:block;font-style:normal}.genre{font-size:21px;color:#ccdfbf}.domain{font:20px monospace;color:#cdd3ca}
   .art{height:100%;min-height:0;width:100%;object-fit:cover}
   :lang(ar) h1,:lang(th) h1,:lang(hi) h1{line-height:1.4;letter-spacing:normal}
-  </style><main><article><header dir="ltr"><img src="${handheld}"><span>Pocket<b>RTS</b></span></header>
+  </style><main><article><header dir="ltr"><img src="${handheld}"><span><span></span><b></b></span></header>
   <section><span class="genre"></span><h1><span></span><em></em></h1></section><span class="domain"></span>
   </article><img class="art" src="${battle}"></main>`)
   for (const { code, file, dir } of locales) {
     const { default: copy } = await import(new URL('../i18n/locales/' + file, import.meta.url))
-    await page.evaluate(async ({ code, dir, copy, host }) => {
+    await page.evaluate(async ({ code, dir, copy, host, wordmark }) => {
       const root = document.documentElement
       root.lang = code
       root.dir = dir
       for (const [selector, value] of Object.entries({
+        'header > span > span': wordmark.name, 'header b': wordmark.accent,
         '.genre': copy.genre, 'h1 span': copy.headline, 'h1 em': copy.accent, '.domain': host,
       })) document.querySelector(selector).textContent = value
       await document.fonts.ready
       await Promise.all([...document.images].map(img => img.decode()))
       if (document.querySelector('article').scrollHeight > 622) throw Error(code + ': card text overflows')
-    }, { code, dir, copy, host: new URL(site.origin).hostname })
+    }, { code, dir, copy, host: new URL(site.origin).hostname, wordmark: siteWordmark })
     await page.screenshot({ path: fileURLToPath(new URL('og-image-' + code + '.png', assets)) })
   }
 } finally {

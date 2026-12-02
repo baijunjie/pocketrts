@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { PhCheck, PhCaretDown, PhGlobe, PhList, PhX } from '@phosphor-icons/vue'
 import type { LocaleCode } from '~~/shared/locales'
+import { siteNameParams } from '~~/shared/site'
 const { t, locale, locales, localeProperties } = useI18n()
 const localePath = useLocalePath()
 const switchLocalePath = useSwitchLocalePath()
@@ -57,7 +58,7 @@ watch(() => route.fullPath, close)
 <template>
   <header ref="header" class="site-header" @keydown.esc="closeOnEscape" @focusout="!header?.contains($event.relatedTarget as Node) && close()">
     <div class="shell header-inner">
-      <a :href="localePath('/') + '#top'" :aria-label="t('home')"><BrandMark /></a>
+      <a :href="localePath('/') + '#top'" :aria-label="t('home', siteNameParams(locale))"><BrandMark /></a>
       <div class="nav-wrap">
         <nav id="site-nav" ref="nav" :aria-label="t('menu')" :class="{ visible: menuOpen }">
           <a :href="localePath('/') + '#games'" @click="goToSection('games')">{{ t('games') }}</a>

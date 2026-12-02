@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { posix } from 'node:path';
 import { defaultClientConditions, defineConfig } from 'vite';
+import brand from '../brand.json' with { type: 'json' };
 
 /** Hash of the given directories and files, by POSIX relative path (independent of OS and checkout location); dot files skipped. */
 function sourceHash(root: string, entries: string[]): string {
@@ -28,7 +29,7 @@ function sourceHash(root: string, entries: string[]): string {
 }
 
 export default defineConfig(({ command }) => {
-  const define: Record<string, string> = {};
+  const define: Record<string, string> = { 'import.meta.env.VITE_SITE_NAME': JSON.stringify(brand.name) };
   if (command === 'build' && !process.env.VITE_BUILD_VERSION) {
     const version = sourceHash('../..', ['apps/netplay-demo/src', 'packages/net/src', 'pnpm-lock.yaml']);
     define['import.meta.env.VITE_BUILD_VERSION'] = JSON.stringify(version);

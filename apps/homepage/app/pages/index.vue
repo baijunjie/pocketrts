@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { PhArrowDown, PhArrowRight, PhCursorClick, PhFlagPennant, PhDeviceMobile, PhUsersThree } from '@phosphor-icons/vue'
-import { principles, questions } from '~~/shared/site'
-const { t } = useI18n()
+import { principles, questions, siteNameParams } from '~~/shared/site'
+const { locale, t } = useI18n()
 useSitePageSeo('home')
 const icons = { easy: PhCursorClick, mobile: PhDeviceMobile, friends: PhUsersThree }
 </script>
@@ -31,7 +31,7 @@ const icons = { easy: PhCursorClick, mobile: PhDeviceMobile, friends: PhUsersThr
     <section class="section shell faq" aria-labelledby="faq-title">
       <div class="section-heading"><h2 id="faq-title">{{ t('faq') }}</h2><span class="rule"/></div>
       <details v-for="item in questions" :key="item.question">
-        <summary>{{ t(item.question) }}</summary><p>{{ t(item.answer) }}</p>
+        <summary>{{ t(item.question, siteNameParams(locale)) }}</summary><p>{{ t(item.answer) }}</p>
       </details>
     </section>
   </div>

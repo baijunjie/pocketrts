@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
 import { defaultLocale, homePath, locales, markdownPath } from '../shared/locales'
-import { principles, questions, site } from '../shared/site'
+import { formatSiteName, principles, questions, site } from '../shared/site'
 import { packages, repository } from '../shared/packages'
 import english from '../i18n/locales/en'
 
@@ -29,16 +29,18 @@ export default defineNuxtModule({
   async setup(_options, nuxt) {
     const root = nuxt.options.rootDir
     const directory = resolve(nuxt.options.buildDir, 'agent-documents')
-    nuxt.options.watch.push(/i18n\/locales\/[^/]+\.ts$/)
+    nuxt.options.watch.push(/i18n\/locales\/[^/]+\.ts$/, resolve(root, '../brand.json'))
     const ordered = [...locales.filter(l => l.code === defaultLocale), ...locales.filter(l => l.code !== defaultLocale)]
     const pages = await Promise.all(ordered.map(async locale => {
       const file = pathToFileURL(resolve(root, 'i18n/locales', locale.file))
       file.searchParams.set('mtime', String((await stat(file)).mtimeMs))
-      const { default: copy }: { default: Copy } = await import(file.href)
+      const { default: messages }: { default: Copy } = await import(file.href)
+      const copy = { ...messages }
       for (const key of Object.keys(english) as (keyof Copy)[]) {
-        if (typeof copy[key] !== 'string' || !copy[key].trim()) {
+        if (typeof messages[key] !== 'string' || !messages[key].trim()) {
           throw new Error(`Missing translation for ${locale.code}: ${key}`)
         }
+        copy[key] = formatSiteName(messages[key], locale.code)
       }
       const canonical = site.origin + homePath(locale.code)
       const md = markdownPath(locale.code)
@@ -82,7 +84,7 @@ export default defineNuxtModule({
     const files = new Map([
       ['llms.txt', overview],
       ['llms-full.txt', [header(en.copy), ...pages.map(p => p.part)].join('\n\n')],
-      ['sitemap.md', ['# Pocket RTS — Markdown sitemap', ...pages.map(p =>
+      ['sitemap.md', [`# ${site.name} — Markdown sitemap`, ...pages.map(p =>
         `## ${p === en ? 'Root' : p.code}\n- [${p.copy.seoTitle}](${site.origin}${p.md})\n- [${p.copy.packagesTitle}](${site.origin}${p.packageMd})`)].join('\n\n')],
     ])
     for (const p of pages) {

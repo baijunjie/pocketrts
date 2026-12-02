@@ -1,6 +1,6 @@
 import { defineLink } from '@unhead/vue'
 import { homePath, locales, markdownPath } from '~~/shared/locales'
-import { principles, questions, site } from '~~/shared/site'
+import { principles, questions, site, siteNameParams } from '~~/shared/site'
 import { packages } from '~~/shared/packages'
 
 export function useSitePageSeo(page: 'home' | 'packages') {
@@ -10,8 +10,10 @@ export function useSitePageSeo(page: 'home' | 'packages') {
   const isHome = page === 'home'
   const home = computed(() => site.origin + homePath(active.value.code))
   const canonical = computed(() => home.value + (isHome ? '' : 'packages/'))
-  const title = () => isHome ? t('seoTitle') : t('packagesTitle') + ' · ' + site.name
-  const description = () => t(isHome ? 'description' : 'packagesIntro')
+  const brand = computed(() => siteNameParams(locale.value))
+  const title = () => isHome ? t('seoTitle', brand.value) : t('packagesTitle') + ' · ' + site.name
+  const siteDescription = () => t('description', brand.value)
+  const description = () => isHome ? siteDescription() : t('packagesIntro')
   const image = computed(() => site.origin + '/og-image-' + active.value.code + '.png')
   const imageAlt = computed(() => [site.name, t('headline') + ' ' + t('accent'), t('mapAlt')].join(' — '))
   useSeoMeta({
@@ -31,13 +33,13 @@ export function useSitePageSeo(page: 'home' | 'packages') {
     const graph = [
       { '@type': 'Person', '@id': identity, name: site.operator, email: site.email, url: site.origin + '/' },
       { '@type': 'WebSite', '@id': website, url: home.value, name: site.name,
-        description: t('description'), inLanguage: current.code, publisher: { '@id': identity } },
+        description: siteDescription(), inLanguage: current.code, publisher: { '@id': identity } },
       ...(isHome ? [
         { '@type': 'FAQPage', '@id': canonical.value + '#webpage', url: canonical.value,
-          name: t('seoTitle'), description: t('description'), inLanguage: current.code,
+          name: title(), description: siteDescription(), inLanguage: current.code,
           isPartOf: { '@id': website }, about: { '@id': game },
           mainEntity: questions.map(({ question, answer }) => ({
-            '@type': 'Question', name: t(question), acceptedAnswer: { '@type': 'Answer', text: t(answer) },
+            '@type': 'Question', name: t(question, brand.value), acceptedAnswer: { '@type': 'Answer', text: t(answer) },
           })),
           hasPart: { '@type': 'ItemList', name: t('visionTitle'), itemListElement: principles.map(({ key }, i) => ({
             '@type': 'ListItem', position: i + 1, name: t(key),
