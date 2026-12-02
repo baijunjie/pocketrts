@@ -138,6 +138,16 @@ export function marchRules(scale: number, overrides: Partial<Omit<MarchRules, 's
   return { ...rules, ...overrides };
 }
 
+/** Physical edges of a local passage, measured from the query point in world units. */
+export interface MarchCrossSection {
+  /** Unit vector across the passage. Either orientation is valid. */
+  axisX: number;
+  axisY: number;
+  /** Non-negative distances to the edges along and against the axis, before padding or member radii. Infinity means open. */
+  positive: number;
+  negative: number;
+}
+
 /**
  * The map as one group of marchers sees it. A game with several movement layers (sides with different gates, say)
  * gives one ground per layer. Cells are numbered row-major, `cell = y × w + x`.
@@ -152,11 +162,18 @@ export interface MarchGround {
   /** The cell holding a world position. */
   cellAt(x: number, y: number): number;
   /**
-   * Nobody can stand in the cell: narrow places are measured against solid cells, and the column never starts on
-   * one. Every blocked cell is solid; a game may have solid cells that can be walked over (a wall top, say).
+   * Solid for cell-based width measurements, forming up and trail checks. Every blocked cell is solid; a game may have solid cells that can be walked over (a wall top, say).
    */
   solid(cell: number): boolean;
-  /** The cell cannot be walked into: the probe never steps onto it. */
+  /** Local cross-section at a trail point travelling along (tx, ty). Return undefined to measure the solid cells. */
+  crossSection?(x: number, y: number, tx: number, ty: number): MarchCrossSection | undefined;
+  /**
+   * Optional world-space obstruction test for a probe step, including steps inside one cell and the final step
+   * to the goal. A zero-length step tests a point when forming up or rechecking the trail. Return undefined to use
+   * the ordinary cell rules here. Keep this consistent with standable, lineBlocked and lineReach, including gates.
+   */
+  probeBlocked?(ax: number, ay: number, bx: number, by: number): boolean | undefined;
+  /** The cell cannot be walked into under the cell-based probe rules. */
   blocked(cell: number): boolean;
   /** Whether a member may step from a cell to a neighbouring one (both passable). */
   canStep(from: number, to: number): boolean;
@@ -167,7 +184,7 @@ export interface MarchGround {
   /** Whether the straight walk between two points is blocked, and how much of it is clear (1 = all of it). */
   lineBlocked(ax: number, ay: number, bx: number, by: number): boolean;
   lineReach(ax: number, ay: number, bx: number, by: number): number;
-  /** Whether a member can stand at a point (inside the map, on a passable cell). */
+  /** Whether a member can stand at this world position, including any subcell terrain. */
   standable(x: number, y: number): boolean;
   /** The flow field towards a cell, and finishing its search at once. */
   field(cell: number): FlowField;

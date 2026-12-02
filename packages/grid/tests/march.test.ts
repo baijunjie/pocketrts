@@ -193,6 +193,25 @@ describe('chokeAt', () => {
     expect([c.ax, c.ay]).toEqual([0, 1]);
   });
 
+  it('orients a supplied cross-section in both directions, including an open side or a local fallback', () => {
+    const game = new Game(gate(30, [29]), 40, mid(10), mid(29));
+    const gr = game.gr, g = march(200, M);
+    const section = { axisX: 0.6, axisY: 0.8, negative: 10, positive: 40 };
+    gr.crossSection = x => x >= mid(30) ? section : undefined;
+    chokeAt(gr, g, M, mid(30), mid(29), 0.8, -0.6);
+    expect(CHOKE).toEqual({ L: 9, R: 39, ax: 0.6, ay: 0.8, has: 1 });
+    chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6);
+    expect(CHOKE).toEqual({ L: 39, R: 9, ax: -0.6, ay: -0.8, has: 1 });
+    section.negative = Infinity;
+    chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6);
+    expect([CHOKE.L, CHOKE.R, CHOKE.has]).toEqual([39, 206, 0]);
+    section.positive = Infinity;
+    chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6);
+    expect(CHOKE).toEqual({ L: g.open, R: g.open, ax: 0, ay: 0, has: 0 });
+    chokeAt(gr, g, M, mid(10), mid(29), 1, 0);
+    expect(CHOKE).toEqual({ L: g.open, R: g.open, ax: 0, ay: 0, has: 0 });
+  });
+
   it('is not a narrow place with an obstacle on one side only, or one that leaves the wing tip free', () => {
     const oneSide: number[][] = [];
     for (let x = 1; x < N - 1; x++) oneSide.push([x, 27]);
@@ -338,8 +357,12 @@ describe('a march over open ground', () => {
 });
 
 describe('a march through a gate', () => {
-  const through = (): Game => {
+  const through = (fallback = false): Game => {
     const game = new Game(gate(30, [28, 29, 30]), 40, mid(10), mid(29));
+    if (fallback) {
+      game.gr.crossSection = () => undefined;
+      game.gr.probeBlocked = () => undefined;
+    }
     game.order(mid(50), mid(29));
     return game;
   };
@@ -400,8 +423,8 @@ describe('a march through a gate', () => {
     expect([g.arrived, g.alive]).toEqual([true, false]);
   });
 
-  it('gives a fixed result: the hash of a march through a gate does not change', () => {
-    const game = through(), g = game.g;
+  it.each([false, true])('preserves the fixed gate march hash (local fallback=%s)', fallback => {
+    const game = through(fallback), g = game.g;
     const h = new Hasher();
     game.run(1200, () => {
       if (game.tick % 20) return;
@@ -713,6 +736,42 @@ describe('rerouteMarch', () => {
     game.run(2000);
     expect(g.arrived).toBe(true);
     expect([g.x, g.y]).toEqual([mid(45), mid(50)]);
+  });
+});
+
+describe('world-space probe steps', () => {
+  it.each([mid(30), mid(50) - 0.2])('stays behind a gate at x=%s when it closes after the probe passes', gateX => {
+    const game = new Game(plain(N), 8, mid(10), mid(29));
+    let closed = false;
+    game.gr.probeBlocked = (ax, _ay, bx) => closed && Math.min(ax, bx) < gateX + 0.2 && Math.max(ax, bx) >= gateX;
+    game.gr.lineBlocked = (ax, ay, bx, by) => !!game.gr.probeBlocked!(ax, ay, bx, by);
+    game.gr.barred = () => closed;
+    const g = game.order(mid(50), mid(29));
+    while (!g.pDone && g.px < gateX + M.trailStep && game.tick < 1200) game.step();
+    expect(g.px).toBeGreaterThan(gateX);
+    expect(g.x).toBeLessThan(gateX);
+    closed = true;
+    game.run(240, () => expect(g.x).toBeLessThan(gateX));
+    closed = false;
+    game.run(1200);
+    expect(g.arrived).toBe(true);
+  });
+
+  it('waits at a subcell gate on the final step and reaches the goal after it opens', () => {
+    const game = new Game(plain(N), 1, mid(10), mid(10));
+    const x = mid(10), y = mid(10), goal = x + 1;
+    game.ux[0] = x;
+    game.uy[0] = y;
+    let closed = true;
+    game.gr.probeBlocked = (ax, _ay, bx) => closed && ax < x + 0.5 && bx >= x + 0.5;
+    game.gr.lineBlocked = (ax, ay, bx, by) => !!game.gr.probeBlocked!(ax, ay, bx, by);
+    game.gr.barred = () => closed;
+    const g = game.order(goal, y);
+    game.run(12);
+    expect([g.pDone, g.pBarred, g.px]).toEqual([false, true, x]);
+    closed = false;
+    game.run(30);
+    expect([g.pDone, g.pBarred, g.px]).toEqual([true, false, goal]);
   });
 });
 

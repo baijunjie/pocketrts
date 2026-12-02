@@ -111,6 +111,22 @@ function wallRuns(gr: MarchGround, g: March, M: MarchRules, x: number, y: number
  */
 export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, tx: number, ty: number): void {
   chokeClear(g);
+  const section = gr.crossSection?.(x, y, tx, ty);
+  if (section) {
+    const { axisX, axisY, positive, negative } = section;
+    const forward = -ty * axisX + tx * axisY >= 0;
+    const r = forward ? positive : negative, l = forward ? negative : positive;
+    if (r === Infinity && l === Infinity) return;
+    // An unbounded wing has room for a whole rank to shift away from the other edge.
+    const unbounded = M.flank ? g.open : g.open + g.width / 2;
+    CHOKE.R = r === Infinity ? unbounded : Math.max(0, r - M.chokePad);
+    CHOKE.L = l === Infinity ? unbounded : Math.max(0, l - M.chokePad);
+    if (r + l >= g.width * M.narrow) return;
+    CHOKE.ax = forward ? axisX : -axisX;
+    CHOKE.ay = forward ? axisY : -axisY;
+    CHOKE.has = 1;
+    return;
+  }
   let best = g.width * M.narrow;
   for (let a = 0; a < AXES.length; a += 2) {
     const ux = AXES[a], uy = AXES[a + 1];

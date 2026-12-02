@@ -87,3 +87,10 @@ details {
 code {
   font-size: 0.9em;
 }
+
+#crossing-controls:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}

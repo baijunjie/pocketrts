@@ -275,6 +275,8 @@ export function routeCut(gr: MarchGround, g: March, M: MarchRules): boolean {
   if (g.lead < g.rec) return false;
   const k = ((g.lead - g.rec) / M.trailStep) | 0;
   if (k >= g.cap) return false;
-  const c = g.trail[pt(g, k) + T_CELL];
-  return c >= 0 && gr.solid(c);
+  const o = pt(g, k), c = g.trail[o + T_CELL];
+  if (c < 0) return false;
+  const x = g.trail[o], y = g.trail[o + 1];
+  return gr.probeBlocked?.(x, y, x, y) ?? gr.solid(c);
 }

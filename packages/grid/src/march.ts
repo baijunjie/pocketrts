@@ -9,7 +9,8 @@
  * Results are deterministic: the same calls with the same inputs give the same bits.
  */
 import { dmath, smooth } from '@pocketrts/determinism';
-import { DIR_HERE, DIRX, DIRY } from './dirs.js';
+import { nearestCell } from './cells.js';
+import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
 import type { FlowField } from './flowfield.js';
 import type { Formation } from './formation.js';
 import { FOLLOW, FOLLOW_APART, FOLLOW_SLOT, SLOT, marchFollow, marchRelease, marchSlot, rowsAt } from './marchSlots.js';
@@ -123,7 +124,7 @@ export function createMarch(marches: March[], gr: MarchGround, M: MarchRules, or
 function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, front: boolean): void {
   // The front rank must not start where nobody can stand
   const c0 = gr.cellAt(x, y);
-  if (gr.solid(c0)) {
+  if (gr.probeBlocked?.(x, y, x, y) ?? gr.solid(c0)) {
     const c = gr.nearestFree(c0, 20);
     x = (c % gr.w + 0.5) * gr.cellSize;
     y = (((c / gr.w) | 0) + 0.5) * gr.cellSize;
@@ -152,16 +153,17 @@ function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, 
     // have their places in or behind a wall
     const half = g.depth / 2, reach = gr.lineReach(x, y, x - hx * half, y - hy * half);
     const back = reach >= 1 ? half : Math.max(0, half * reach - gr.cellSize / 2);
-    if (back > 0 && !gr.blocked(gr.cellAt(x - hx * back, y - hy * back))) {
-      x -= hx * back;
-      y -= hy * back;
+    const bx = x - hx * back, by = y - hy * back;
+    if (back > 0 && !(gr.probeBlocked?.(x, y, bx, by) ?? gr.blocked(gr.cellAt(bx, by)))) {
+      x = bx;
+      y = by;
     }
     along = g.depth;
   } else if (!front) {
     // The front rank at the front of the column (where it can walk there): the column then stands round the centre
     const fwd = Math.min(g.depth / 2, dl - M.scale);
     const lx = x + hx * fwd, ly = y + hy * fwd;
-    if (fwd > 0 && !gr.blocked(gr.cellAt(lx, ly)) && !gr.lineBlocked(x, y, lx, ly)) {
+    if (fwd > 0 && !(gr.probeBlocked?.(x, y, lx, ly) ?? gr.blocked(gr.cellAt(lx, ly))) && !gr.lineBlocked(x, y, lx, ly)) {
       x = lx;
       y = ly;
     }
@@ -253,6 +255,18 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
   // turn round the corner on the spot
   const side = M.lookClear > 0 ? (laid ? wayAt(g, M) : g.width) * M.lookClear : 0;
   let c = cell, ok = false, wide = false;
+  // A real passage can overlap a blocked cell with no flow direction. Rejoin the field through a visible
+  // neighbour; its centre remains the aim if the following bend hides every point further down the route.
+  if (f.dirs[c] === DIR_NONE && gr.probeBlocked && gr.blocked(c) && gr.probeBlocked(x, y, x, y) === false) {
+    c = nearestCell(mw, gr.h, cell, 1, candidate => f.dirs[candidate] !== DIR_NONE && !gr.blocked(candidate)
+      && !gr.lineBlocked(x, y, (candidate % mw + 0.5) * T, (((candidate / mw) | 0) + 0.5) * T));
+    if (c !== cell) {
+      AIM.x = (c % mw + 0.5) * T;
+      AIM.y = (((c / mw) | 0) + 0.5) * T;
+      ok = true;
+    }
+  }
+  let inPassage = false;
   for (let k = 0; k < max; k++) {
     const dir = f.dirs[c];
     if (dir > 7) {
@@ -264,7 +278,27 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
       break;
     }
     c += DIRX[dir] + DIRY[dir] * mw;
-    const px = (c % mw + 0.5) * T, py = (((c / mw) | 0) + 0.5) * T;
+    let px = (c % mw + 0.5) * T, py = (((c / mw) | 0) + 0.5) * T;
+    let centered = false;
+    // A coarse route can alternate between the two edges of a straight passage. Aim down its measured middle
+    // wherever that shortcut is walkable. At junctions the ground can leave the waypoint to the field.
+    if (gr.crossSection) {
+      const d = dir & 1 ? Math.SQRT1_2 : 1;
+      const section = gr.crossSection(px, py, DIRX[dir] * d, DIRY[dir] * d);
+      if (section && section.negative + section.positive < g.width * M.narrow) {
+        const offset = (section.positive - section.negative) / 2;
+        const mx = px + section.axisX * offset, my = py + section.axisY * offset;
+        if (!gr.lineBlocked(x, y, mx, my)) {
+          px = mx;
+          py = my;
+          centered = true;
+        }
+      } else if (inPassage) {
+        // Keep the exit as the waypoint until it is within one cell. Looking past it draws a straight
+        // corridor towards whichever corner happens to reveal the next cell outside.
+        break;
+      }
+    }
     if ((px - x) ** 2 + (py - y) ** 2 > look * look) break;
     if (gr.lineBlocked(x, y, px, py)) break;
     if (side > 0) {
@@ -277,9 +311,14 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
     }
     AIM.x = px;
     AIM.y = py;
+    inPassage = centered && (px - x) ** 2 + (py - y) ** 2 > T * T;
     ok = true;
   }
   return ok;
+}
+
+function probeStepBlocked(gr: MarchGround, g: March, cell: number, nc: number, nx: number, ny: number): boolean {
+  return gr.probeBlocked?.(g.px, g.py, nx, ny) ?? (nc !== cell && (gr.blocked(nc) || !gr.canStep(cell, nc)));
 }
 
 /**
@@ -301,7 +340,7 @@ function probeMove(gr: MarchGround, g: March, M: MarchRules, dist: number, vref:
     const cell = ((g.py / T) | 0) * mw + ((g.px / T) | 0);
     const ddx = g.destX - g.px, ddy = g.destY - g.py;
     const dd = Math.sqrt(ddx * ddx + ddy * ddy);
-    if (dd <= step + M.scale) {
+    if (dd <= step + M.scale && !gr.probeBlocked?.(g.px, g.py, g.destX, g.destY)) {
       advance(gr, g, M, g.destX, g.destY, true);
       g.pDone = true;
       g.pBarred = false;
@@ -327,6 +366,9 @@ function probeMove(gr: MarchGround, g: March, M: MarchRules, dist: number, vref:
           tx = g.px + fdx * T;
           ty = g.py + fdy * T;
         }
+      } else if (dir === DIR_NONE && gr.probeBlocked && lookAhead(gr, g, M, f, cell)) {
+        tx = AIM.x;
+        ty = AIM.y;
       } else if (dir !== DIR_HERE && f.pending) return; // The route is not known here yet: wait
     }
     const ha = dmath.atan2(g.phy, g.phx);
@@ -350,13 +392,15 @@ function probeMove(gr: MarchGround, g: March, M: MarchRules, dist: number, vref:
     else ma += rest;
     let nx = g.px + dmath.cos(ma) * step, ny = g.py + dmath.sin(ma) * step;
     let nc = ((ny / T) | 0) * mw + ((nx / T) | 0);
-    if (nc !== cell && (gr.blocked(nc) || !gr.canStep(cell, nc)) && (fdx || fdy)) {
+    let blocked = probeStepBlocked(gr, g, cell, nc, nx, ny);
+    if (blocked && (fdx || fdy)) {
       // The shortcut ran into an obstacle: follow the flow field as it is
       nx = g.px + fdx * step;
       ny = g.py + fdy * step;
       nc = ((ny / T) | 0) * mw + ((nx / T) | 0);
+      blocked = probeStepBlocked(gr, g, cell, nc, nx, ny);
     }
-    if (nc !== cell && (gr.blocked(nc) || !gr.canStep(cell, nc))) {
+    if (blocked) {
       // No straight way: take the flow field from now on; where its route is barred, stop and wait
       if (!g.field) g.field = gr.field(g.destCell);
       else if (gr.barred(nc)) g.pBarred = true;
@@ -545,6 +589,10 @@ export function updateMarches(marches: March[], grounds: (layer: number) => Marc
     if (sp <= 0) continue;
     const step = sp * dt;
     if (g.pDone && !g.tail && g.lead <= step + M.scale) {
+      if (gr.probeBlocked?.(g.x, g.y, g.destX, g.destY)) {
+        anchor(gr, g, M, g.x, g.y, true);
+        continue;
+      }
       g.arrived = true;
       if (needTail(g, M)) {
         // Ranks behind have not passed the narrow place: the column stays and keeps leading; members leave one by one
@@ -574,9 +622,13 @@ export function updateMarches(marches: March[], grounds: (layer: number) => Marc
       else if (!g.pDone) probeMove(gr, g, M, adv, sp * wf);
     }
     if (!g.tail) g.blocked = g.pBarred && g.lead < M.scale;
+    const oldX = g.x, oldY = g.y;
     placeFront(g, M);
-    // The route the probe found has been closed since: form up again from where the front rank is now
-    if (!g.tail && df > 0 && routeCut(gr, g, M)) anchor(gr, g, M, g.x, g.y, true);
+    if (!g.tail && df > 0) {
+      // A gate narrower than the trail sampling interval can close behind the probe.
+      if (gr.probeBlocked?.(oldX, oldY, g.x, g.y)) anchor(gr, g, M, oldX, oldY, true);
+      else if (routeCut(gr, g, M)) anchor(gr, g, M, g.x, g.y, true);
+    }
     rowsAt(g, M, g.lead, g.rowB, g.rowLen, g.rowE);
   }
 }

@@ -3,6 +3,7 @@
  * maps. No DOM here.
  */
 import { chamferDistance, ringChain, stepCells } from '@pocketrts/grid';
+import { onBankOrDeck } from './crossing.js';
 import { RNG } from '@pocketrts/determinism';
 
 export const W = 72, H = 44, CELL = 16;
@@ -143,6 +144,15 @@ export const MAPS: readonly MapPreset[] = [
       rect(58, 7, 59, 42, 'wall');
       rect(36, 24, 41, 25, 'wall');
       rect(48, 14, 57, 20, 'mud');
+    },
+  },
+  {
+    id: 'crossing',
+    name: 'Diagonal crossing',
+    paint() {
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+        if (!onBankOrDeck(x, y) || !onBankOrDeck(x + 1, y) || !onBankOrDeck(x, y + 1) || !onBankOrDeck(x + 1, y + 1)) setCell(x, y, 'wall');
+      }
     },
   },
   { id: 'open', name: 'Open field', paint() {} },

@@ -36,6 +36,23 @@
       <fieldset>
         <legend>Settings</legend>
         <label class="wide">Map <select id="preset"></select></label>
+        <div id="crossing-controls" hidden>
+          <label>Angle
+            <select id="crossing-angle">
+              <option value="0">0°</option>
+              <option value="-20" selected>20°</option>
+              <option value="-44.12">44°</option>
+            </select>
+          </label>
+          <label class="wide">Ground model
+            <select id="crossing-mode">
+              <option value="cells">Cells only</option>
+              <option value="movement">Exact movement only</option>
+              <option value="section" selected>Exact movement and width</option>
+            </select>
+          </label>
+          <button id="reverse" type="button">Reverse crossing</button>
+        </div>
         <label class="wide">Formation
           <select id="formation">
             <option value="line" selected>Line</option>

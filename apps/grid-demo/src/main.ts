@@ -4,6 +4,7 @@
  */
 import { DIR_HERE, DIR_NONE, DIRX, DIRY, MARCH_POINT as TP, marchTrailAt, type FormationShape } from '@pocketrts/grid';
 import { block, CELL, cellAt, center, dist, H, MAPS, mud, setCell, W } from './map.js';
+import { cx, cy, dx, dy, halfLength, halfWidth, type CrossingMode } from './crossing.js';
 import * as sim from './sim.js';
 import { CLASSES } from './sim.js';
 import './style.css';
@@ -24,6 +25,12 @@ const show = {
 };
 const preset = $<HTMLSelectElement>('#preset');
 for (const m of MAPS) preset.add(new Option(m.name, m.id));
+const initialPreset = new URLSearchParams(location.search).get('map');
+if (initialPreset && MAPS.some(m => m.id === initialPreset)) preset.value = initialPreset;
+const crossingControls = $('#crossing-controls');
+const crossingMode = $<HTMLSelectElement>('#crossing-mode');
+const crossingAngle = $<HTMLSelectElement>('#crossing-angle');
+let reverse = false;
 const formation = $<HTMLSelectElement>('#formation');
 const budget = $<HTMLSelectElement>('#budget');
 const limit = $<HTMLInputElement>('#limit');
@@ -88,13 +95,33 @@ for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="too
 let loaded = '';
 /** Start over on the chosen preset map. */
 function loadMap(): void {
-  loaded = `${preset.value}/${budget.value}`;
-  sim.loadMap(preset.value, Number(budget.value));
+  const crossing = preset.value === 'crossing';
+  crossingControls.hidden = !crossing;
+  for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="tool"]')) {
+    radio.disabled = crossing && ['wall', 'mud', 'erase'].includes(radio.value);
+    if (radio.disabled && radio.checked) $<HTMLInputElement>('input[value="move"]').checked = true;
+  }
+  loaded = `${preset.value}/${budget.value}/${crossingMode.value}/${crossingAngle.value}`;
+  sim.loadMap(preset.value, Number(budget.value), crossingMode.value as CrossingMode, reverse, Number(crossingAngle.value));
   pathStart = pathGoal = -1;
   path = null;
-  say('');
+  const models: Record<CrossingMode, string> = {
+    cells: 'Movement and rank width follow the cells.',
+    movement: 'Units move on the deck. Ranks still use the cell widths.',
+    section: 'Units move on the deck. Ranks use its measured width and direction.',
+  };
+  say(crossing ? `${reverse ? 'Right to left' : 'Left to right'} at ${Math.abs(Number(crossingAngle.value))}°. The outline marks the 3.1-cell deck. ${models[crossingMode.value as CrossingMode]}` : '');
 }
-preset.addEventListener('change', loadMap);
+preset.addEventListener('change', () => {
+  reverse = false;
+  loadMap();
+});
+crossingMode.addEventListener('change', loadMap);
+crossingAngle.addEventListener('change', loadMap);
+$('#reverse').addEventListener('click', () => {
+  reverse = !reverse;
+  loadMap();
+});
 $('#reset').addEventListener('click', loadMap);
 
 // ---- Drawing ----
@@ -141,6 +168,23 @@ function draw(): void {
   }
   // Everything else in world units
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  if (preset.value === 'crossing') {
+    ctx.save();
+    ctx.translate(cx * CELL, cy * CELL);
+    ctx.transform(dx, dy, -dy, dx, 0, 0);
+    ctx.fillStyle = dark.matches ? 'rgba(103,232,249,0.18)' : 'rgba(14,116,144,0.15)';
+    ctx.beginPath();
+    ctx.rect(-halfLength * CELL, -halfWidth * CELL, 2 * halfLength * CELL, 2 * halfWidth * CELL);
+    ctx.fill();
+    const css = (window.devicePixelRatio || 1) / scale;
+    ctx.strokeStyle = dark.matches ? '#111' : '#fff';
+    ctx.lineWidth = Math.max(3, 3 * css);
+    ctx.stroke();
+    ctx.strokeStyle = dark.matches ? '#67e8f9' : '#0e586d';
+    ctx.lineWidth = Math.max(1.5, 1.5 * css);
+    ctx.stroke();
+    ctx.restore();
+  }
   const field = sim.field;
   if (show.flow.checked && field) {
     ctx.strokeStyle = p.arrow;
@@ -294,7 +338,7 @@ resize();
 addEventListener('pageshow', () => {
   limitOut.value = limit.value;
   sim.setFormation(formation.value as FormationShape);
-  if (loaded !== `${preset.value}/${budget.value}`) loadMap();
+  if (loaded !== `${preset.value}/${budget.value}/${crossingMode.value}/${crossingAngle.value}`) loadMap();
 });
 let last = performance.now(), acc = 0;
 function frame(now: number): void {
