@@ -4,6 +4,7 @@
   --lime: #b7ef77;
   --paper: #f7f7ef;
   --line: #ced1c6;
+  --analytics-consent-gap: max(16px, env(safe-area-inset-bottom));
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-family: 'Geist Variable', 'PingFang SC', 'Hiragino Sans', system-ui, sans-serif;
   color: var(--ink);
@@ -12,7 +13,6 @@
 * { box-sizing: border-box }
 html { scroll-behavior: smooth; scroll-padding-bottom: var(--analytics-consent-inset, 0px) }
 body, h1, h2, h3, p, figure { margin: 0 }
-body { padding-bottom: var(--analytics-consent-inset, 0px) }
 a { color: inherit; text-decoration: none }
 button { font: inherit; color: inherit; cursor: pointer }
 a:focus-visible, button:focus-visible { outline: 3px solid #4f9bc7; outline-offset: 5px }
@@ -158,16 +158,15 @@ html:is(:lang(ar), :lang(hi), :lang(th)) :is(h1, h2, h3, .genre, .status, figcap
 .footer-actions .github-link { min-width: 44px; min-height: 44px }
 .footer-actions button { background: none; border: 0; padding: 0; min-height: 44px }
 .analytics-consent {
-  position: fixed;
+  position: sticky;
   z-index: 8;
-  inset-inline: 16px;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: var(--analytics-consent-gap);
   display: grid;
   gap: 12px;
-  max-width: 540px;
+  width: min(540px, calc(100% - 32px));
   max-height: calc(100dvh - 40px);
   overflow: auto;
-  margin-inline: auto;
+  margin: 16px auto;
   padding: clamp(16px, 3vw, 24px);
   color: var(--ink);
   background: var(--paper);

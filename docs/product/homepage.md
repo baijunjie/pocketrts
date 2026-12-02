@@ -59,6 +59,8 @@ The homepage and the package catalog share these navigation controls:
 
 The homepage and package catalog ask visitors in their current language whether to allow Google Analytics. The prompt explains that Analytics uses cookies and sends usage data to Google, and it links to Google's privacy policy. The Google Analytics script loads only after the visitor allows it.
 
+While open, the prompt stays near the bottom of the viewport as visitors scroll. At the end of the page, it sits above the footer so the footer's links and controls remain reachable.
+
 The site remembers the decision for one year in the `pocketrts_analytics_consent` cookie. The footer's analytics settings let visitors change their choice. Withdrawing consent clears the site's Analytics cookies and disables further collection in the current tab and in other open tabs when they receive the updated choice.
 
 ## Homepage sections

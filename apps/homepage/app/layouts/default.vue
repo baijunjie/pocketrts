@@ -14,6 +14,7 @@ const { open, reopen } = useAnalyticsConsent()
     <a class="skip" href="#main" :inert="menuOpen">{{ t('skip') }}</a>
     <SiteHeader v-model:menu-open="menuOpen" />
     <main id="main" tabindex="-1" :inert="menuOpen"><slot /></main>
+    <AnalyticsConsent v-if="!menuOpen" />
     <footer :inert="menuOpen">
       <div class="shell foot">
         <div class="footer-brand">
@@ -31,6 +32,5 @@ const { open, reopen } = useAnalyticsConsent()
         </div>
       </div>
     </footer>
-    <AnalyticsConsent v-if="!menuOpen" />
   </div>
 </template>

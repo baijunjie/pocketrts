@@ -25,7 +25,6 @@ function answer(value: 'granted' | 'denied') {
   pressedUnfocused = false
 }
 
-// Keep focused content and the footer reachable above the fixed prompt.
 function clearInset() {
   resize?.disconnect()
   document.documentElement.style.removeProperty('--analytics-consent-inset')
@@ -35,8 +34,9 @@ watch(panel, (element) => {
   clearInset()
   if (!element) return
   resize = new ResizeObserver(() => {
-    const gap = window.innerHeight - element.getBoundingClientRect().bottom
-    document.documentElement.style.setProperty('--analytics-consent-inset', `${element.offsetHeight + 2 * gap}px`)
+    // Account for the part of the viewport the sticky prompt can cover when scrolling to a target.
+    document.documentElement.style.setProperty('--analytics-consent-inset',
+      `calc(${element.offsetHeight}px + var(--analytics-consent-gap))`)
   })
   resize.observe(element)
 })
