@@ -1,11 +1,19 @@
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
+import { parseEnv } from 'node:util'
 
 const apps = fileURLToPath(new URL('../../', import.meta.url))
 const output = resolve(apps, 'homepage/.demo-build')
+const defaults = parseEnv(await readFile(new URL('../.env', import.meta.url), 'utf8'))
+const signalUrlOverride = process.env.VITE_SIGNAL_URL
+const netplayEnv = {
+  ...process.env,
+  VITE_SIGNAL_URL: signalUrlOverride || defaults.VITE_SIGNAL_URL || '',
+  VITE_SIGNAL_TURNSTILE_SITE_KEY: process.env.VITE_SIGNAL_TURNSTILE_SITE_KEY ?? (signalUrlOverride ? '' : defaults.VITE_SIGNAL_TURNSTILE_SITE_KEY ?? ''),
+}
 await rm(output, { recursive: true, force: true })
 await mkdir(output, { recursive: true })
 
@@ -18,10 +26,6 @@ for (const name of ['netplay', 'lockstep', 'determinism', 'grid']) {
   execFileSync(process.execPath, [vite, 'build', '--base', '/demos/' + name + '/', '--outDir', resolve(output, name)], {
     cwd,
     stdio: 'inherit',
-    env: {
-      ...process.env,
-      VITE_SIGNAL_URL: process.env.VITE_SIGNAL_URL || 'wss://pocketrts-signal.bjj19851010.workers.dev',
-      VITE_SIGNAL_TURNSTILE_SITE_KEY: process.env.VITE_SIGNAL_TURNSTILE_SITE_KEY ?? (process.env.VITE_SIGNAL_URL ? '' : '0x4AAAAAAGcKT8C5c7_CHbgk'),
-    },
+    env: name === 'netplay' ? netplayEnv : process.env,
   })
 }

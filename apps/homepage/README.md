@@ -21,6 +21,12 @@ pnpm preview
 
 On pushes to `main`, the [GitHub Pages workflow](../../.github/workflows/pages.yml) generates the site, runs the release check, and deploys the resulting files.
 
+## Public build settings
+
+The committed [`.env`](.env) supplies the official site's public Google Analytics ID and the embedded netplay demo's signaling URL and Turnstile site key. [`.env.example`](.env.example) describes each setting. Nuxt loads the Analytics ID during generation and initializes Analytics only after consent. The demo build script reads the signaling settings from the same file.
+
+Shell variables override the file for a single build. When switching to a different signaling URL through the shell, also supply its Turnstile site key if it requires tickets. The [Worker secret example](../signal/.env.secret.example) lists the separate server credentials.
+
 ## Layout
 
 | Path | Role |

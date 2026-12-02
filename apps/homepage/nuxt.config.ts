@@ -7,12 +7,13 @@ import { site } from './shared/site'
 
 const demoDir = fileURLToPath(new URL('./.demo-build/', import.meta.url))
 const packageDemos = ['netplay', 'lockstep', 'determinism', 'grid'].filter(name => existsSync(resolve(demoDir, name, 'index.html')))
+const gtagId = process.env.NUXT_PUBLIC_GTAG_ID ?? ''
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-09-01',
   devtools: { enabled: false },
   modules: ['@nuxtjs/i18n', '@nuxtjs/robots', '@nuxtjs/sitemap', 'nuxt-gtag'],
-  gtag: { id: 'G-7SDVZD8N6N', initMode: 'manual', enabled: process.env.NODE_ENV === 'production' },
+  gtag: { id: gtagId, initMode: 'manual', enabled: process.env.NODE_ENV === 'production' && Boolean(gtagId) },
   site: { url: site.origin, name: site.name, trailingSlash: true },
   robots: {
     groups: [{
