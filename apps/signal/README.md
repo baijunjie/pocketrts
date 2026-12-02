@@ -35,7 +35,9 @@ Any change must keep these properties:
 | `src/node/server.ts` | Node entry: `createSignalServer({ games, trustProxy })`, one core per game; unknown games are upgraded and closed at once with `CLOSE.game` |
 | `src/node/config.ts`, `src/node/main.ts` | Node command line: registry from `--games` / `SIGNAL_GAMES`, `PORT`, `HOST`, `TRUST_PROXY` |
 | `src/worker/index.ts` | Cloudflare Workers entry routes ticket requests and admits WebSocket connections to each game's `Lobby` Durable Object. |
-| `src/worker/config.ts` | The committed game registry, limits and allowed page origins for the Worker. |
+| `.env` | The committed game registry, limits and allowed page origins for the Worker. |
+| `src/worker/config.ts` | Validates the bundled game registry and supplies it to the Worker. |
+| `scripts/worker-env.ts`, `scripts/run-worker.mjs` | Read the public registry and pass it to Wrangler for bundling into the Worker. |
 | `src/worker/tickets.ts` | Verifies Turnstile challenges, signs and validates connection tickets, and records their redemption. |
 | `wrangler.jsonc` | Cloudflare Workers deployment configuration and the `LOBBY` binding. |
 | `tsconfig.json`, `tsconfig.node.json`, `tsconfig.worker.json`, `tsconfig.test.json` | Typecheck configurations: core (plain ES2022), Node entry (Node types), Workers entry (Workers types), tests |
@@ -61,7 +63,7 @@ Any change must keep these properties:
 Missing fields use the defaults (`DEFAULT_GAME_LIMITS`). The service answers every `hello` with the game's resolved limits (`{ t: 'limits', limits }`), so clients do not need to hard-code them. Every limit must be a positive integer and `minPlayers` must not exceed `maxPlayers`. The Node entry validates outside input at startup. The Worker validates its bundled registry when the module loads. Global transport limits in `LIMITS` apply to every game.
 
 - Node entry: `--games <file>` (a JSON file) or the `SIGNAL_GAMES` environment variable (JSON). `--games` wins when both are given. With neither, the development default `{"demo":{}}` is used.
-- Worker: `src/worker/config.ts` supplies the committed registry, including the allowed page origin of each game.
+- Worker: `SIGNAL_WORKER_GAMES` in [`.env`](.env) supplies the committed registry and each game's allowed page origin. [`.env.example`](.env.example) shows the format. The build embeds the registry into the Worker bundle.
 
 ## Run locally
 
@@ -85,7 +87,7 @@ Node entry environment: `PORT` (default 8787), `HOST` (default `0.0.0.0`, so oth
 
 Cloudflare Workers Builds watches `baijunjie/pocketrts` on `main` for production releases of `pocketrts-signal`. It runs the build and deploy commands from the repository root. The service runs on a plan that supports SQLite-backed Durable Objects, including Workers Free.
 
-1. Set the game registry in `apps/signal/src/worker/config.ts`. Register each game's exact HTTPS origin and add its hostname to a managed Turnstile widget.
+1. Set the game registry in `apps/signal/.env`. Register each game's exact HTTPS origin and add its hostname to a managed Turnstile widget.
 2. Configure only the secrets listed in `apps/signal/.env.secret.example` under the Worker's Cloudflare runtime variables and secrets. Keep the actual values in Cloudflare. The public registry ships with the Worker and the public Turnstile site key ships with the browser client.
 3. Configure `pnpm --filter @pocketrts/signal run deploy` as the deploy command for the production branch.
 4. Each browser client passes the public widget site key to `turnstileSignalTicket(siteKey)` as `NetConfig.getSignalTicket`, alongside its existing `signalUrl` and `game`.

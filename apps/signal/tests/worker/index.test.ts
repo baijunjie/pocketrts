@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOSE, LIMITS, PING, PONG, SIGNAL_TICKET_PROTOCOL, type ServerMsg } from '@pocketrts/net/protocol';
+import { loadWorkerGames } from '../../scripts/worker-env.js';
 
 // Runtime classes: the Durable Object base class and WebSocket pairs (in-memory stand-ins here)
 vi.mock('cloudflare:workers', () => ({
@@ -100,6 +101,7 @@ class FakeResponse {
 
 beforeEach(() => {
   pairs = [];
+  vi.stubGlobal('__SIGNAL_WORKER_GAMES__', loadWorkerGames());
   vi.stubGlobal('WebSocketPair', FakePair);
   vi.stubGlobal('WebSocketRequestResponsePair', class { constructor(readonly request: string, readonly response: string) {} });
   vi.stubGlobal('Response', FakeResponse);

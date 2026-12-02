@@ -29,7 +29,7 @@ Example Node configuration:
 
 - Every limit must be a positive integer, no other fields are allowed, game ids must be valid, and `minPlayers` must not exceed `maxPlayers` after defaults.
 - Node: the registry comes from `--games <file>` (JSON file), else the `SIGNAL_GAMES` environment variable (JSON), else the development default `{"demo":{}}`. An invalid registry stops the service at startup.
-- Workers: the game allowlist, limits and origins are bundled from `apps/signal/src/worker/config.ts`. Changes take effect with a new Worker deployment. Runtime environment variables provide the Turnstile and ticket-signing secrets.
+- Workers: the game allowlist, limits and origins come from `SIGNAL_WORKER_GAMES` in `apps/signal/.env` and are bundled when the Worker is built. Changes take effect with a new Worker deployment. Runtime secret bindings provide the Turnstile and ticket-signing secrets.
 - Removing a game from the registry makes new connections follow the unregistered-game behavior described in "Lobbies per game".
 
 ## Deployed service

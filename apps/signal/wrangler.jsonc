@@ -14,5 +14,6 @@
   },
   // SQLite stores short-lived ticket redemptions. Room state lives in each connection's attachment.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }],
+  "secrets": { "required": ["TURNSTILE_SECRET", "SIGNAL_TICKET_SECRET"] },
   "observability": { "enabled": false }
 }

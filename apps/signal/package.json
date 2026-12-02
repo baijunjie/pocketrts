@@ -8,9 +8,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite-node --config vitest.config.ts src/node/main.ts --",
-    "dev:worker": "WRANGLER_BUILD_CONDITIONS=@pocketrts/source,workerd,worker,browser wrangler dev",
-    "deploy": "WRANGLER_BUILD_CONDITIONS=@pocketrts/source,workerd,worker,browser wrangler deploy",
-    "build": "pnpm run typecheck && WRANGLER_BUILD_CONDITIONS=@pocketrts/source,workerd,worker,browser wrangler deploy --dry-run --outdir dist",
+    "dev:worker": "node --experimental-strip-types scripts/run-worker.mjs dev",
+    "deploy": "node --experimental-strip-types scripts/run-worker.mjs deploy",
+    "build": "pnpm run typecheck && node --experimental-strip-types scripts/run-worker.mjs deploy --dry-run --outdir dist",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.test.json",
     "test": "vitest run --maxWorkers=2"
   },
