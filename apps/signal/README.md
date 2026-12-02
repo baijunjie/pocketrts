@@ -82,7 +82,7 @@ Node entry environment: `PORT` (default 8787), `HOST` (default `0.0.0.0`, so oth
 
 ## Deploy to Cloudflare
 
-Use the production branch configured in Cloudflare Workers Builds for production releases. The deploy command runs from the repository root. The service runs on a plan that supports SQLite-backed Durable Objects, including Workers Free.
+Cloudflare Workers Builds watches `baijunjie/pocketrts` on `main` for production releases of `pocketrts-signal`. It runs the build and deploy commands from the repository root. The service runs on a plan that supports SQLite-backed Durable Objects, including Workers Free.
 
 1. Set `vars.GAMES` and `vars.SIGNAL_ORIGINS` in `apps/signal/wrangler.jsonc`. Register each game's exact HTTPS origin and add its hostname to a managed Turnstile widget.
 2. Configure the runtime Worker secrets `TURNSTILE_SECRET` (the widget's secret key) and `SIGNAL_TICKET_SECRET` (at least 32 random bytes, for example from `openssl rand -hex 32`) in Cloudflare.
