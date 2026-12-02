@@ -11,6 +11,7 @@ from urllib.parse import urljoin, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / ".output/public"
 ORIGIN = "https://" + (PUBLIC / "CNAME").read_text().strip()
+REPOSITORY = "https://github.com/baijunjie/pocketrts"
 codes = sorted(p.stem for p in (ROOT / "i18n/locales").glob("*.ts"))
 urls = {code: ORIGIN + ("/" if code == "en" else f"/{code}/") for code in codes}
 alternates = {**urls, "x-default": urls["en"]}
@@ -111,6 +112,8 @@ for code, canonical in urls.items():
     package_url = canonical + "packages/"
     package_md = asset(canonical + "packages.md").read_text().strip()
     package_page = Page(asset(package_url) / "index.html")
+    assert page.select("a", href=REPOSITORY)
+    assert package_page.select("a", href=REPOSITORY)
     assert package_page.select("link", rel="canonical", href=package_url)
     assert package_page.select("link", rel="alternate", type="text/markdown", href=canonical + "packages.md")
     assert package_md in bundle and package_md in combined and canonical + "packages.md" in md_map
@@ -119,7 +122,7 @@ for code, canonical in urls.items():
         k: v + "packages/" for k, v in html_links.items()}
     assert not package_page.select("iframe")
     assert len(package_page.select("a", href="/demos/netplay/", target="_blank")) == 1
-    assert package_page.select("a", href="https://github.com/baijunjie/pocketrts/tree/main/apps/netplay-demo")
+    assert package_page.select("a", href=REPOSITORY + "/tree/main/apps/netplay-demo")
     hints = re.findall(r'<p[^>]*class="demo-hint"[^>]*>(.*?)</p>', (asset(package_url) / "index.html").read_text())
     assert len(hints) == 2 and all(unescape(h) in package_md for h in hints)
     for name in ("lockstep", "grid", "determinism"):
@@ -139,9 +142,9 @@ for code, canonical in urls.items():
     nodes = {node["@type"]: node for node in graph}
     assert set(nodes) == {"Person", "WebSite", "FAQPage", "VideoGame"}
     assert nodes["FAQPage"]["url"] == canonical and nodes["FAQPage"]["inLanguage"] == code
-    assert nodes["VideoGame"]["creativeWorkStatus"] == "In development"
+    assert nodes["VideoGame"]["creativeWorkStatus"] == "Playtesting"
     assert nodes["VideoGame"]["url"] in md
-    assert len(nodes["FAQPage"]["mainEntity"]) == len(page.select("summary")) == 3
+    assert len(nodes["FAQPage"]["mainEntity"]) == len(page.select("summary")) == 4
     for item in nodes["FAQPage"]["mainEntity"]:
         for value in (item["name"], item["acceptedAnswer"]["text"]):
             assert value in md and value in page.chunks

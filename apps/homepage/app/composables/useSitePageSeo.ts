@@ -43,7 +43,7 @@ export function useSitePageSeo(page: 'home' | 'packages') {
             '@type': 'ListItem', position: i + 1, name: t(key),
           })) },
         },
-        { '@type': 'VideoGame', '@id': game, name: site.game.name, url: site.game.url, creativeWorkStatus: 'In development' },
+        { '@type': 'VideoGame', '@id': game, name: site.game.name, url: site.game.url, creativeWorkStatus: 'Playtesting' },
       ] : [{
         '@type': 'CollectionPage', '@id': canonical.value + '#webpage', url: canonical.value,
         name: title(), description: description(), inLanguage: current.code, isPartOf: { '@id': website },

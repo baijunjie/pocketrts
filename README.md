@@ -1,6 +1,8 @@
 # Pocket RTS
 
-A multilingual home for approachable, mobile-friendly real-time strategy games to play with friends. The homepage features [Pocket War](https://war.pocketrts.com/) with an “In development” label. The pixel-art battle illustration represents the site's vision.
+Pocket RTS is a multilingual home for mobile-friendly real-time strategy games you can play with friends. This repository contains the website and open-source TypeScript libraries for multiplayer, deterministic simulation, and grid-based strategy games.
+
+[Browse the games on the Pocket RTS website](https://pocketrts.com/#games).
 
 ## Local preview
 
@@ -78,7 +80,7 @@ The production site is pre-rendered to `apps/homepage/.output/public/`. Every la
 
 The single XML sitemap lists 34 canonical URLs for the homepage and the open-source packages page across 17 languages, with reciprocal language links and English as `x-default`. Open `/sitemap.xml` in a browser to view the table. The static 404 fallback requests exclusion from indexing. The robots policy allows search, agent retrieval, and model training.
 
-Each localized homepage and packages page advertises its Markdown alternate and the English `/llms.txt` discovery index in its HTML head. GitHub Pages serves these at separate static URLs. The Markdown sitemap is at `/sitemap.md`, with English at `/index.md` and other homepages at `/<locale>.md`. Packages pages have Markdown at `/packages.md` and `/<locale>/packages.md`. Use `/llms-full-<locale>.txt` for one language or `/llms-full.txt` for all languages. These files are generated from the same translations and section definitions as the visible page. The FAQ and the development status of Pocket War are also present in the homepage JSON-LD.
+Each localized homepage and packages page advertises its Markdown alternate and the English `/llms.txt` discovery index in its HTML head. GitHub Pages serves these at separate static URLs. The Markdown sitemap is at `/sitemap.md`, with English at `/index.md` and other homepages at `/<locale>.md`. Packages pages have Markdown at `/packages.md` and `/<locale>/packages.md`. Use `/llms-full-<locale>.txt` for one language or `/llms-full.txt` for all languages. These files are generated from the same translations and section definitions as the visible page. The homepage JSON-LD also describes the game showcase and the FAQ.
 
 Each locale has its own 1200 × 630 PNG for Open Graph and Twitter cards. After changing the hero artwork or headline, run `pnpm cards` with Google Chrome installed, or set `CHROME_PATH` to a Chromium executable. A different Chrome or Chromium version, or a different system with other fonts, renders byte-different PNGs from identical sources, so commit regenerated cards only when the artwork or headline changed. The generated images live in `apps/homepage/public/`. The Pages workflow checks the generated metadata, cards, sitemap, and agent documents before uploading the site.
 

@@ -43,7 +43,7 @@ The homepage and the package catalog share these navigation controls:
 
 - A **skip link** ("skip to content") to the main content.
 - A **header** with the brand mark linking to the localized homepage. “Games” and “Our vision” jump to their homepage sections, including from the catalog. “Open-source packages” opens the catalog in the current language. The language picker is available on both pages.
-- The **footer** brand links to the localized homepage. The footer displays a copyright notice naming BaiJunjie, and the back-to-top link stays on the current page.
+- The **footer** brand links to the localized homepage. The footer displays a copyright notice naming BaiJunjie, and the back-to-top link stays on the current page. The repository link uses the official white Invertocat and opens the Pocket RTS repository in the current tab. [GitHub Brand Toolkit](https://brand.github.com/foundations/logo)
 
 ### Language picker
 
@@ -65,15 +65,16 @@ The site remembers the decision for one year in the `pocketrts_analytics_consent
 
 The hero pairs a pixel-art battle illustration and caption with the genre, headline, introduction and links to the game showcase and vision sections.
 
-- The **game showcase** features Pocket War with its pixel-art knight on horseback. The card labels the game as in development and introduces its gameplay and modes in the current language. The localized link to play opens the game in a new tab. The [homepage configuration](../../apps/homepage/shared/site.ts) supplies the game name and URL.
+- The **game showcase** features Pocket War with its pixel-art knight on horseback. The card shows the game's playtesting status and introduces its gameplay and modes in the current language. The localized link to play opens the game in a new tab. The [homepage configuration](../../apps/homepage/shared/site.ts) supplies the game name and URL.
 - **Vision** ("The RTS we want to play"): three principles in this order, each with a title and a paragraph: easy to pick up, made for phones, better with friends.
-- **FAQ**: three questions, each expandable to show its answer:
+- The **FAQ** contains four questions, each expandable to show its answer.
 
-| Question | Answer |
-|----------|--------|
-| What is Pocket RTS? | The hero's introduction text. |
-| How are you designing for phones? | The "made for phones" principle's paragraph. |
-| Can I play the featured game yet? | The game's development status. |
+| Topic | Answer |
+|-------|--------|
+| What Pocket RTS is | The hero's introduction text. |
+| Play modes | A player can face the computer solo or join a local network match of up to eight players. |
+| Starting army and reinforcements | Players start with a full army and gain regular reinforcements from captured sites. |
+| Winning a match | Losing all sites eliminates a side. The last remaining side or alliance wins. |
 
 ## Open-source packages
 

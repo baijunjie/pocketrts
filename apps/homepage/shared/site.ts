@@ -15,6 +15,7 @@ export const principles = [
 
 export const questions = [
   { question: 'aboutQuestion', answer: 'intro' },
-  { question: 'mobileQuestion', answer: 'mobileBody' },
-  { question: 'gameQuestion', answer: 'placeholder' },
+  { question: 'faqPlayModesQuestion', answer: 'faqPlayModesAnswer' },
+  { question: 'faqTrainingQuestion', answer: 'faqTrainingAnswer' },
+  { question: 'faqWinningQuestion', answer: 'faqWinningAnswer' },
 ] as const

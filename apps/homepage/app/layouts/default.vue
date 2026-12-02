@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { PhArrowUp } from '@phosphor-icons/vue'
 import { site } from '~~/shared/site'
+import { repository } from '~~/shared/packages'
 
 const { t } = useI18n()
 const localePath = useLocalePath()
@@ -20,6 +21,9 @@ const { open, reopen } = useAnalyticsConsent()
           <small dir="ltr">© {{ site.copyrightYear }} {{ site.operator }}</small>
         </div>
         <div class="footer-actions">
+          <a class="back github-link" :href="repository" aria-label="GitHub">
+            <img src="/art/github-invertocat-white.svg" width="24" height="24" alt="">
+          </a>
           <button type="button" class="back" data-analytics-settings :aria-expanded="open" @click="reopen">
             {{ t('footerAnalyticsSettings') }}
           </button>
