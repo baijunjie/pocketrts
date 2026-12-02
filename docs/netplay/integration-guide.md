@@ -78,7 +78,7 @@ Lockstep's `frozen` (`selfDropped`) means this page was stuck (a long blocking t
 
 1. Pick a game id. Add it to the Node service while developing: `SIGNAL_GAMES='{"demo":{},"my-game":{"maxPlayers":4}}' pnpm --filter @pocketrts/signal dev` (or `--games <file>`). Per-game limits are `maxPlayers`, `minPlayers` and `roomsPerNet`.
 2. For production, add the id to `vars.GAMES` in `apps/signal/wrangler.jsonc` and deploy the Worker by hand. The steps, the costs and the constraints not to break are in the [signaling service README](../../apps/signal/README.md) ("Game registry", "Deploy to Cloudflare").
-3. Build the game with `VITE_SIGNAL_URL` set to the shared service's base address, without the game id (the current address is in `docs/product/netplay-signaling.md`'s "Deployed service" section).
+3. Build the game with `VITE_SIGNAL_URL` set to the shared service's base address, without the game id (the current address is in `docs/product/netplay-signaling.md`'s "Deployed service" section). For a ticket-protected service, import `turnstileSignalTicket` from `@pocketrts/net` and set `getSignalTicket: turnstileSignalTicket(siteKey)` on the `NetConfig` shared by the game's signaling clients. Provide the public site key in the production build and register the game's HTTPS origin in the Worker.
 4. Check with two real devices on the same network: host, see the room in the list, join by code, exchange a message.
 
 Removing a game from the registry refuses new connections to it with close code 4003; its clients then fail with `game` and stop reconnecting.

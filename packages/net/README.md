@@ -77,8 +77,9 @@ lobbyClient.watch();
 
 | Name | Purpose |
 |------|---------|
-| `NetConfig` | `{ signalUrl, game, version, iceServers? }`. The package reads no environment variables. |
+| `NetConfig` | Provides the signaling URL, game, build version, optional ICE servers and optional `getSignalTicket` callback. The package reads no environment variables. |
 | `signalEndpoint(config)` | The lobby address `${signalUrl}/${game}`. A trailing slash on `signalUrl` is tolerated. |
+| `turnstileSignalTicket` | Creates a browser ticket provider for `NetConfig.getSignalTicket`. |
 
 ### Room session
 
@@ -145,13 +146,18 @@ Keep the state well below `MAX_MSG_BYTES`: it travels whole in one message.
 
 ### Signaling client
 
+The signaling client lives in `src/signalClient.ts`. The browser ticket provider in `src/turnstile.ts` handles the Turnstile challenge and exchanges its response with the signaling service.
+
 | Name | Purpose |
 |------|---------|
 | `SignalClient(config, { socket, reconnect? })` | Connection to the game's lobby, with reconnects (1 s doubling to 10 s) and heartbeat. `watch()` / `unwatch()` with `onRooms` and `rooms`; `onStatus`, `connected`, `ready()`; `onRehostRefused` when its own re-registration after a reconnect is refused, and `rehostPending` while that re-registration awaits its answer; the game's `limits` and `onLimits`; `gameRefused` and `onGameRefused` when the service does not serve the game. `host()`, `join()`, `update()` and `signal()` are used by the room session. |
 | `RefusedError` | `reason: SignalReason`, from `host()` or `join()`. |
-| `REQUEST_MS` | Time limit for a host or join request, including the wait for the connection (12 s). |
+| `SignalClient.onTicketError` | Reports verification failure before opening a socket. |
+| `REQUEST_MS` | Base time limit for a host or join request. |
 
 ### Transports
+
+Transport interfaces live in `src/transport.ts`. Browser WebSocket and WebRTC implementations live in `src/browser.ts`.
 
 | Name | Purpose |
 |------|---------|
@@ -160,6 +166,8 @@ Keep the state well below `MAX_MSG_BYTES`: it travels whole in one message.
 | `DEFAULT_ICE_SERVERS` | `[{ urls: 'stun:stun.cloudflare.com:3478' }]`: STUN only, no TURN. Frozen (`readonly RTCIceServer[]`). |
 
 ### Protocol (`@pocketrts/net/protocol`)
+
+The shared signaling protocol lives in `src/protocol.ts`.
 
 These are the wire types and constants shared with the signaling service: `ClientMsg`, `ServerMsg`, `RoomInfo`, `RoomState`, `RefuseReason`, `PING` / `PONG`, `CLOSE`, `CODE_ALPHABET`, `CODE_LEN`, `GAME_ID`. Limits come in two sets:
 
@@ -186,7 +194,7 @@ The subpath has no dependencies and no environment access.
 | `text` | client or service | The configured version, a name, the password, the room id or the code is empty where it must not be, or longer than `LIMITS.textLen` (32 UTF-16 code units). Checked before anything is sent. |
 | `no-hello` | service | The connection had not introduced itself yet (should not happen with this client). |
 | `disconnected` | client | The connection to the service dropped, or the signaling client was closed, while the request was pending. |
-| `timeout` | client | No answer within `REQUEST_MS`, including the wait for the connection. |
+| `timeout` | client | No answer within `REQUEST_MS`, including the wait for the connection. An in-progress ticket request adds time for browser verification. |
 | `game` | client | The game is not served: `config.game` is not a valid `GAME_ID` (no connection was attempted), or the service closed the connection with `CLOSE.game` because the game is not registered there. The client stops reconnecting, and `SignalClient.gameRefused` turns `true` (`onGameRefused` fires on the close). |
 | `closed` | client | The signaling client was closed while the request still waited for the connection, or a newer request replaced this one. |
 | `link` | session | No direct link with the host or with the member named in `JoinError.member` within `HANDSHAKE_MS`: NAT type or client isolation on the router. |
@@ -205,7 +213,7 @@ The subpath has no dependencies and no environment access.
 
 - The service answers every `hello` with the game's limits (`{ t: 'limits', limits }`). `SignalClient.limits` holds them (`null` until the first answer, kept across reconnects) and `onLimits` reports each answer. Use `limits.maxPlayers` to bound the room size your game offers instead of hard-coding the registry's value.
 - `host()` fails with `limits` without sending anything when `max` is not an integer or lies outside the known limits. Before the limits arrive the service refuses such a size with `limits` too, keeping the connection: the room is not remembered, so the client never reconnects to register it again.
-- An upgrade to a game the service does not serve is accepted and closed at once with `CLOSE.game` (4003). The client then stops reconnecting, the pending request fails with `game`, and every later request fails with `game`. It also sets `gameRefused` and fires `onGameRefused` once, so a lobby that only watches the room list can show it too. `SocketLike.onclose` passes the close code for this.
+- The Worker ticket endpoint returns HTTP 404 for an unregistered game. On the Node service, the WebSocket closes at once with `CLOSE.game` (4003). Either response stops reconnects and fails pending and later requests with `game`. The client sets `gameRefused` and fires `onGameRefused` once, so a lobby that only watches the room list can show it too.
 
 ## Trust model
 

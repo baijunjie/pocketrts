@@ -8,15 +8,17 @@
   "compatibility_date": "2026-11-27",
   "durable_objects": {
     // One Lobby object per game (idFromName(game)), holding that game's connections and rooms
-    "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }]
+    "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }],
+    // Apply the authentication cutover even when an existing lobby is active.
+    "code_update_strategy": { "mode": "immediate" }
   },
-  // The free plan only offers SQLite-backed Durable Objects; the service writes no storage, room state lives in
-  // each connection's attachment
+  // SQLite stores short-lived ticket redemptions. Room state lives in each connection's attachment.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }],
   "vars": {
     // Game registry (allowlist): JSON object of game id → limits (maxPlayers, minPlayers, roomsPerNet; missing fields
-    // use 8, 2, 8). Connections to unlisted games are accepted and closed at once with close code 4003 (CLOSE.game).
-    "GAMES": "{\"demo\":{},\"pocket-war\":{\"maxPlayers\":8}}"
+    // use 8, 2, 8).
+    "GAMES": "{\"demo\":{},\"pocket-war\":{\"maxPlayers\":8}}",
+    "SIGNAL_ORIGINS": "{\"demo\":\"https://pocketrts.com\",\"pocket-war\":\"https://war.pocketrts.com\"}"
   },
   "observability": { "enabled": false }
 }

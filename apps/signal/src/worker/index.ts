@@ -2,9 +2,8 @@
  * Cloudflare Workers entry of the signaling service (production). Configuration: ../../wrangler.jsonc.
  *
  * Routing: a WebSocket upgrade to `/<game>` is checked against the registry in `env.GAMES` (parsed once per isolate).
- * An upgrade to a game that is not registered (unknown or malformed id) is accepted and closed at once with
- * `CLOSE.game` by the Worker itself, never reaching a Durable Object (no wake-up, no duration billed): browsers cannot
- * read an HTTP status from a failed upgrade, but they do see a close code. Each registered game has its own Durable Object (`Lobby`, addressed by
+ * Unregistered games are refused at the edge. The ticket endpoint reports their absence before a browser attempts
+ * an upgrade. Each registered game has its own Durable Object (`Lobby`, addressed by
  * `idFromName(game)`) holding all of that game's connections and rooms, not one object per room.
  *
  * Resource use: connections are accepted with the WebSocket hibernation API, so an idle object can be evicted and is
@@ -13,12 +12,13 @@
  * object wakes, its constructor runs again and rebuilds the core from each connection's attachment.
  */
 import { DurableObject } from 'cloudflare:workers';
-import { CLOSE, PING, PONG } from '@pocketrts/net/protocol';
+import { CLOSE, PING, PONG, SIGNAL_TICKET_PROTOCOL } from '@pocketrts/net/protocol';
 import { SignalCore, type ConnState, type Effect } from '../core.js';
 import { parseGames, resolveGame, type GamesConfig } from '../games.js';
 import { netKey } from '../netKey.js';
+import { allowedOrigin, issueTicket, offeredTicket, redeemTicket, ticketHeaders, verifyTicket, type TicketEnv } from './tickets.js';
 
-export interface Env {
+export interface Env extends TicketEnv {
   LOBBY: DurableObjectNamespace<Lobby>;
   /** Game registry: a JSON string (`vars.GAMES` in wrangler.jsonc); an object is accepted too. */
   GAMES: string | GamesConfig;
@@ -27,8 +27,10 @@ export interface Env {
 /** Headers (not exported: the main module may only export handlers and classes) through which the Worker hands the computed network key and the game id to the Durable Object. */
 const NET_HEADER = 'X-Signal-Net';
 const GAME_HEADER = 'X-Signal-Game';
+const TICKET_HEADER = 'X-Signal-Ticket-Nonce';
 /** WebSocket tag carrying the game id (connection ids never contain ':', so it cannot collide with one). */
 const GAME_TAG = 'game:';
+const VERIFIED_TAG = 'verified-ticket';
 
 const TEXT = { 'content-type': 'text/plain; charset=utf-8' };
 
@@ -42,7 +44,10 @@ function gamesOf(env: Env): GamesConfig {
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+    const path = new URL(req.url).pathname;
+    const upgrade = req.headers.get('Upgrade')?.toLowerCase() === 'websocket';
+    const ticketRoute = !upgrade && req.method === 'POST' && path.startsWith('/ticket/');
+    if (!upgrade && !ticketRoute) {
       return new Response('pocketrts signal\n', { headers: TEXT });
     }
     let games: GamesConfig;
@@ -52,25 +57,31 @@ export default {
       console.error(err instanceof Error ? err.message : err);
       return new Response('invalid games config\n', { status: 500, headers: TEXT });
     }
-    const game = resolveGame(games, new URL(req.url).pathname);
-    if (game === null) return refuseGame();
+    const game = resolveGame(games, path);
+    const origin = req.headers.get('Origin');
+    if (ticketRoute) {
+      const requested = path.slice('/ticket/'.length);
+      if (!requested || requested.includes('/')) return new Response(null, { status: 403 });
+      if (game === null) return new Response(null, { status: 404, headers: ticketHeaders('*') });
+      if (!allowedOrigin(env, requested, origin)) return new Response(null, { status: 403 });
+      return issueTicket(req, env, game, origin);
+    }
+    if (game === null) return new Response(null, { status: 404 });
+    const ticket = offeredTicket(req);
+    if (!ticket || !allowedOrigin(env, game, origin)) return new Response(null, { status: 403 });
+    if (!env.SIGNAL_TICKET_SECRET) return new Response(null, { status: 503 });
+    const nonce = await verifyTicket(req, env.SIGNAL_TICKET_SECRET, game, origin, ticket);
+    if (!nonce) return new Response(null, { status: 403 });
     // Real client address: CF-Connecting-IP, filled in by Cloudflare (also under local wrangler dev)
     const headers = new Headers(req.headers);
     headers.set(NET_HEADER, netKey(req.headers.get('CF-Connecting-IP') ?? ''));
     headers.set(GAME_HEADER, game);
+    headers.set(TICKET_HEADER, nonce);
+    headers.delete('Sec-WebSocket-Protocol');
     const stub = env.LOBBY.get(env.LOBBY.idFromName(game));
     return stub.fetch(new Request(req.url, { headers }));
   },
 } satisfies ExportedHandler<Env>;
-
-/** Accept the upgrade in the Worker and close it at once with `CLOSE.game`. */
-function refuseGame(): Response {
-  const pair = new WebSocketPair();
-  const [client, server] = [pair[0], pair[1]];
-  server.accept();
-  server.close(CLOSE.game, 'game');
-  return new Response(null, { status: 101, webSocket: client });
-}
 
 /** One game's lobby: all of its connections and rooms. */
 export class Lobby extends DurableObject<Env> {
@@ -80,7 +91,16 @@ export class Lobby extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
-    const sockets = ctx.getWebSockets();
+    // A socket admitted by an older deployment must authenticate again before its room can be restored.
+    for (const ws of ctx.getWebSockets()) {
+      if (ctx.getTags(ws).includes(VERIFIED_TAG)) continue;
+      try {
+        ws.close(1008, 'ticket required');
+      } catch {
+        /* already closing */
+      }
+    }
+    const sockets = ctx.getWebSockets(VERIFIED_TAG);
     const game = sockets.length > 0 ? ctx.getTags(sockets[0]!).find(t => t.startsWith(GAME_TAG))?.slice(GAME_TAG.length) : undefined;
     if (game === undefined) return;
     const states: ConnState[] = [];
@@ -95,14 +115,17 @@ export class Lobby extends DurableObject<Env> {
   override async fetch(req: Request): Promise<Response> {
     const game = req.headers.get(GAME_HEADER);
     if (!game) return new Response('missing game\n', { status: 400, headers: TEXT });
+    const nonce = req.headers.get(TICKET_HEADER);
+    if (!nonce || !redeemTicket(this.ctx.storage.sql, nonce)) return new Response(null, { status: 403 });
     this.core ??= this.createCore(game);
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     const id = this.core.open(req.headers.get(NET_HEADER) ?? '?');
     // The connection id is the first tag, used to find the WebSocket again; the game tag survives eviction
-    this.ctx.acceptWebSocket(server, [id, GAME_TAG + game]);
+    this.ctx.acceptWebSocket(server, [id, GAME_TAG + game, VERIFIED_TAG]);
     this.flush([]);
-    return new Response(null, { status: 101, webSocket: client });
+    const headers = { 'Sec-WebSocket-Protocol': SIGNAL_TICKET_PROTOCOL };
+    return new Response(null, { status: 101, webSocket: client, headers });
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {

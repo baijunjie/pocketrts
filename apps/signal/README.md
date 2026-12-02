@@ -22,7 +22,7 @@ Any change must keep these properties:
 
 - No timers or alarms in the Durable Object (they prevent hibernation).
 - Nothing whose cost grows with message count, above all never relaying match messages through the service.
-- All state stays on the connections (`ConnState` in each WebSocket attachment), so an evicted object can rebuild with `restore()`; no storage writes.
+- Room and connection state lives in WebSocket attachments (`ConnState`), so an evicted object can rebuild with `restore()`. SQLite records ticket redemptions only.
 
 ## Layout
 
@@ -34,13 +34,14 @@ Any change must keep these properties:
 | `src/sha256.ts` | Synchronous SHA-256 for password hashes (the core stays synchronous; Web Crypto is async only) |
 | `src/node/server.ts` | Node entry: `createSignalServer({ games, trustProxy })`, one core per game; unknown games are upgraded and closed at once with `CLOSE.game` |
 | `src/node/config.ts`, `src/node/main.ts` | Node command line: registry from `--games` / `SIGNAL_GAMES`, `PORT`, `HOST`, `TRUST_PROXY` |
-| `src/worker/index.ts` | Cloudflare Workers entry: routes `/<game>` to that game's `Lobby` Durable Object; unknown games are upgraded and closed at once with `CLOSE.game` in the Worker |
-| `wrangler.jsonc` | Workers configuration (`name: "pocketrts-signal"`, the `LOBBY` binding, `vars.GAMES`) |
+| `src/worker/index.ts` | Cloudflare Workers entry routes ticket requests and admits WebSocket connections to each game's `Lobby` Durable Object. |
+| `src/worker/tickets.ts` | Checks allowed origins, verifies Turnstile challenges, signs and validates connection tickets, and records their redemption. |
+| `wrangler.jsonc` | Cloudflare Workers configuration for the Worker, `LOBBY` binding, game registry and ticket policy. |
 | `tsconfig.json`, `tsconfig.node.json`, `tsconfig.worker.json`, `tsconfig.test.json` | Typecheck configurations: core (plain ES2022), Node entry (Node types), Workers entry (Workers types), tests |
 
 ## Game registry
 
-`GamesConfig` maps a game id to that game's limits. It is an allowlist: a WebSocket upgrade to a game that is not listed, or to a path whose last segment is not a valid id (`GAME_ID`: lowercase letters, digits and hyphens, 1–32 characters, not starting with a hyphen), is accepted and closed at once with close code 4003 (`CLOSE.game`). Browsers cannot read the HTTP status of a refused upgrade, so a close code is the only way the client can tell an unserved game from a network failure and stop reconnecting. The Worker does this itself, without reaching a Durable Object. The game id is the last non-empty path segment, so the service may sit under a base path, and a trailing slash is fine.
+`GamesConfig` maps a game id to that game's limits. An unregistered or invalid game id receives HTTP 404 on the Worker, before a Durable Object sees the request. The client learns this from the ticket endpoint. The Node service accepts the upgrade and closes it with `CLOSE.game` (4003). The WebSocket game id is the last non-empty path segment, so the service can sit under a base path or accept a trailing slash.
 
 ```json
 {
@@ -81,23 +82,26 @@ Node entry environment: `PORT` (default 8787), `HOST` (default `0.0.0.0`, so oth
 
 ## Deploy to Cloudflare
 
-Deployment is done by hand by the repository owner; nothing in the repository deploys automatically. The free Workers plan is enough (SQLite-backed Durable Objects are available on it).
+Use the production branch configured in Cloudflare Workers Builds for production releases. The deploy command runs from the repository root. The service runs on a plan that supports SQLite-backed Durable Objects, including Workers Free.
 
-1. `pnpm --filter @pocketrts/signal exec wrangler login` and sign in with your Cloudflare account.
-2. Edit `vars.GAMES` in `apps/signal/wrangler.jsonc` to list the games to serve, for example `"{\"pocket-war\":{},\"duel\":{\"maxPlayers\":2}}"`.
-3. `pnpm --filter @pocketrts/signal deploy`. The service is published as `https://pocketrts-signal.<subdomain>.workers.dev`.
-4. Configure each game's client with `signalUrl: "wss://pocketrts-signal.<subdomain>.workers.dev"` and its game id; the client connects to `wss://…/<game>`.
+1. Set `vars.GAMES` and `vars.SIGNAL_ORIGINS` in `apps/signal/wrangler.jsonc`. Register each game's exact HTTPS origin and add its hostname to a managed Turnstile widget.
+2. Configure the runtime Worker secrets `TURNSTILE_SECRET` (the widget's secret key) and `SIGNAL_TICKET_SECRET` (at least 32 random bytes, for example from `openssl rand -hex 32`) in Cloudflare.
+3. Configure `pnpm --filter @pocketrts/signal run deploy` as the deploy command for the production branch.
+4. Each browser client passes the public widget site key to `turnstileSignalTicket(siteKey)` as `NetConfig.getSignalTicket`, alongside its existing `signalUrl` and `game`.
 5. Check with two devices: host a room, join it by code, exchange a message.
+
+The Worker always requires a ticket. Set a matching local origin, site key, and development secrets to exercise authentication with `dev:worker`. Use the Node service for ordinary local development and LAN play.
 
 The Worker name is `pocketrts-signal`. Pocket War's existing service `pocket-war-signal` is a separate deployment: do not rename this Worker to it or deploy over it.
 
-To add or remove a game later, change `vars.GAMES` and deploy again. A deploy restarts the Durable Objects: connected clients are disconnected and reconnect, and rooms are registered again by their hosts. Removing a game refuses new connections to it with close code 4003.
+To add or remove a game, update `vars.GAMES` and `vars.SIGNAL_ORIGINS` and deploy again. Hosts register their rooms again after reconnecting. Removing a game returns HTTP 404 for new ticket and upgrade requests to its lobby.
 
 ## Costs
 
 Estimates from Cloudflare's published pricing, not measurements; check the current Workers and Durable Objects pricing before relying on them.
 
-- Free plan: 100,000 requests a day. Each WebSocket upgrade is one Worker request plus one Durable Object request; incoming WebSocket messages are billed as Durable Object requests at a reduced ratio; heartbeats are answered by the auto-response without waking the object. A player hosting or joining costs about 2–3 requests, so the free plan covers on the order of 30,000 joins a day across all games.
+- A protected connection uses a Worker request for the ticket and another for the WebSocket upgrade. The accepted upgrade also reaches the Durable Object. Incoming WebSocket messages count at a reduced ratio, and automatic heartbeat responses do not wake the object.
+- Ticket redemption writes a short-lived row to the lobby's SQLite storage. The next redemption clears expired rows. Room state lives in the WebSocket attachments.
 - Duration: hibernated objects are not billed. Objects are only awake while handling a message, so duration stays far below the free allowance in normal use.
 - A connection to a game that is not registered costs one Worker request: the Worker accepts and closes it itself, without waking any Durable Object. The `limits` answer to `hello` is an outgoing message, which is not billed as a request.
 - More games add no fixed cost: each game's Durable Object only exists while it has connections and sleeps between messages.
@@ -105,4 +109,4 @@ Estimates from Cloudflare's published pricing, not measurements; check the curre
 
 ## Differences from Pocket War's service
 
-Ported from Pocket War's `server/signal`, with the same behaviour per game. Changes: several games per deployment (registry, URL path routing, one Durable Object per game, per-game `GameLimits` instead of the global `maxPlayers` / `minPlayers` / `roomsPerNet`), unknown games closed with close code 4003 right after the upgrade, the `limits` message in answer to `hello`, an out-of-range room size refused with `limits` instead of disconnecting, an empty or too long text field in `hello`, `host` or `join` refused with `text` (connection kept) instead of disconnecting with 4000, an out-of-range `update` dropped instead of disconnecting, a `host` from a connection that already hosts a room withdrawing that room before any check (so a refused request leaves no room behind, as the client forgets its room on a refusal), the Node entry exported as `createSignalServer` for tests over real sockets, and English comments.
+Ported from Pocket War's `server/signal`. Changes include several games per deployment, one Durable Object per game, configurable game limits returned by `hello`, mandatory Worker tickets, and the `createSignalServer` Node entry for tests over real sockets. Out-of-range room sizes and invalid text fields are refused without disconnecting. Out-of-range updates are dropped. A new host request withdraws the previous room before checking the request.

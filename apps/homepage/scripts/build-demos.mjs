@@ -21,6 +21,7 @@ for (const name of ['netplay', 'lockstep', 'determinism', 'grid']) {
     env: {
       ...process.env,
       VITE_SIGNAL_URL: process.env.VITE_SIGNAL_URL || 'wss://pocketrts-signal.bjj19851010.workers.dev',
+      VITE_SIGNAL_TURNSTILE_SITE_KEY: process.env.VITE_SIGNAL_TURNSTILE_SITE_KEY ?? (process.env.VITE_SIGNAL_URL ? '' : '0x4AAAAAAGcKT8C5c7_CHbgk'),
     },
   })
 }

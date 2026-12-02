@@ -7,6 +7,8 @@
  * keeps every game in its own lobby with its own {@link GameLimits}.
  */
 
+export const SIGNAL_TICKET_PROTOCOL = 'pocketrts-signal-v1';
+
 /** Room state: waiting in the lobby, or playing (a playing room accepts no more joins). */
 export type RoomState = 'lobby' | 'playing';
 

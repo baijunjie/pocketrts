@@ -34,6 +34,7 @@ CHROME_PATH=/path/to/chrome pnpm --filter @pocketrts/netplay-demo e2e
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `VITE_SIGNAL_URL` | `ws://<page host>:8787` | Signaling service base address; the client connects to `${VITE_SIGNAL_URL}/<game>` |
+| `VITE_SIGNAL_TURNSTILE_SITE_KEY` | unset | Public Turnstile site key for a ticket-protected signaling service. The official homepage build provides it by default. |
 | `VITE_GAME` | `demo` | Game id; the service must serve it, otherwise the lobby shows the demo's `game` text and disables creating and joining |
 | `VITE_BUILD_VERSION` | `dev` in the dev server; in `build`, a hash of this app's `src/`, the sources of `packages/net`, and `pnpm-lock.yaml` | Only pages with the same version share a room |
 
@@ -45,9 +46,9 @@ The default game id `demo` is registered by default on the Node signaling servic
 |------|------|
 | `index.html` | Playground entry point with one iframe per player and a link to the standalone client |
 | `src/playground.ts`, `src/playground.css` | Fit each iframe to its client content and lay out the panels side by side on wide screens or stacked on narrow screens |
-| `client.html` | Single-client entry point used by both player panels and standalone windows |
-| `src/config.ts` | The `NetConfig` built from the variables above |
-| `src/main.ts` | Lobby and room pages: room list, create / join, channels `room` (`HostState`) and `chat` |
+| `client.html` | Single-client entry point and verification widget mount for both player panels and standalone windows. |
+| `src/config.ts` | Builds the `NetConfig` and wires up the optional browser ticket provider. |
+| `src/main.ts` | Lobby and room pages, including verification feedback, room discovery, room actions and the `room` and `chat` channels. |
 | `src/text.ts` | English text for `JoinReason` and `CloseReason` codes, and for a failed room registration |
 | `vite.config.ts` | Vite build entries for the playground and standalone client, source-condition resolution of the workspace packages, and the build version hash |
 | `scripts/e2e.mjs` | End-to-end check in a real Chrome (below) |

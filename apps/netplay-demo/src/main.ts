@@ -7,7 +7,7 @@
  */
 import {
   HostState, JoinError, LIMITS, SignalClient, browserRoomDeps, channels, createRoom, joinRoom, webSocketFactory,
-  type Channel, type GameLimits, type RoomInfo, type RoomSession,
+  type Channel, type GameLimits, type RoomDeps, type RoomInfo, type RoomSession,
 } from '@pocketrts/net';
 import { config } from './config.js';
 import { closeText, joinText, registerText } from './text.js';
@@ -108,6 +108,12 @@ let lobbyClient: SignalClient | null = null;
 let busy = false;
 /** The service does not serve this game: nothing in the lobby can work. */
 let gameRefused = false;
+const verificationError = 'Could not verify this browser for online play.';
+const verifying = 'Verifying this browser for online play…';
+
+function waitingForVerification(): boolean {
+  return Boolean(config.getSignalTicket && !lobbyClient?.connected);
+}
 
 function enterLobby(): void {
   showView('lobby');
@@ -122,12 +128,16 @@ function enterLobby(): void {
     status.classList.toggle('muted', !gameRefused);
     status.dataset.connected = String(client.connected && !gameRefused);
     status.textContent = gameRefused ? joinText('game')
-      : client.connected ? `Connected to ${config.signalUrl}` : `Connecting to ${config.signalUrl}…`;
-    $<HTMLFieldSetElement>('create-fields').disabled = gameRefused;
-    $<HTMLFieldSetElement>('join-fields').disabled = gameRefused;
+      : client.connected ? `Connected to ${config.signalUrl}`
+      : config.getSignalTicket ? verifying : `Connecting to ${config.signalUrl}…`;
+    $<HTMLFieldSetElement>('create-fields').disabled = gameRefused || waitingForVerification();
+    $<HTMLFieldSetElement>('join-fields').disabled = gameRefused || waitingForVerification();
     renderRooms(client.rooms);
   };
   client.onStatus = showStatus;
+  client.onTicketError = () => {
+    status.textContent = `${verificationError} Retrying…`;
+  };
   // Fires once when the service closes the connection because it does not serve this game (an invalid game id is
   // refused at construction: gameRefused is already true then)
   client.onGameRefused = showStatus;
@@ -170,7 +180,7 @@ function renderRooms(list: RoomInfo[]): void {
     const why = info.state === 'playing' ? 'The match has already started.'
       : info.version !== config.version ? `That room runs version ${info.version}; this page runs ${config.version}.`
       : full ? 'The room is full.' : '';
-    btn.disabled = why !== '';
+    btn.disabled = why !== '' || waitingForVerification();
     if (why) btn.title = why;
     btn.onclick = () => void join({ room: info.room });
     li.append(btn);
@@ -178,19 +188,34 @@ function renderRooms(list: RoomInfo[]): void {
   }
 }
 
-async function attempt(start: () => Promise<RoomSession>, title: string): Promise<void> {
-  if (busy || gameRefused) return;
+async function attempt(start: (deps: RoomDeps) => Promise<RoomSession>, title: string): Promise<void> {
+  if (busy || gameRefused || waitingForVerification()) return;
   busy = true;
   setError('');
-  setNotice('');
+  setNotice(config.getSignalTicket ? verifying : '');
   $('lobby').classList.add('busy');
+  let deps: RoomDeps | undefined;
+  let verificationFailed = false;
   try {
-    const session = await start();
+    deps = browserRoomDeps(config);
+    const { signal } = deps;
+    signal.onStatus = connected => {
+      if (connected) setNotice('');
+    };
+    signal.onTicketError = () => {
+      verificationFailed = true;
+      signal.close();
+    };
+    const session = await start(deps);
+    signal.onStatus = null;
+    signal.onTicketError = null;
     lobbyClient?.close();
     lobbyClient = null;
     enterRoom(session, title);
   } catch (e) {
-    setError(e instanceof JoinError ? joinText(e.reason, e.member) : String(e));
+    deps?.signal.close();
+    setError(verificationFailed ? `${verificationError} Try again.` : e instanceof JoinError ? joinText(e.reason, e.member) : String(e));
+    setNotice('');
   } finally {
     busy = false;
     $('lobby').classList.remove('busy');
@@ -203,12 +228,12 @@ $('create-form').onsubmit = e => {
   const name = ($<HTMLInputElement>('room-name').value.trim() || `${playerName()}'s room`).slice(0, LIMITS.textLen);
   const password = $<HTMLInputElement>('room-password').value || undefined;
   const max = Number($<HTMLSelectElement>('room-max').value);
-  void attempt(() => createRoom(browserRoomDeps(config), { name, hostName: playerName(), max, password }), name);
+  void attempt(deps => createRoom(deps, { name, hostName: playerName(), max, password }), name);
 };
 
 function join(target: { room: string } | { code: string }): Promise<void> {
   const password = $<HTMLInputElement>('join-password').value || undefined;
-  return attempt(() => joinRoom(browserRoomDeps(config), target, playerName(), password), '');
+  return attempt(deps => joinRoom(deps, target, playerName(), password), '');
 }
 
 $('join-form').onsubmit = e => {

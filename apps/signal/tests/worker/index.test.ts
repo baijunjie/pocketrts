@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLOSE, LIMITS, PING, PONG, type ServerMsg } from '@pocketrts/net/protocol';
+import { CLOSE, LIMITS, PING, PONG, SIGNAL_TICKET_PROTOCOL, type ServerMsg } from '@pocketrts/net/protocol';
 
 // Runtime classes: the Durable Object base class and WebSocket pairs (in-memory stand-ins here)
 vi.mock('cloudflare:workers', () => ({
@@ -45,6 +45,13 @@ class FakeWs {
 class FakeCtx {
   sockets: { ws: FakeWs; tags: string[] }[] = [];
   autoResponse: unknown = null;
+  private redeemed = new Set<string>();
+  storage = { sql: { exec: (sql: string, nonce: string) => {
+    if (!sql.startsWith('INSERT')) return { rowsWritten: 0 };
+    if (this.redeemed.has(nonce)) return { rowsWritten: 0 };
+    this.redeemed.add(nonce);
+    return { rowsWritten: 1 };
+  } } };
   setWebSocketAutoResponse(p: unknown): void {
     this.autoResponse = p;
   }
@@ -81,6 +88,9 @@ class FakeResponse {
     this.webSocket = init.webSocket;
     this.headers = new Headers(init.headers);
   }
+  static json(body: unknown, init: { headers: Record<string, string> }): FakeResponse {
+    return new FakeResponse(JSON.stringify(body), init);
+  }
 }
 
 beforeEach(() => {
@@ -112,7 +122,9 @@ const ENV = { GAMES };
 
 /** Connect a client: returns the server-side FakeWs (Lobby sends to it; client messages enter through Lobby.webSocketMessage) */
 async function connect(lobby: Lobby, net = 'lan', game = 'demo') {
-  const res = (await lobby.fetch(new Request(`https://x/${game}`, { headers: { 'X-Signal-Net': net, 'X-Signal-Game': game, Upgrade: 'websocket' } }))) as unknown as FakeResponse;
+  const res = (await lobby.fetch(new Request(`https://x/${game}`, {
+    headers: { 'X-Signal-Net': net, 'X-Signal-Game': game, 'X-Signal-Ticket-Nonce': crypto.randomUUID(), Upgrade: 'websocket' },
+  }))) as unknown as FakeResponse;
   expect(res.status).toBe(101);
   const server = pairs.at(-1)![1];
   return {
@@ -145,6 +157,63 @@ function fakeNamespace() {
 }
 
 const upgrade = (path: string, headers: Record<string, string> = {}) => new Request(`https://x${path}`, { headers: { Upgrade: 'websocket', ...headers } });
+const globalFetch = globalThis.fetch;
+
+describe('Worker: protected upgrades', () => {
+  const origin = 'https://play.example.com';
+  const ip = '203.0.113.9';
+  const env = {
+    GAMES, SIGNAL_ORIGINS: JSON.stringify({ demo: origin, duel: 'https://duel.example.com' }),
+    TURNSTILE_SECRET: 'test-turnstile-secret', SIGNAL_TICKET_SECRET: 'test-signal-secret',
+  };
+  const issue = () => new Request('https://x/ticket/demo', {
+    method: 'POST', headers: { Origin: origin, 'CF-Connecting-IP': ip }, body: 'challenge-token',
+  });
+
+  it('requires a valid challenge and rejects direct, cross-origin, forged and replayed upgrades', async () => {
+    const { default: worker, Lobby } = await load();
+    const ns = fakeNamespace();
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, hostname: 'play.example.com', action: 'other' }) });
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const config = { ...env, LOBBY: ns.LOBBY };
+      const handle = (req: Request) => worker.fetch(req, config) as Promise<FakeResponse>;
+      const removed = await handle(new Request('https://x/ticket/removed', { method: 'POST', headers: { Origin: origin }, body: 'challenge-token' }));
+      expect(removed.status).toBe(404);
+      expect(removed.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect((await handle(upgrade('/demo', { Origin: origin }))).status).toBe(403);
+      expect((await handle(issue())).status).toBe(403);
+      fetch.mockResolvedValue({ ok: true, json: async () => ({ success: true, hostname: 'play.example.com', action: 'netplay' }) });
+      const issued = await handle(issue());
+      expect(issued.status).toBe(200);
+      expect(issued.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+      const { ticket } = JSON.parse(String(issued.body)) as { ticket: string };
+      const headers = { Origin: origin, 'CF-Connecting-IP': ip, 'Sec-WebSocket-Protocol': `${SIGNAL_TICKET_PROTOCOL}, ${ticket}` };
+      expect((await handle(upgrade('/demo', { ...headers, Origin: 'https://other.example.com' }))).status).toBe(403);
+      expect((await handle(upgrade('/demo', { ...headers, 'CF-Connecting-IP': '203.0.113.10' }))).status).toBe(403);
+      expect((await handle(upgrade('/duel', { ...headers, Origin: 'https://duel.example.com' }))).status).toBe(403);
+      expect((await handle(upgrade('/demo', { ...headers, 'Sec-WebSocket-Protocol': `${headers['Sec-WebSocket-Protocol']}00` }))).status).toBe(403);
+      expect(ns.forwarded).toHaveLength(0);
+
+      const ctx = new FakeCtx();
+      const lobby = new Lobby(ctx as never, config as never);
+      await handle(upgrade('/signal/demo/', { ...headers, 'X-Signal-Ticket-Nonce': 'forged', 'X-Signal-Game': 'duel', 'X-Signal-Net': 'forged' }));
+      const req = ns.forwarded[0]!.req;
+      expect(ns.names).toEqual(['demo']);
+      expect(req.headers.get('X-Signal-Game')).toBe('demo');
+      expect(req.headers.get('X-Signal-Net')).toBe('4:203.0.113.9');
+      expect(req.headers.get('X-Signal-Ticket-Nonce')).toMatch(/^[a-f0-9]{64}$/);
+      expect(req.headers.has('Sec-WebSocket-Protocol')).toBe(false);
+      const accepted = await lobby.fetch(req) as FakeResponse;
+      expect(accepted.status).toBe(101);
+      expect(accepted.headers.get('Sec-WebSocket-Protocol')).toBe(SIGNAL_TICKET_PROTOCOL);
+      const restored = new Lobby(ctx as never, config as never);
+      expect((await restored.fetch(req) as FakeResponse).status).toBe(403);
+    } finally {
+      vi.stubGlobal('fetch', globalFetch);
+    }
+  });
+});
 
 describe('Worker: routing to Durable Objects', () => {
   it('answers requests that are not WebSocket upgrades with a line of text, without touching any object', async () => {
@@ -156,51 +225,51 @@ describe('Worker: routing to Durable Objects', () => {
     expect(ns.names).toEqual([]);
   });
 
-  it('routes each game to its own object (idFromName(game)) and hands over the network key from CF-Connecting-IP and the game id', async () => {
+  it('refuses upgrades without a ticket even when the origin and ticket secrets are unset', async () => {
     const { default: worker } = await load();
     const ns = fakeNamespace();
     const env = { ...ENV, LOBBY: ns.LOBBY };
-    await worker.fetch(upgrade('/demo', { 'CF-Connecting-IP': '2001:db8:0:1::7', 'X-Signal-Net': 'spoofed', 'X-Signal-Game': 'duel' }), env as never);
-    await worker.fetch(upgrade('/duel', { 'CF-Connecting-IP': '203.0.113.9' }), env as never);
-    await worker.fetch(upgrade('/signal/demo/', { 'CF-Connecting-IP': '203.0.113.9' }), env as never);
-    expect(ns.names).toEqual(['demo', 'duel', 'demo']);
-    expect(ns.forwarded.map(f => f.name)).toEqual(['demo', 'duel', 'demo']);
-    // Headers sent by the client itself never take effect
-    expect(ns.forwarded[0]!.req.headers.get('X-Signal-Net')).toBe('6:2001:db8:0:1');
-    expect(ns.forwarded[0]!.req.headers.get('X-Signal-Game')).toBe('demo');
-    expect(ns.forwarded[1]!.req.headers.get('X-Signal-Net')).toBe('4:203.0.113.9');
-    expect(ns.forwarded[1]!.req.headers.get('X-Signal-Game')).toBe('duel');
+    const res = await worker.fetch(upgrade('/demo'), env) as FakeResponse;
+    expect(res.status).toBe(403);
+    expect(ns.names).toEqual([]);
+    expect(ns.forwarded).toEqual([]);
   });
 
-  it('accepts an upgrade to an unknown or malformed game id in the Worker and closes it with CLOSE.game, without reaching any object', async () => {
+  it('rejects an upgrade to an unknown or malformed game without opening a socket', async () => {
     const { default: worker } = await load();
     const ns = fakeNamespace();
     for (const path of ['/', '/nope', '/Demo', '/constructor', '/de_mo']) {
       const res = (await worker.fetch(upgrade(path), { ...ENV, LOBBY: ns.LOBBY } as never)) as unknown as FakeResponse;
-      expect(res.status, path).toBe(101);
-      const [client, server] = pairs.at(-1)!;
-      expect(res.webSocket, path).toBe(client);
-      expect(server!.accepted, path).toBe(true);
-      expect(server!.closedWith, path).toEqual({ code: CLOSE.game, reason: 'game' });
-      expect(server!.sent, path).toEqual([]);
+      expect(res.status, path).toBe(404);
     }
     expect(ns.names).toEqual([]);
+    expect(pairs).toEqual([]);
   });
 
   it('reads GAMES as a JSON string or an object, and answers 500 while it is invalid', async () => {
     const { default: worker } = await load();
     const ns = fakeNamespace();
     const asObject = (await worker.fetch(upgrade('/solo'), { GAMES: { solo: {} }, LOBBY: ns.LOBBY } as never)) as unknown;
-    expect(asObject).toBe('ok');
+    expect((asObject as FakeResponse).status).toBe(403);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const bad = (await worker.fetch(upgrade('/demo'), { GAMES: '{"demo":', LOBBY: ns.LOBBY } as never)) as unknown as FakeResponse;
     expect(bad.status).toBe(500);
-    expect(ns.names).toEqual(['solo']);
+    expect(ns.names).toEqual([]);
     vi.restoreAllMocks();
   });
 });
 
 describe('Lobby: per-game limits', () => {
+  it('rejects an unticketed upgrade and closes legacy sockets restored after deployment', async () => {
+    const { Lobby, ctx, lobby } = await setup();
+    const req = upgrade('/demo', { 'X-Signal-Game': 'demo' });
+    expect((await lobby.fetch(req) as FakeResponse).status).toBe(403);
+    const legacy = new FakeWs();
+    ctx.acceptWebSocket(legacy, ['legacy-id', 'game:demo']);
+    new Lobby(ctx as never, ENV as never);
+    expect(legacy.closedWith).toEqual({ code: 1008, reason: 'ticket required' });
+  });
+
   it('applies the limits of the game named by the Worker', async () => {
     const { lobby } = await setup();
     const big = await connect(lobby, 'lan', 'duel');
@@ -255,7 +324,7 @@ describe('Lobby: hibernation API and messages', () => {
     const { ctx, lobby } = await setup();
     await connect(lobby);
     expect(ctx.sockets).toHaveLength(1);
-    expect(ctx.sockets[0].tags).toEqual([expect.any(String), 'game:demo']);
+    expect(ctx.sockets[0].tags).toEqual([expect.any(String), 'game:demo', 'verified-ticket']);
     const state = ctx.sockets[0].ws.attachment as { id: string; net: string };
     expect(state.id).toBe(ctx.sockets[0].tags[0]);
     expect(state.net).toBe('lan');
@@ -306,12 +375,7 @@ describe('Lobby: hibernation API and messages', () => {
     await send(j, { t: 'signal', to: hid, data: 'sdp' });
     expect(h.msgs()).toEqual([{ t: 'signal', from: jid, data: 'sdp' }]);
     // A newcomer joins by code (the password is still checked)
-    const k = await (async () => {
-      const res = await lobby2.fetch(new Request('https://x/demo', { headers: { 'X-Signal-Net': 'lan', 'X-Signal-Game': 'demo' } }));
-      expect((res as unknown as FakeResponse).status).toBe(101);
-      const ws = pairs.at(-1)![1];
-      return { ws, send: (m: object) => lobby2.webSocketMessage(ws as unknown as WebSocket, JSON.stringify(m)) };
-    })();
+    const k = await connect(lobby2);
     await k.send({ t: 'hello', version: 'v1' });
     await k.send({ t: 'join', code: hosted.code, password: 'bad' });
     expect(k.ws.msgs().at(-1)).toEqual({ t: 'refused', reason: 'password' });

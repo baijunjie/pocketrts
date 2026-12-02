@@ -11,20 +11,22 @@ The package reads no environment variables; the game passes a `NetConfig`:
 | `signalUrl` | The signaling service's base address (`ws://` or `wss://`). A trailing slash is tolerated. The client connects to `${signalUrl}/${game}`. |
 | `game` | The game id registered on the service. Must match `GAME_ID` (1–32 lowercase letters, digits, hyphens, not starting with a hyphen). |
 | `version` | The build version. Only peers with exactly the same version share a room. Lockstep games must change it whenever the simulation code can change. |
+| `getSignalTicket?` | Acquires a new access ticket for each connection to a protected signaling service. Browser games can use `turnstileSignalTicket(sitekey, mount?)` with the public site key and an optional element provider for the challenge. |
 | `iceServers?` | ICE servers for the direct links. Default: one public STUN server (`stun:stun.cloudflare.com:3478`), no TURN. |
 
 - The game travels only in the address, never in a message: one service serves several games, each in its own lobby.
 - An invalid `game` (fails `GAME_ID`) is reported at once as `game` on every host or join request; no connection is attempted.
-- A valid `game` that the service does not serve: the service accepts the connection and closes it at once with close code 4003 (`CLOSE.game`). The signaling client stops reconnecting; the pending request and every later one fail with `game`. It sets `gameRefused` and fires `onGameRefused` once, so a lobby that only watches the room list can tell the player too. `onStatus` may report a brief connect before the close.
+- For a valid `game` that the service does not serve, the Worker reports HTTP 404 through the ticket endpoint. Node accepts the WebSocket upgrade and closes it at once with code 4003 (`CLOSE.game`). The signaling client stops reconnecting. The pending request and every later one fail with `game`. It sets `gameRefused` and fires `onGameRefused` once, so a lobby that only watches the room list can tell the player too. The Node WebSocket close can follow a brief connected status.
 
 ## Signaling client
 
 `SignalClient` is the connection to one game's lobby on the service. The game keeps one of its own while a lobby screen lists rooms; each room session owns another.
 
 - **Connection.** It connects on creation and reconnects after a disconnect (by default), waiting 1 s, doubling up to 10 s between attempts. `onStatus` / `connected` report the connection; `ready()` resolves once connected.
+- **Ticket acquisition.** When configured, the client acquires a fresh ticket before each WebSocket attempt. Each acquisition has up to 90 s. A verification failure fires `onTicketError` and follows the reconnect policy. `close()` cancels acquisition and prevents a late ticket from opening a socket.
 - **Heartbeat.** It sends `ping` every 25 s; with no `pong` within 10 s it treats the connection as lost and reconnects.
 - **Room list.** `watch()` subscribes to the room list of the caller's network (`rooms`, `onRooms`); `unwatch()` stops it. The subscription is renewed after a reconnect.
-- **Requests.** At most one host or join request is pending at a time; a new one replaces the pending one. A request fails after `REQUEST_MS` (12 s) including the wait for the connection.
+- **Requests.** At most one host or join request is pending at a time; a new one replaces the pending one. A request fails after `REQUEST_MS` (12 s) including the wait for the connection. An acquisition already in progress when the request starts adds 90 s to this deadline.
 - **Game limits.** The service answers every `hello` with the game's limits (`maxPlayers`, `minPlayers`, `roomsPerNet`); `limits` holds the last answer (`null` until the first, kept across reconnects) and `onLimits` reports each one. `host()` fails at once with `limits`, sending nothing, when `max` is not an integer or lies outside the known limits.
 - **After a reconnect** it sends `hello` again, renews `watch`, and registers the hosted room again (with the last reported occupancy) if it was hosting: the room gets a new id and a new code, reported through `onHosted`. A room whose hosting was explicitly refused is not registered again. If the service refuses this automatic registration, the client forgets the room and reports the reason through `onRehostRefused` (a room session handles it as a failed registration, see "Room code and registration"). `rehostPending` is `true` while this registration awaits its answer; a room session's retry timer waits for that answer instead of registering the room a second time.
 - `close()` disconnects for good.
@@ -51,7 +53,7 @@ Join timings:
 
 | Limit | Value | On expiry |
 |-------|-------|-----------|
-| Signaling request (`REQUEST_MS`) | 12 s | `timeout` |
+| Signaling request (`REQUEST_MS`) | 12 s, plus 90 s if ticket acquisition is already in progress | `timeout` |
 | Link to the host, until the host answers or queues the joiner (`HANDSHAKE_MS`) | 15 s | `link` |
 | Link to each other member (`HANDSHAKE_MS`) | 15 s | `link` with the member's name |
 | Whole join on the joiner's side (`JOIN_MS`) | 45 s | `join-timeout` |
@@ -113,10 +115,10 @@ Join timings:
   - the host's signaling connection drops and reconnects.
 - `onCode(code: string | null)` fires on the host on every change of `session.code`, always with the new value:
   - a new code, after registering again succeeded;
-  - `null`, when the room loses its code: registering again starts after `backToRoom` (the old code is void at once), the signaling client's own re-registration after a reconnect is refused, or the service closes the host's signaling connection with 4003 (`CLOSE.game`) in the room phase.
+  - `null`, when the room loses its code: registering again starts after `backToRoom` (the old code is void at once), the signaling client's own re-registration after a reconnect is refused, or the signaling client reports `game` in the room phase.
 - `onCode` does not fire for the code `createRoom` resolves with; that code is in `session.code` when `createRoom` resolves. A member that becomes host already has `code` `null`, so its first `onCode` is the new code. When the code is lost through a failed registration, `onCode(null)` fires before the matching `onRegisterFailed`.
-- After a host change or `backToRoom`, `code` is `null` until a new registration succeeds; after the host's signaling connection drops, it keeps the old code until the signaling client's own re-registration is answered (a new code, or `null` on a refusal) or the service closes the connection with 4003. Meanwhile the room is unlisted; the session itself keeps working.
-- A failed registration (after a host change, after `backToRoom`, or the signaling client's own registration after it reconnected) fires `onRegisterFailed(reason)` on the host with the signaling client's reason: an explicit refusal such as `rooms` (the network already has as many rooms as the game allows), or `timeout` / `disconnected`. When the service closes the host's signaling connection with 4003 (`CLOSE.game`) in the room phase, whether the room was registered or a registration was still under way, the room is unlisted, `session.code` becomes `null` (`onCode(null)`) and then `onRegisterFailed('game')` fires once; members, and a host in a match, report nothing (a member that later becomes host reports `game` when its own registration fails). It fires on the first failure and again only when the reason changes; once a retry succeeds `onCode(code)` fires with the new code, and a later failure starts over.
+- After a host change or `backToRoom`, `code` is `null` until a new registration succeeds; after the host's signaling connection drops, it keeps the old code until the signaling client's own re-registration is answered (a new code, or `null` on a refusal) or the signaling client reports `game`. Meanwhile the room is unlisted; the session itself keeps working.
+- A failed registration (after a host change, after `backToRoom`, or the signaling client's own registration after it reconnected) fires `onRegisterFailed(reason)` on the host with the signaling client's reason: an explicit refusal such as `rooms` (the network already has as many rooms as the game allows), or `timeout` / `disconnected`. When the signaling client reports `game` in the room phase, whether the room was registered or a registration was still under way, the room is unlisted, `session.code` becomes `null` (`onCode(null)`) and then `onRegisterFailed('game')` fires once; members, and a host in a match, report nothing (a member that later becomes host reports `game` when its own registration fails). It fires on the first failure and again only when the reason changes; once a retry succeeds `onCode(code)` fires with the new code, and a later failure starts over.
 - The registration is retried every 5 s (`REGISTER_RETRY_MS`) while this peer is host in the room phase, refusals included (they can clear up as other rooms close). When the signaling client is offline and still remembers the room, it registers the room itself on reconnecting instead. A newer request and a closed signaling client are not retried; neither are `game`, `limits` and `text` (the new host's name is empty or too long), which cannot clear up (they are still reported through `onRegisterFailed`). The retry timer stops on `enterMatch()`, `leave()` and when the session closes.
 
 ## Occupancy
@@ -181,8 +183,8 @@ Join timings:
 | `text` | signaling client or service | The configured version, the room name, host name, password, room id or code is empty where it must not be, or longer than 32 characters (`LIMITS.textLen`, UTF-16 code units). Checked locally before anything is sent; with such a version the client never sends `hello`. The signaling connection stays open. |
 | `no-hello` | service | The connection had not introduced itself (not expected with this client). |
 | `disconnected` | signaling client | The connection to the service dropped, or the signaling client was closed, while the request was pending. |
-| `timeout` | signaling client | No answer within 12 s including the wait for the connection. |
-| `game` | signaling client | The game is not served: `config.game` is not a valid game id (no connection was attempted), or the service closed the connection with 4003 because the game is not registered. |
+| `timeout` | signaling client | No answer within the signaling request deadline, including the wait for the connection. See "Signaling client". |
+| `game` | signaling client | The configured game id is invalid or the service does not have that game registered. See "Configuration". |
 | `closed` | signaling client | The signaling client was closed while the request waited for the connection, or a newer request replaced this one. A client closed while the request was already sent gives `disconnected`. |
 | `link` | session | No direct link with the host, or with the member named in `JoinError.member`, within 15 s (NAT type, client isolation on the router). |
 | `host-left` | session | The link to the host closed during the join. |

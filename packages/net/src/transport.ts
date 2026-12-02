@@ -16,7 +16,7 @@ export interface SocketLike {
   onclose: ((code?: number) => void) | null;
 }
 
-export type SocketFactory = (url: string) => SocketLike;
+export type SocketFactory = (url: string, protocols?: string[]) => SocketLike;
 
 /**
  * A direct connection to another member: a reliable, ordered text message channel.

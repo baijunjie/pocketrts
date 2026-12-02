@@ -1,14 +1,15 @@
 # Netplay: signaling service
 
-The signaling service (`apps/signal`) does matchmaking for every game on the netplay layer: it keeps each game's room list per network, hands out room codes, checks room passwords, and passes WebRTC handshake messages between a joiner and the room's host. It never relays game data. It runs on Node or on Cloudflare Workers with the same behaviour. Terms (game id, network, room id, room code, room phase) are defined in `docs/product/netplay-overview.md` "Terms".
+The signaling service (`apps/signal`) does matchmaking for every game on the netplay layer: it keeps each game's room list per network, hands out room codes, checks room passwords, and passes WebRTC handshake messages between a joiner and the room's host. It never relays game data. Node and Cloudflare Workers share the lobby rules. Workers require browser verification before a connection reaches the lobby. Terms (game id, network, room id, room code, room phase) are defined in `docs/product/netplay-overview.md` "Terms".
 
 ## Lobbies per game
 
 - One deployment serves several games. A client connects with a WebSocket to `${signalUrl}/${game}`; the game id is the **last non-empty path segment**, so the service may sit under a base path and a trailing slash is tolerated.
 - Each game has its own lobby: its own room table, room codes, network room lists and limits. Rooms, codes and room ids of one game do not exist for another game.
 - A game id is 1–32 characters of lowercase letters, digits and hyphens, not starting with a hyphen (`GAME_ID = /^[a-z0-9][a-z0-9-]{0,31}$/`).
-- A WebSocket upgrade to a game that is not registered, or to a path whose last segment is not a valid game id, is **accepted and closed at once with close code 4003** (`CLOSE.game`, reason `game`); nothing is sent before the close. Browsers cannot read the HTTP status of a refused upgrade, but they do see a close code, so clients can tell an unserved game from a network failure and stop reconnecting (`SignalClient` in `@pocketrts/net` then fails requests with `game` and reports it through `gameRefused` / `onGameRefused`, which a lobby that only watches the room list can show). On Workers this happens in the Worker itself: no lobby is woken and no Durable Object duration is billed.
-- Any request that is not a WebSocket upgrade gets HTTP 200 with the text `pocketrts signal`.
+- For an unregistered or invalid game id, the Worker returns HTTP 404 before upgrading the WebSocket or reaching the lobby. The browser client learns that the game is unavailable from the ticket endpoint's HTTP 404 because a WebSocket API cannot read the HTTP status of a refused upgrade.
+- For the same game ids, Node accepts the WebSocket upgrade and immediately closes the connection with code 4003 (`CLOSE.game`). Either platform's refusal causes `SignalClient` to report `game` and stop reconnecting.
+- Requests outside WebSocket upgrades and the Worker's ticket endpoint get HTTP 200 with the text `pocketrts signal`.
 
 ## Game registry
 
@@ -27,12 +28,20 @@ The registry is an allowlist mapping each game id to that game's limits. Missing
 - Every limit must be a positive integer, no other fields are allowed, game ids must be valid, and `minPlayers` must not exceed `maxPlayers` after defaults.
 - Node: the registry comes from `--games <file>` (JSON file), else the `SIGNAL_GAMES` environment variable (JSON), else the development default `{"demo":{}}`. An invalid registry stops the service at startup.
 - Workers: the registry is `vars.GAMES` (a JSON string) in `apps/signal/wrangler.jsonc`. While it is invalid, every WebSocket upgrade is answered with HTTP 500 (`invalid games config`). A registry change takes effect only once the Worker is deployed again.
-- Removing a game from the registry refuses new connections to it with close code 4003.
+- Removing a game from the registry makes new connections follow the unregistered-game behavior described in "Lobbies per game".
 
 ## Deployed service
 
 - The shared service runs on Cloudflare Workers as the Worker `pocketrts-signal`, at `wss://pocketrts-signal.bjj19851010.workers.dev`. A game connects to `wss://pocketrts-signal.bjj19851010.workers.dev/<game id>`, for example `/pocket-war`.
-- Registered games: `demo` and `pocket-war` (`{"demo":{},"pocket-war":{"maxPlayers":8}}`), so both use `maxPlayers` 8, `minPlayers` 2 and `roomsPerNet` 8. Any other game id is closed with 4003.
+- Registered games: `demo` and `pocket-war` (`{"demo":{},"pocket-war":{"maxPlayers":8}}`), so both use `maxPlayers` 8, `minPlayers` 2 and `roomsPerNet` 8.
+- This release requires tickets on the production Worker. The staging Worker has been deleted.
+
+## Browser verification and tickets
+
+- The protected Worker deployment associates each game with one exact page origin. The configured origins are `https://pocketrts.com` for `demo` and `https://war.pocketrts.com` for `pocket-war`. Players stay anonymous. Managed Turnstile can ask for an interaction before it verifies the browser.
+- Before opening a WebSocket, the browser posts its Turnstile response as plain text to `/ticket/<game>`. The service checks the page origin and verifies the response for that hostname and the `netplay` action. A successful response is JSON containing `ticket`. An unregistered game returns HTTP 404. The service returns HTTP 403 for a disallowed origin or a failed verification, HTTP 400 for a missing or oversized response, and HTTP 503 when it cannot verify or issue a ticket.
+- A ticket is valid for 60 seconds and covers one WebSocket upgrade for the same game, origin, and network. The client offers `pocketrts-signal-v1` and the ticket as WebSocket subprotocols. The service selects `pocketrts-signal-v1` when it accepts the connection. The Worker refuses a missing, invalid, expired, or already redeemed ticket with HTTP 403. Ticket expiration does not affect an already established connection.
+- Each Worker connection or reconnection uses a fresh ticket. If the lobby restores a connection from an earlier release that admitted it without verification, it closes that connection with WebSocket code 1008 and requires a new ticket before it can connect again. Node supports LAN clients without tickets.
 
 ## Networks and the room list
 
@@ -124,7 +133,7 @@ Global limits, the same for every game (`LIMITS`):
 | Consecutive wrong passwords | 5 | Connection closed, code 4002 |
 
 - A malformed message (invalid JSON, unknown type, a field of the wrong type, `join` with both or neither of room id and code) or a binary frame closes the connection with code 4000. Content a well-behaved client may get wrong (text lengths, room sizes, counts) is refused or dropped instead, so that a client never reconnects over it.
-- Close codes (`CLOSE`): 4000 `protocol` (malformed message), 4001 `limit` (rate or size exceeded), 4002 `password` (too many wrong passwords), 4003 `game` (the game named by the path is not served; sent right after the upgrade, see "Lobbies per game").
+- Close codes (`CLOSE`): 4000 `protocol` (malformed message), 4001 `limit` (rate or size exceeded), 4002 `password` (too many wrong passwords), 4003 `game` (Node only, sent right after an upgrade for a game it does not serve, see "Lobbies per game").
 - Heartbeats do not count against the rate limit.
 
 ## Heartbeat

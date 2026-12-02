@@ -8,8 +8,8 @@ import type { RoomDeps } from './room.js';
 import { SignalClient } from './signalClient.js';
 import type { Link, LinkFactory, SocketFactory, SocketLike } from './transport.js';
 
-export const webSocketFactory: SocketFactory = url => {
-  const ws = new WebSocket(url);
+export const webSocketFactory: SocketFactory = (url, protocols) => {
+  const ws = new WebSocket(url, protocols);
   const s: SocketLike = {
     send: text => {
       if (ws.readyState === WebSocket.OPEN) ws.send(text);

@@ -3,7 +3,7 @@
  * the messages of `protocol.ts`, and room list updates. At most one host or join request awaits an answer at a time.
  */
 import {
-  CLOSE, GAME_ID, PING, PONG, isText, validHostText, validJoinText, validRoomSize, validUpdate,
+  CLOSE, GAME_ID, PING, PONG, SIGNAL_TICKET_PROTOCOL, isText, validHostText, validJoinText, validRoomSize, validUpdate,
   type ClientMsg, type GameLimits, type RefuseReason, type RoomInfo, type RoomState, type ServerMsg,
 } from './protocol.js';
 import { signalEndpoint, type NetConfig } from './config.js';
@@ -30,6 +30,7 @@ const RETRY_MAX_MS = 10_000;
 
 /** Time limit for a host or join request, including waiting for the connection; on expiry it rejects with `RefusedError('timeout')`. */
 export const REQUEST_MS = 12_000;
+const TICKET_REQUEST_MS = 90_000;
 
 /**
  * Why a host or join request failed: a {@link RefuseReason} from the service, or
@@ -61,6 +62,8 @@ export class SignalClient {
   onRooms: ((list: RoomInfo[]) => void) | null = null;
   /** Connected to / disconnected from the service. */
   onStatus: ((connected: boolean) => void) | null = null;
+  /** Verification failed before opening the socket. Automatic reconnect can try again. */
+  onTicketError: (() => void) | null = null;
   /** Host side: someone asks to join; `peer` is their connection id on the service. */
   onPeer: ((peer: string) => void) | null = null;
   onSignal: ((from: string, data: unknown) => void) | null = null;
@@ -106,6 +109,8 @@ export class SignalClient {
   private pending: { kind: 'host' | 'join'; resolve: (v: { room: string; peer: string; code: string }) => void; reject: (e: Error) => void } | null = null;
 
   private readonly url: string;
+  private readonly getSignalTicket: NetConfig['getSignalTicket'];
+  private ticketRequest: AbortController | undefined;
   private readonly version: string;
   /** The version is text the service accepts; otherwise `hello` is never sent and requests fail with `text`. */
   private readonly versionOk: boolean;
@@ -117,6 +122,7 @@ export class SignalClient {
     private readonly opts: SignalClientOptions,
   ) {
     this.url = signalEndpoint(config);
+    this.getSignalTicket = config.getSignalTicket;
     this.version = config.version;
     this.versionOk = isText(config.version, 1);
     this.badGame = !GAME_ID.test(config.game);
@@ -210,11 +216,12 @@ export class SignalClient {
   }
 
   /**
-   * Bound a host / join request by REQUEST_MS (including waiting for the connection): on expiry drop the pending
+   * Bound a host / join request by REQUEST_MS (plus time for a verification already in progress): on expiry drop the pending
    * request and reject with `RefusedError('timeout')`. `live()` is called after the connection wait: once expired,
    * the request is not sent.
    */
   private timed<T>(run: (live: () => void) => Promise<T>): Promise<T> {
+    const timeoutMs = this.ticketRequest ? TICKET_REQUEST_MS + REQUEST_MS : REQUEST_MS;
     let expired = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const live = (): void => {
@@ -227,7 +234,7 @@ export class SignalClient {
         this.pending = null;
         p?.reject(new RefusedError('timeout'));
         reject(new RefusedError('timeout'));
-      }, REQUEST_MS);
+      }, timeoutMs);
     });
     const work = run(live);
     // After expiry nobody listens to work's own rejection (the dropped request)
@@ -243,6 +250,7 @@ export class SignalClient {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.ticketRequest?.abort();
     clearTimeout(this.retryTimer);
     this.stopPing();
     this.sock?.close();
@@ -265,7 +273,40 @@ export class SignalClient {
   }
 
   private open(): void {
-    const s = this.opts.socket(this.url);
+    if (!this.getSignalTicket) this.openSocket(this.opts.socket(this.url));
+    else void this.openTicketed(this.getSignalTicket);
+  }
+
+  private async openTicketed(getTicket: NonNullable<NetConfig['getSignalTicket']>): Promise<void> {
+    const request = new AbortController();
+    this.ticketRequest = request;
+    const deadline = new Promise<never>((_, reject) => {
+      request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true });
+    });
+    const timeout = setTimeout(() => request.abort(), TICKET_REQUEST_MS);
+    try {
+      const ticket = await Promise.race([getTicket(this.url, request.signal), deadline]);
+      request.signal.throwIfAborted();
+      this.openSocket(this.opts.socket(this.url, [SIGNAL_TICKET_PROTOCOL, ticket]));
+    } catch (error) {
+      if (this.closed) return;
+      if (error instanceof RefusedError && error.reason === 'game') return this.refuseGame();
+      this.onTicketError?.();
+      this.scheduleRetry();
+    } finally {
+      clearTimeout(timeout);
+      this.ticketRequest = undefined;
+      request.abort();
+    }
+  }
+
+  private scheduleRetry(): void {
+    if (this.closed || this.opts.reconnect === false) return;
+    this.retryTimer = setTimeout(() => this.open(), this.retry);
+    this.retry = Math.min(RETRY_MAX_MS, this.retry * 2);
+  }
+
+  private openSocket(s: SocketLike): void {
     this.sock = s;
     s.onopen = () => {
       this.retry = RETRY_MIN_MS;
@@ -290,20 +331,20 @@ export class SignalClient {
       this.stopPing();
       this.setConnected(false);
       if (code === CLOSE.game) {
-        // The service does not serve this game: reconnecting cannot help
-        this.badGame = true;
-        this.hosting = null;
-        this.failPending('game');
-        for (const w of this.waitOpen.splice(0)) w.reject(new RefusedError('game'));
-        this.onGameRefused?.();
+        this.refuseGame();
         return;
       }
       this.failPending();
-      if (!this.closed && this.opts.reconnect !== false) {
-        this.retryTimer = setTimeout(() => this.open(), this.retry);
-        this.retry = Math.min(RETRY_MAX_MS, this.retry * 2);
-      }
+      this.scheduleRetry();
     };
+  }
+
+  private refuseGame(): void {
+    this.badGame = true;
+    this.hosting = null;
+    this.failPending('game');
+    for (const w of this.waitOpen.splice(0)) w.reject(new RefusedError('game'));
+    this.onGameRefused?.();
   }
 
   private receive(text: string): void {

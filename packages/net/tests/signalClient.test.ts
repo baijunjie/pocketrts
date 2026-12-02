@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LIMITS } from '../src/protocol.js';
+import { LIMITS, SIGNAL_TICKET_PROTOCOL } from '../src/protocol.js';
 import { REQUEST_MS, RefusedError, SignalClient } from '../src/signalClient.js';
 import { FakeSignalServer } from './fakes.js';
 
@@ -226,6 +226,38 @@ describe('signaling client: basic messages', () => {
 });
 
 describe('signaling client: reconnecting', () => {
+  it('acquires a new ticket for each connection and cancels verification on close', async () => {
+    let next = 0;
+    const getSignalTicket = vi.fn(async () => `ticket.${++next}`);
+    const socket = vi.fn(server.factory());
+    const config = { signalUrl: 'ws://fake', game: 'demo', version: 'v1', getSignalTicket };
+    const client = new SignalClient(config, { socket });
+    expect(socket).not.toHaveBeenCalled();
+    await tick();
+    expect(client.connected).toBe(true);
+    expect(socket).toHaveBeenLastCalledWith('ws://fake/demo', [SIGNAL_TICKET_PROTOCOL, 'ticket.1']);
+    [...server.sockets.values()][0]!.kill();
+    await tick(1500);
+    expect(client.connected).toBe(true);
+    expect(socket).toHaveBeenLastCalledWith('ws://fake/demo', [SIGNAL_TICKET_PROTOCOL, 'ticket.2']);
+    client.close();
+
+    let signal: AbortSignal | undefined;
+    let resolve!: (value: string) => void;
+    const late = new SignalClient({
+      ...config,
+      getSignalTicket: (_endpoint, abort) => {
+        signal = abort;
+        return new Promise(done => (resolve = done));
+      },
+    }, { socket });
+    late.close();
+    expect(signal?.aborted).toBe(true);
+    resolve('ticket.late');
+    await tick(20_000);
+    expect(socket).toHaveBeenCalledTimes(2);
+  });
+
   it('the reconnect delay grows up to a cap and resets once connected', async () => {
     const attempts: number[] = [];
     let now = 0;
