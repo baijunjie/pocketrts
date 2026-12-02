@@ -81,6 +81,19 @@ lobbyClient.watch();
 | `signalEndpoint(config)` | The lobby address `${signalUrl}/${game}`. A trailing slash on `signalUrl` is tolerated. |
 | `turnstileSignalTicket` | Creates a browser ticket provider for `NetConfig.getSignalTicket`. |
 
+For a ticket-protected signaling service, set `NetConfig.getSignalTicket` to `turnstileSignalTicket(siteKey)`,
+using the public Turnstile site key. Pass a mount callback to place the widget in your UI, and pass a
+third argument to choose `'dark'`, `'light'`, or `'auto'` (the default).
+
+```ts
+import { turnstileSignalTicket } from '@pocketrts/net';
+
+const getSignalTicket = turnstileSignalTicket(siteKey, () => verificationContainer, 'dark');
+```
+
+The widget reads the page's `<html lang>` each time it renders and uses Turnstile's automatic
+language selection when the attribute is empty or absent.
+
 ### Room session
 
 | Name | Purpose |

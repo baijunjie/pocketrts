@@ -1,10 +1,14 @@
 import type { NetConfig } from './config.js';
 import { RefusedError } from './signalClient.js';
 
+type Theme = 'auto' | 'dark' | 'light';
+
 interface Turnstile {
   render(container: HTMLElement, options: {
     sitekey: string;
     action: string;
+    theme: Theme;
+    language: string;
     appearance: 'interaction-only';
     size: 'normal' | 'compact';
     retry: 'never';
@@ -45,14 +49,14 @@ function loadTurnstile(): Promise<Turnstile> {
 }
 
 /** Configure a browser client's ticket provider with the public Turnstile site key. */
-export function turnstileSignalTicket(sitekey: string, mount?: () => HTMLElement): NonNullable<NetConfig['getSignalTicket']> {
+export function turnstileSignalTicket(sitekey: string, mount?: () => HTMLElement, theme: Theme = 'auto'): NonNullable<NetConfig['getSignalTicket']> {
   return async (endpoint, signal) => {
     const url = new URL(endpoint);
     url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
     url.pathname = `/ticket/${url.pathname.split('/').at(-1)}`;
     url.search = '';
     url.hash = '';
-    const token = await challenge(sitekey, signal, mount);
+    const token = await challenge(sitekey, signal, theme, mount);
     const response = await fetch(url, { method: 'POST', body: token, signal, credentials: 'omit' });
     if (response.status === 404) throw new RefusedError('game');
     if (!response.ok) throw new Error('The signaling service could not issue a ticket');
@@ -62,7 +66,7 @@ export function turnstileSignalTicket(sitekey: string, mount?: () => HTMLElement
   };
 }
 
-async function challenge(sitekey: string, signal: AbortSignal, mount?: () => HTMLElement): Promise<string> {
+async function challenge(sitekey: string, signal: AbortSignal, theme: Theme, mount?: () => HTMLElement): Promise<string> {
   const turnstile = await loadTurnstile();
   signal.throwIfAborted();
   const host = mount?.();
@@ -80,6 +84,8 @@ async function challenge(sitekey: string, signal: AbortSignal, mount?: () => HTM
       widget = turnstile.render(container, {
         sitekey,
         action: 'netplay',
+        theme,
+        language: document.documentElement?.lang?.toLowerCase() || 'auto',
         appearance: 'interaction-only',
         size,
         retry: 'never',
