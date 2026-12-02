@@ -8,7 +8,7 @@ The homepage and package catalog each carry the following metadata in all 17 lan
 
 - Title and description, repeated as the Open Graph and Twitter title and description.
 - A canonical link to the URL of the current page.
-- Alternate-language links (`hreflang`, type `text/html`) to all 17 translations of the current page. The English version is the `x-default` target. The language-only tags `zh` and `pt` point to the `zh-CN` and `pt-BR` versions of that page.
+- Alternate-language links (`hreflang`, type `text/html`) to all 17 translations of the current page. The English version is the `x-default` target. The `pt` tag points to the Portuguese page. The additional language-only tag `zh` points to the `zh-CN` version.
 - Open Graph: type `website`, site name "Pocket RTS", URL equal to the canonical URL, `og:locale` set to the language's Open Graph locale (see `docs/product/homepage.md` "Languages and URLs") and one `og:locale:alternate` for each of the other 16.
 - The language's share card as the Open Graph and Twitter image (see "Share cards"), with width, height and an alt text made of the site name, the headline and the battle illustration's description; Twitter card type `summary_large_image`.
 - A Markdown alternate (`rel="alternate"`, type `text/markdown`) pointing to the language's Markdown page, and `rel="describedby"` pointing to `/llms.txt` (see "Agent documents").
@@ -31,7 +31,7 @@ The catalog graph contains the same `Person` and localized `WebSite` and a `Coll
 
 ## Share cards
 
-- Each language has its own 1200 × 630 PNG at `/og-image-<code>.png` (for example `/og-image-pt-BR.png`).
+- Each language has its own 1200 × 630 PNG at `/og-image-<code>.png` (for example `/og-image-pt.png`). The legacy URL `/og-image-pt-BR.png` serves the same image as `/og-image-pt.png`.
 - A card shows the brand mark, the genre label, the headline with its accented line and the domain on a dark panel, next to the battle illustration, laid out in the language's direction.
 - The cards are static images committed with the site; the site build does not redraw them, so they change only when they are rendered again.
 - The 404 fallback uses the English card.
@@ -68,7 +68,7 @@ Plain-text documents for automated readers, generated from the same translations
 | `/llms.txt` | The English discovery index (see "`llms.txt` format"). |
 | `/sitemap.md` | Markdown sitemap: a heading per language ("Root" for English, the language code for the others) with titled links to both Markdown pages. |
 
-Every link these documents make to the site points to a file that is published.
+Every link these documents make to the site points to a file that is published. The legacy URLs `/pt-BR.md`, `/pt-BR/packages.md` and `/llms-full-pt-BR.txt` serve the same content as `/pt.md`, `/pt/packages.md` and `/llms-full-pt.txt` respectively.
 
 ### Markdown page format
 
@@ -104,6 +104,7 @@ Publishing (see `docs/product/homepage.md` "Publishing") deploys only if the gen
 - the sitemap lists all 34 localized pages with the full set of alternate links, and the robots policy is as above;
 - every homepage has the right language and direction, its own canonical URL, consistent Open Graph and Twitter fields, the alternate links described above, a distinct Open Graph locale, and an existing 1200 × 630 PNG share card;
 - every homepage links its Markdown page and `/llms.txt`, the Markdown page appears in its full-text file and in `/llms-full.txt`, and both indexes link it;
+- Both legacy Portuguese page URLs have a static redirect and canonical link to their corresponding pages. The legacy Portuguese agent documents and share card match the current assets byte for byte.
 - The homepage JSON-LD graph has exactly the four nodes above, with all four FAQ questions and answers matching the visible page and the Markdown page.
 - Every localized homepage and catalog links to the Pocket RTS GitHub repository.
 - each catalog has its canonical and alternate links, a four-item collection, package descriptions and a Markdown copy in both bundles. All four hosted demos must have links that open in a new tab and serve their entry scripts, with exactly one link to the netplay demo. The catalog must show exactly two demo hints, and both must also appear in its Markdown;

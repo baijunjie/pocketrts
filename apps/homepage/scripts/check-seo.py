@@ -44,6 +44,17 @@ def asset(url):
     return PUBLIC / parts.path.lstrip("/")
 
 
+for suffix in ("", "packages/"):
+    legacy_page = Page(PUBLIC / "pt-BR" / suffix / "index.html")
+    target = "/pt/" + suffix
+    assert legacy_page.select("meta", **{"http-equiv": "refresh", "content": "0; url=" + target})
+    assert legacy_page.select("link", rel="canonical", href=ORIGIN + target)
+    assert legacy_page.select("a", href=target)
+for source, legacy in (("pt.md", "pt-BR.md"), ("pt/packages.md", "pt-BR/packages.md"),
+                       ("llms-full-pt.txt", "llms-full-pt-BR.txt"), ("og-image-pt.png", "og-image-pt-BR.png")):
+    assert (PUBLIC / source).read_bytes() == (PUBLIC / legacy).read_bytes(), legacy
+
+
 netplay_url = ORIGIN + "/demos/netplay/"
 playground = Page(asset(netplay_url) / "index.html")
 frames = playground.select("iframe")
@@ -85,7 +96,7 @@ for code, canonical in urls.items():
     assert page.meta("description") == page.meta("og:description") == page.meta("twitter:description")
     assert "noindex" not in str(page.meta("robots"))
     html_links = {a["hreflang"]: a["href"] for a in page.select("link", rel="alternate", type="text/html")}
-    assert html_links == {**alternates, "zh": urls["zh-CN"], "pt": urls["pt-BR"]}, code
+    assert html_links == {**alternates, "zh": urls["zh-CN"]}, code
     current, = page.meta("og:locale")
     assert re.fullmatch(r"[a-z]{2}_[A-Z]{2}", current)
     others = page.meta("og:locale:alternate")

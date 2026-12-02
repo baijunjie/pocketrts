@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { defaultLocale, homePaths, locales } from './shared/locales'
 import { site } from './shared/site'
@@ -63,6 +63,36 @@ export default defineNuxtConfig({
           .replace(/<link\b[^>]*rel="(?:preload|modulepreload)"[^>]*>/gi, '')
         await writeFile(resolve(directory, '404.html'), fallback)
       })
+    },
+    async 'nitro:build:public-assets'(nitro) {
+      const directory = nitro.options.output.publicDir
+
+      // GitHub Pages serves static files, so old localized URLs need files of their own.
+      for (const suffix of ['', 'packages/']) {
+        const legacy = resolve(directory, 'pt-BR', suffix)
+        const target = '/pt/' + suffix
+        await mkdir(legacy, { recursive: true })
+        await writeFile(resolve(legacy, 'index.html'), `<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<script>location.replace(${JSON.stringify(target)} + location.search + location.hash)</script>
+<meta http-equiv="refresh" content="0; url=${target}">
+<link rel="canonical" href="${site.origin + target}">
+<title>Pocket RTS</title>
+</head>
+<body><a href="${target}">Pocket RTS</a></body>
+</html>
+`)
+      }
+      const legacyAssets = [
+        ['pt.md', 'pt-BR.md'],
+        ['pt/packages.md', 'pt-BR/packages.md'],
+        ['llms-full-pt.txt', 'llms-full-pt-BR.txt'],
+        ['og-image-pt.png', 'og-image-pt-BR.png'],
+      ] as const
+      await Promise.all(legacyAssets.map(([source, legacy]) =>
+        copyFile(resolve(directory, source), resolve(directory, legacy))))
     },
   },
 })

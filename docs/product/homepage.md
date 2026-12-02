@@ -19,7 +19,7 @@ The Pocket RTS homepage (`apps/homepage`) is a static, multilingual site at http
 | `it` | Italiano | `/it/` | `it_IT` |
 | `ja` | 日本語 | `/ja/` | `ja_JP` |
 | `ko` | 한국어 | `/ko/` | `ko_KR` |
-| `pt-BR` | Português (Brasil) | `/pt-BR/` | `pt_BR` |
+| `pt` | Português | `/pt/` | `pt_BR` |
 | `ru` | Русский | `/ru/` | `ru_RU` |
 | `th` | ไทย | `/th/` | `th_TH` |
 | `tr` | Türkçe | `/tr/` | `tr_TR` |
@@ -27,6 +27,7 @@ The Pocket RTS homepage (`apps/homepage`) is a static, multilingual site at http
 | `zh-CN` | 简体中文 | `/zh-CN/` | `zh_CN` |
 | `zh-TW` | 繁體中文 | `/zh-TW/` | `zh_TW` |
 
+- The Portuguese homepage and catalog are at `/pt/` and `/pt/packages/`. The legacy paths `/pt-BR/` and `/pt-BR/packages/` redirect to the corresponding pages. With JavaScript enabled, the redirects retain query parameters and fragments.
 - Each localized page's `<html>` carries its language code; Arabic is laid out right to left, every other language left to right. The brand mark always stays left to right.
 - Every language has the full set of page text: the build fails if a language lacks any text the English version has, or has an empty one. The visible page, the metadata and the agent-readable documents all come from the same translations.
 - The homepage content, package descriptions and links are available in static HTML. Interactive demos require JavaScript.
@@ -35,7 +36,8 @@ The Pocket RTS homepage (`apps/homepage`) is a static, multilingual site at http
 
 - The browser's language is never detected. Without a remembered choice, `/` is English, and a link to `/<code>/` always opens in that language.
 - Choosing a language in the picker remembers it in the cookie `pocketrts_language` (path `/`, one year, `SameSite=Lax`) and opens the current page in that language. Choosing English is remembered too.
-- **Root URL restore**: when a visitor opens `/` and the cookie holds a supported language other than English, the page switches to that language's homepage once it has loaded (this needs scripts). Only the root URL is affected; a localized homepage is never redirected.
+- **Root URL restore** works with JavaScript. When a visitor opens `/` and the cookie holds a supported language other than English, the page switches to that language's homepage once it has loaded.
+- A remembered Portuguese preference of `pt-BR` is saved as `pt` when a page loads with JavaScript enabled.
 
 ## Page layout and navigation
 

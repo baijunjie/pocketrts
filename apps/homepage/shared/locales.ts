@@ -11,7 +11,7 @@ const languages = [
   ['it', 'Italiano', 'it_IT'],
   ['ja', '日本語', 'ja_JP'],
   ['ko', '한국어', 'ko_KR'],
-  ['pt-BR', 'Português (Brasil)', 'pt_BR'],
+  ['pt', 'Português', 'pt_BR'],
   ['ru', 'Русский', 'ru_RU'],
   ['th', 'ไทย', 'th_TH'],
   ['tr', 'Türkçe', 'tr_TR'],
