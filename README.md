@@ -14,6 +14,7 @@ Looking for a game to play? [Browse the Pocket RTS games](https://pocketrts.com/
 | Find paths on a grid and move groups of units through narrow passages in formation. | [@pocketrts/grid](packages/grid/README.md) | [March an army across a map](https://pocketrts.com/demos/grid/) |
 | Select units, save and recall control groups, and keep orders away from new units that reuse a slot. | [@pocketrts/units](packages/units/README.md) | — |
 | Tell taps, drag boxes and pinches apart, and drive the camera the same way from mouse, trackpad and touch. | [@pocketrts/input](packages/input/README.md) | — |
+| Run the simulation in a Web Worker and keep a replica on the main thread in step with delta snapshots. | [@pocketrts/sync](packages/sync/README.md) | — |
 
 To add multiplayer to an existing game, start with the [netplay integration guide](docs/netplay/integration-guide.md). It walks through joining a room, exchanging game messages, and choosing whether your game needs lockstep.
 

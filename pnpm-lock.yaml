@@ -165,6 +165,15 @@ importers:
 
   packages/net: {}
 
+  packages/sync:
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.4
+        version: 22.20.4
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
+
   packages/units: {}
 
 packages:

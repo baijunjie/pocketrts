@@ -1,0 +1,39 @@
+{
+  "name": "@pocketrts/sync",
+  "version": "0.1.0",
+  "description": "Keep a read-only replica of an authoritative RTS simulation: declared fields sent as transferable delta snapshots, and a Web Worker session with frame batches, in-flight requests, interpolation and failure reporting",
+  "license": "MIT",
+  "author": "Junjie Bai <bjj19851010@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baijunjie/pocketrts.git",
+    "directory": "packages/sync"
+  },
+  "keywords": ["snapshot", "delta", "web-worker", "simulation", "replica", "rts", "game"],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "@pocketrts/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "LICENSE"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --maxWorkers=2",
+    "prepack": "pnpm run build"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "esbuild": "0.25.12"
+  }
+}
