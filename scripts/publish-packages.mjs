@@ -20,6 +20,7 @@ const PACKAGES = {
   '@pocketrts/lockstep': 'packages/lockstep',
   '@pocketrts/determinism': 'packages/determinism',
   '@pocketrts/grid': 'packages/grid',
+  '@pocketrts/units': 'packages/units',
 };
 // After publishing, how often (s) and how many times to ask the registry whether the new version is listed yet. The
 // registry's CDN serves package metadata with max-age=300, and the lookup made before publishing can leave the old

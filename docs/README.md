@@ -14,6 +14,7 @@
 - [product/algorithms-determinism.md](product/algorithms-determinism.md) — `@pocketrts/determinism` behaviour: the determinism it promises, versions and results (both algorithm packages), `dmath` error bounds and special values, the math fingerprint, `RNG` and noise, what `Hasher` / `StateHasher` hash, the byte codec and its errors, the nondeterminism source check.
 - [product/algorithms-grid.md](product/algorithms-grid.md) — `@pocketrts/grid` behaviour: grid conventions, flow fields (costs, budget, refresh, eviction, defaults), local A*, cost pathfinding (float-cost A* within an area, `findAround`), connected regions, line reach, nearest cell, distance field, bucket grid, field of view, polygons, wall chains, formations in ranks (line, column, wedge, loose; named shapes); the column march is in its own doc.
 - [product/algorithms-grid-march.md](product/algorithms-grid-march.md) — `@pocketrts/grid`'s column march: ground, members and rules, setting a group marching and forming up, the step and the tally, probe and trail, narrow places, ranks and places, steering members, arriving and winding up, new routes, march state.
+- [product/units-selection.md](product/units-selection.md) — `@pocketrts/units` behaviour: what stays in the game, unit identity and references (slot + UID, when a reference is live, the filter, `rememberUnits` / `liveSlots` / `liveUids` / `pruneUnits`), the selection (`marks`, `set` modes and their ordering rules, `prune`) and control groups (keyed by any integer, dead or reused members dropped for good, filter-rejected members kept, `assignGroup` / `appendGroup` / `recallGroup` / `hasGroup` / `occupiedGroups`).
 - [product/netplay-lockstep.md](product/netplay-lockstep.md) — `@pocketrts/lockstep` behaviour: when it applies, phases, turns, waiting, checksums, drops, host migration, leaving after a freeze, options and defaults, reason codes.
 
 ## Development memory
@@ -29,4 +30,4 @@
 
 ## Publishing
 
-- [publishing.md](publishing.md) — publishing the four public packages to npm by hand with `pnpm publish:packages` and `BJJ_NPM_TOKEN`: what the script checks, dependency order (`determinism` before `grid`), new versions, and why there is no project `.npmrc`.
+- [publishing.md](publishing.md) — publishing the five public packages to npm by hand with `pnpm publish:packages` and `BJJ_NPM_TOKEN`: what the script checks, dependency order (`determinism` before `grid`), new versions, and why there is no project `.npmrc`.

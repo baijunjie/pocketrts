@@ -163,6 +163,8 @@ importers:
 
   packages/net: {}
 
+  packages/units: {}
+
 packages:
 
   '@babel/code-frame@7.29.7':
