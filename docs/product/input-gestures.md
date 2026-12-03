@@ -1,12 +1,17 @@
 # Input: gesture recognition (@pocketrts/input)
 
-`@pocketrts/input` recognizes battlefield gestures for real-time strategy games from pointer events: a tap, a single-pointer drag (for a selection box) and a two-pointer pinch that scales, rotates and pans at once. It is a public npm package (ES module, TypeScript types included), pure logic over pointer ids and positions, with no runtime dependencies and no DOM access.
+`@pocketrts/input` is a public npm package (ES module, TypeScript types included) of input handling for real-time strategy games, pure logic with no runtime dependencies. Its main entry point has no DOM access. It holds:
+
+- the gesture recognizer, described here: a tap, a single-pointer drag (for a selection box) and a two-pointer pinch that scales, rotates and pans at once, recognized from pointer ids and positions;
+- layouts, pointer routing and the input kind, described here (see "Layouts, pointer routing and input kind");
+- camera control (`CameraController`, its helpers and the browser adapter at the `@pocketrts/input/browser` entry point), described in `docs/product/input-camera.md`.
 
 ## What stays in the game
 
-- The game forwards pointer events to the recognizer — `down`, `move` and `up` with the pointer's id and position, and `cancel` when the system takes the pointers away — and decides which pointers reach it (touches only, or the mouse's primary button too).
-- Coordinates are whatever the game passes (canvas pixels, usually); the package never converts them, and every callback reports positions in the same coordinates. `tapSlop` and `minPinchSpan` are in those units too.
-- What a gesture means stays in the game: projecting a position onto the world, which units a box selects, whether a tap on the ground moves or attack-moves, what a pinch does to the camera, layouts, joysticks and dragged cards.
+- The game forwards pointer events to the recognizer — `down`, `move` and `up` with the pointer's id and position, and `cancel` when the system takes the pointers away — and decides which pointers reach it (touches only, or the mouse's primary button too); `usesGestures` gives a default (see "Layouts and pointer routing").
+- Coordinates are whatever the game passes (canvas pixels, usually); the recognizer never converts them, and every callback reports positions in the same coordinates. `tapSlop` and `minPinchSpan` are in those units too. When the pinches go to a `CameraController`, they must be the camera rig's screen coordinates (see `docs/product/input-camera.md`, "Camera rig").
+- What a gesture means stays in the game: projecting a position onto the world, which units a box selects, whether a tap on the ground moves or attack-moves, and dragged cards. A pinch can be passed straight to a `CameraController` (see `docs/product/input-camera.md`, "Finger pinches").
+- What counts as a touch-first device, the layout setting and the on-screen controls themselves (drawing a joystick, placing buttons) stay in the game; the package resolves the layout from them and reads a joystick (see `docs/product/input-camera.md`, "Joystick reading").
 
 ## Gesture recognizer
 
@@ -84,3 +89,28 @@ The new press then counts as a pointer going down now, so it is the latest point
 | `x1`, `y1` | The midpoint after the step. Anchor the zoom and the turn on the midpoints. |
 
 **Minimum span.** When the spacing before or after is below `minSpan`, the pointers are treated as one point: `scale` is 1 and `rotation` 0, while the midpoints still move.
+
+## Layouts, pointer routing and input kind
+
+### Layouts and pointer routing
+
+- `Layout` is the set of controls the screen is laid out for: `'desktop'` (mouse, keyboard, trackpad; fingers on a touch laptop or a landscape tablet work too) or `'mobile'` (fingers only, with on-screen controls).
+- `LayoutChoice` is the player's setting: `'auto'`, or a `Layout` chosen by hand.
+- `resolveLayout(choice, touchFirst)` returns the layout to use: a choice made by hand is kept whatever the device; for `'auto'`, `'mobile'` when `touchFirst` and `'desktop'` otherwise. What counts as touch-first is the game's call (a coarse primary pointer, perhaps only in portrait: `matchMedia('(pointer: coarse) and (orientation: portrait)')`, say).
+- `usesGestures(layout, pointerType)` tells whether a pointer on the battlefield, by its `PointerEvent.pointerType`, goes to the gesture recognizer rather than the desktop mouse rules: on a mobile layout every pointer does (the mouse's left button stands in for a finger); on a desktop layout only `'touch'` does, while the mouse and the pen keep the desktop rules, whatever pointer came before.
+
+### Input kind
+
+`InputKind` is what the player is using right now on a desktop layout: `'mouse'` (trackpads included) or `'touch'` (fingers and pens). It only chooses hints and wording; how each event is handled goes by its own `pointerType` (see "Layouts and pointer routing").
+
+`new InputKindTracker(kind)` keeps track of it in its `kind` property, starting from `kind`. Times are in seconds.
+
+| Member | Behaviour |
+|--------|-----------|
+| `down(id, pointerType, now)` | A pointer went down. A non-mouse pointer is counted as a finger down and switches to `'touch'` at once. A mouse switches to `'mouse'`, unless mouse events are ignored now. Returns whether the kind changed. |
+| `move(pointerType, dx, dy, now)` | A pointer moved by `dx`, `dy` pixels. Counts only mouse moves while the kind is `'touch'` and mouse events are not ignored: their travel adds up, starting again from zero after `MOUSE_TRAVEL_GAP` (1 s) without such a move, and once it exceeds `MOUSE_SWITCH_PX` (30 px) the kind switches to `'mouse'`. Returns whether the kind changed. |
+| `up(id, pointerType, now)` | A finger or pen went up (mouse ups are ignored); `now` starts the compatibility window. |
+| `mouseIgnored(now)` | Whether mouse events now are a finger's: a finger or pen is down, or one went up less than `MOUSE_COMPAT_TIME` (0.8 s) ago. WebKit follows a touch with compatibility events whose `pointerType` is `'mouse'`. |
+| `blur()` | The window lost focus: forgets the fingers counted as down, so missed finger ups do not keep the mouse locked out, and resets the travel. |
+
+The travel counted towards switching also starts again from zero on every switch and every `down` that is not ignored. The game passes the moves it wants counted (with no button down, usually); a mouse button going down switches through `down`.

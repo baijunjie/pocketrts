@@ -1,7 +1,7 @@
 {
   "name": "@pocketrts/input",
-  "version": "0.1.0",
-  "description": "Input handling for RTS games without the DOM: tap, single-pointer drag and two-pointer pinch (scale, rotation, pan) recognized from pointer ids and positions",
+  "version": "0.2.0",
+  "description": "Input handling for RTS games without the DOM: battlefield gestures (tap, drag, pinch) and a cross-device camera controller (pan, anchored zoom, turn, tilt, focus, follow) for mouse, trackpad and touch",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
   "repository": {
@@ -9,7 +9,7 @@
     "url": "git+https://github.com/baijunjie/pocketrts.git",
     "directory": "packages/input"
   },
-  "keywords": ["gesture", "touch", "pinch", "input", "rts", "game"],
+  "keywords": ["gesture", "touch", "pinch", "input", "camera", "trackpad", "rts", "game"],
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.js",
@@ -20,7 +20,17 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./browser": {
+      "@pocketrts/source": "./src/browser.ts",
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js"
+    },
     "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "browser": ["./dist/browser.d.ts"]
+    }
   },
   "files": ["dist", "LICENSE"],
   "publishConfig": {

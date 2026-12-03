@@ -1,6 +1,9 @@
 # @pocketrts/input
 
-Input handling for real-time strategy games. This first release recognizes battlefield gestures: a tap, a single-pointer drag (for a selection box) and a two-pointer pinch that scales, rotates and pans at once. Pure logic over pointer ids and positions, no DOM, no runtime dependencies.
+Input handling for real-time strategy games, pure logic with no runtime dependencies:
+
+- **Gestures**: a tap, a single-pointer drag (for a selection box) and a two-pointer pinch that scales, rotates and pans at once, recognized from pointer ids and positions.
+- **Camera control**: one controller maps mouse, keyboard, trackpad, fingers and on-screen controls to the same camera actions (pan, zoom about an anchor, turn, tilt, reset, focus, follow). The game enables turning and tilting to suit its camera. An optional browser adapter (`@pocketrts/input/browser`) wires the wheel, trackpad, Safari's gesture events, edge scrolling and middle-button drags.
 
 ## Install
 
@@ -10,13 +13,13 @@ pnpm add @pocketrts/input
 
 ES module, TypeScript types included.
 
-## Concepts
+## Gestures
 
 - The game forwards pointer events: `down`, `move` and `up` with the pointer's id and position, and `cancel` when the system takes the pointers away. Coordinates are whatever the game uses (canvas pixels, usually); the package never converts them.
-- Which pointers reach the recognizer is the game's choice: touches only, or the mouse's primary button too on a touch layout.
-- What a gesture means stays in the game: projecting a position onto the world, which units a box selects, whether a tap on the ground moves or attack-moves, what a pinch does to the camera, layouts, joysticks and dragged cards.
+- Which pointers reach the recognizer is the game's choice (`usesGestures` below gives a default): touches only, or the mouse's primary button too on a touch layout.
+- What a gesture means stays in the game: projecting a position onto the world, which units a box selects, whether a tap on the ground moves or attack-moves, and dragged cards. A pinch can go straight to the camera controller below.
 
-## Interface
+### Interface
 
 | Export | Role |
 |--------|------|
@@ -26,7 +29,7 @@ ES module, TypeScript types included.
 | `pinchStep(a0, b0, a1, b1, minSpan?)` | How two pointers moved: `PinchStep` with `scale`, `rotation` and the midpoints before (`x0`, `y0`) and after (`x1`, `y1`). |
 | `Point`, `PinchStep` | `{ x, y }`; the step above. |
 
-### `GestureRecognizer`
+#### `GestureRecognizer`
 
 `new GestureRecognizer(handlers, options?)`.
 
@@ -54,7 +57,7 @@ Rules:
 - The pair is the first two pointers down. Once a pointer of the pair goes up, the others drive nothing until another pointer goes down; the two earliest pointers still down then form a new pair.
 - `rotation` is in radians in (−π, π], positive clockwise on a y-down screen. When the pointers are closer than `minPinchSpan`, a step neither scales nor rotates but still moves the midpoint.
 
-## Usage
+### Usage
 
 ```ts
 import { GestureRecognizer } from '@pocketrts/input';
@@ -65,7 +68,10 @@ const gestures = new GestureRecognizer({
   drag: (x0, y0, x, y) => showBox(x0, y0, x, y),
   dragEnd: (x0, y0, x, y) => { hideBox(); selectInBox(x0, y0, x, y); },
   dragCancel: () => hideBox(),
-  pinch: s => camera.pinch(s.scale, s.rotation, s.x0, s.y0, s.x1, s.y1),
+  // A CameraController, below
+  pinchStart: () => camera.pinchStart(),
+  pinch: s => camera.pinch(s),
+  pinchEnd: () => camera.pinchEnd(),
 });
 
 const at = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
@@ -75,4 +81,143 @@ canvas.addEventListener('pointermove', e => gestures.move(e.pointerId, ...at(e))
 canvas.addEventListener('pointerup', e => gestures.up(e.pointerId, ...at(e)));
 canvas.addEventListener('pointercancel', () => gestures.cancel());
 window.addEventListener('blur', () => gestures.cancel());
+```
+
+## Camera control
+
+### Concepts
+
+- The camera stays in the game, behind a `CameraRig`: its position `x`, `y`, `zoom`, optional `yaw` and `pitch`, the view size `width`, `height`, `toWorld(sx, sy)` (the ground under a screen position) and an optional `clamp()` (the game's bounds, called after every change). Moving `x`, `y` by `dx`, `dy` must shift every `toWorld` result by the same; the rig may zoom, turn and tilt about any pivot, since the controller keeps its anchors itself. A fixed top-down camera and a turning, tilting 3D one work alike.
+- Screen coordinates are the rig's (canvas pixels, usually); every position passed to the controller, the pointer positions given to `GestureRecognizer` included, must be in them. World coordinates are whatever `toWorld` returns. Times are in seconds.
+- The game keeps key bindings, control styling and placement, which units can be followed and what the player may see, and calls the controller's actions from its own keys and controls. Turning and tilting apply only when the `rotate` and `tilt` options enable them.
+
+### `CameraController`
+
+`new CameraController(rig, options?)`.
+
+| Action | What it does |
+|--------|--------------|
+| `pan(dx, dy)` | Move the view by a screen offset, like scrolling a page. Ends following. |
+| `grab(x0, y0, x1, y1)` | Drag the ground: the point under `x0`, `y0` comes under `x1`, `y1`. Ends following. |
+| `zoomAt(x, y, factor)`, `zoomCenter(factor)` | Zoom about a screen point (the ground under it stays) or the centre. While following, about the centre. |
+| `zoomFraction`, `setZoomFraction(f)` | The zoom on a logarithmic 0–1 slider over `minZoom`–`maxZoom`; setting it zooms about the centre. |
+| `turn(rad)`, `tilt(rad)` | Turn (positive turns the ground clockwise on screen) or tilt about the centre. |
+| `orbit(dx, dy)` | An orbit drag: right turns by `−dx × orbitTurn` (the camera swings right), down tilts by `dy × orbitTilt`. |
+| `pressTurn(dir)`, `releaseTurn(dir)` | A turn key or button: turns at `turnSpeed` while held; released within `turnTapTime` it completes a `turnStep` turn, easing in. Two quick taps make two steps. |
+| `reset()` | Back to the home yaw and pitch. |
+| `pinchStart()`, `pinch(step)`, `pinchEnd()` | A finger pinch, as `GestureHandlers`: zoom, twist (when `twist` is on) and pan about the fingers' midpoint, so the ground under them stays under them. |
+| `trackpadPinchStart()`, `trackpadPinchChange(scale, x, y)`, `trackpadPinchEnd()` | Safari's trackpad pinch (`gesturestart` / `gesturechange` / `gestureend`), zooming about `x`, `y`. |
+| `wheel(e, x, y, now)` | A wheel event (`WheelInput`): with Ctrl (a trackpad pinch) zooms at the pointer, a mouse wheel zooms at the pointer, a trackpad scroll pans, with Alt orbits. Returns the `WheelAction` taken (`'ignored'` when another pinch source drives). |
+| `hoverAt(x, y, pressed?)`, `leave(x, y, mx, my)`, `hoverEnd()` | The mouse, for edge scrolling: where it is (a button down pauses scrolling), that it left the page last moving `mx`, `my` (keep scrolling that way, see `exitDirection`), that it is gone. |
+| `holdPan(source, x, y)` | A held pan from one source (`'keys'`, `'stick'`, …): a direction in screen axes, 1 long at full push. Sources add up; `0, 0` releases one. |
+| `holdZoom(dir)` | Held zoom about the centre: 1 in, −1 out, 0 stop. |
+| `focus(x, y)`, `focusOn(xs, ys, list, radius)` | Centre a world point, or the densest cluster of a group of units (`false`, nothing moved, for an empty list). Ends following. |
+| `follow(target)`, `stopFollow()`, `following` | Follow the point `target()` returns each update. |
+| `update(dt, { edge? })` | Apply held pans and zoom, edge scrolling, turn keys and easing, and following; call once a frame. `edge: false` pauses edge scrolling (a dialog is open, the game is dragging something). |
+| `release()` | Drop all input in progress (the window lost focus, the layout changed); following and the camera are kept. |
+
+| Property | Meaning |
+|----------|---------|
+| `edgeScroll` | Whether the mouse at the edge scrolls (default true). |
+| `twist` | Whether twisting two fingers turns the camera when `rotate` is on (default true): a touch scheme may twist, one where fingers only pan and zoom may not. |
+| `rotates`, `tilts`, `minZoom`, `maxZoom` | The options as set. |
+
+`CameraOptions`:
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `rotate`, `tilt` | false | Whether the camera turns (`yaw`) and tilts (`pitch`). |
+| `minZoom`, `maxZoom` | 0.25, 4 | Zoom range. |
+| `panSpeed` | 1000 | Screen units a second of a held pan or edge scrolling at full push. |
+| `wheelZoomRate` | 0.0015 | Mouse wheel: zoom × `exp(−deltaY × rate)`, deltas in pixels. |
+| `pinchWheelRate` | 0.01 | Ctrl+wheel, each event's delta capped at ±50. |
+| `zoomSpeed` | 1.5 | Held zoom: zoom × `exp(zoomSpeed)` a second. |
+| `turnSpeed`, `turnTapTime`, `turnStep` | 1.5, 0.25, π/4 | Turn keys: radians a second, the tap time in seconds, the tap's turn. |
+| `orbitTurn`, `orbitTilt` | 0.006, 0.004 | Radians per screen unit of an orbit drag. |
+| `followRate` | 4 | Following closes `1 − exp(−followRate × dt)` of the gap each update. |
+| `followBreak` | 10 | Screen units a pinch's midpoint may drift from where the pinch began before it counts as panning. |
+| `edgeZone`, `exitBand` | `EDGE_ZONE` 6, `EXIT_BAND` 64 | See `edgeSpeed` and `exitDirection`. |
+| `wheelBurstGap` | `WHEEL_BURST_GAP` 0.3 | See `WheelClassifier`. |
+| `homeYaw`, `homePitch` | the rig's at construction | What `reset()` returns to. |
+| `fingersDown()` | a finger pinch is in progress | Whether fingers are on the screen; pass `() => gestures.active`. |
+| `onFollowEnd(reason)` | — | Following ended: `FollowEnd` is `'moved'`, `'lost'` or `'stopped'`. |
+
+Rules:
+
+- **One source per pinch.** Fingers first, then Safari's trackpad pinch events, then Ctrl+wheel; a lower source is ignored while a higher one is in progress, and trackpad pinches and Ctrl+wheel are ignored while `fingersDown()`. Safari reports a finger pinch both as pointer events and as gesture events; only one applies.
+- **Following.** Pure zooms and turns keep following, about the centre, so the target stays there. Panning (keys, edge, joystick, trackpad scroll, grabs, a pinch whose midpoint drifts more than `followBreak` over the whole pinch) or focusing ends it with `onFollowEnd('moved')`; the target returning `null` ends it with `'lost'`. Following another target replaces the current one without an end.
+- **Edge scrolling is for the mouse only.** Pass `hoverAt` only mouse positions, and call `hoverEnd` when a finger or pen takes over, so a finger lifted at the edge does not scroll.
+- **Fixed orientation.** Without `rotate` and `tilt`, `yaw` and `pitch` are never written (only read once, for the default home orientation); turn keys, orbits and twisting do nothing, while pinches still zoom and pan about the fingers.
+
+### Browser adapter
+
+`attachCamera(element, camera, options)` from `@pocketrts/input/browser` wires the browser events the controller can take directly, and returns a function that removes every listener. Its parameter types name only the members it uses, so the package builds without the DOM library; pass the real canvas and `window`.
+
+| It handles | As |
+|------------|----|
+| `wheel` over the element | `camera.wheel` at the pointer; the page does not scroll. Wheels elsewhere (a panel's list) scroll as usual; Ctrl+wheel anywhere is kept from zooming the page. |
+| Safari's `gesturestart` / `gesturechange` / `gestureend` | A trackpad pinch that began over the element zooms at the mouse; anywhere, the page does not zoom. |
+| Mouse movement over the element's box (panels laid over it included) | `hoverAt`, pressed while a button is down; outside the box, `hoverEnd`. Leaving the page from inside the box: `leave` with the last move's direction. Edge scrolling thus runs at the element's edges, which are the page's when the element fills the window. |
+| Finger and pen pointers, and the mouse events WebKit sends after a touch (`InputKindTracker.mouseIgnored`) | `hoverEnd`. |
+| Middle-button drags on the element | `orbit`, or `grab` with Shift or when the camera neither turns nor tilts. A missed up ends the drag at the next move without the button. |
+| `blur` | `release`. |
+
+`BrowserCameraOptions`:
+
+| Option | Meaning |
+|--------|---------|
+| `window` | Where page-wide listeners go (required): usually `window`. |
+| `toScreen(clientX, clientY)` | Client position to the rig's screen coordinates. Default: relative to the element's bounding box, scaled from its CSS size to the rig's `width` and `height`. |
+| `middleDrag` | Whether middle-button drags drive the camera (default true). A game that sends the mouse to `GestureRecognizer` (a mobile layout) must leave `button === 1` out of it. |
+| `now()` | Seconds (default `performance.now() / 1000`). |
+| `wheelEnabled()` | Whether wheels over the element drive the camera now (default always). |
+
+Keys, on-screen controls, finger gestures and the minimap stay with the game, which calls the controller for them.
+
+### Helpers
+
+| Export | Role |
+|--------|------|
+| `WheelSample`, `looksLikeTrackpad(e)`, `WheelClassifier` | Whether one wheel event looks like a trackpad; a burst's kind (`classify(e, now)`), kept a trackpad through an inertial tail. |
+| `wheelPixels(e, pageSize)`, `WHEEL_LINE`, `WHEEL_BURST_GAP` | Line and page deltas in pixels (33 a line); seconds between bursts (0.3). |
+| `edgeSpeed(v, zone?)`, `exitDirection(x, y, mx, my, w, h, band?, zone?)`, `EDGE_ZONE`, `EXIT_BAND` | Edge scroll speed, 0.5 to 1, by distance from the edge; which way the mouse left the page, or `null`. |
+| `clusterCenter(xs, ys, list, radius, cap?)` | The centroid of a group's densest cluster, or `null` for an empty list. |
+| `zoomToFraction(zoom, min, max)`, `fractionToZoom(f, min, max)` | Zoom slider position, logarithmic. |
+| `stickVector(dx, dy, radius, dead?, curve?)`, `STICK_DEAD`, `STICK_CURVE` | A joystick's reading with a dead zone (0.12) and a curve (1.5). |
+| `Layout`, `LayoutChoice`, `resolveLayout(choice, touchFirst)` | `desktop` or `mobile`: the player's choice, or for `auto` whatever the game counts as touch-first. |
+| `usesGestures(layout, pointerType)` | Whether a pointer goes to `GestureRecognizer`: every pointer on a mobile layout, fingers only on a desktop one. |
+| `InputKind`, `InputKindTracker`, `MOUSE_SWITCH_PX`, `MOUSE_COMPAT_TIME`, `MOUSE_TRAVEL_GAP` | The last input kind (`mouse` or `touch`), for hints: fingers and pens switch at once, the mouse after 30 px of travel, and mouse events within 0.8 s of a finger are the finger's (`mouseIgnored(now)`). |
+
+### Usage
+
+```ts
+import { CameraController, GestureRecognizer, resolveLayout, usesGestures } from '@pocketrts/input';
+import { attachCamera } from '@pocketrts/input/browser';
+
+const camera = new CameraController(rig, {
+  rotate: true,
+  tilt: true,
+  fingersDown: () => gestures.active,
+  onFollowEnd: () => hud.showFollowing(false),
+});
+const gestures = new GestureRecognizer({
+  tap: (x, y) => issueTap(x, y),
+  pinchStart: () => camera.pinchStart(),
+  pinch: s => camera.pinch(s),
+  pinchEnd: () => camera.pinchEnd(),
+});
+const detach = attachCamera(canvas, camera, { window });
+
+// Keys, joystick and controls are the game's: it calls the controller's actions
+const layout = resolveLayout(setting, matchMedia('(pointer: coarse) and (orientation: portrait)').matches);
+canvas.addEventListener('pointerdown', e => {
+  if (e.button !== 1 && usesGestures(layout, e.pointerType)) gestures.down(e.pointerId, ...at(e));
+});
+zoomSlider.oninput = () => camera.setZoomFraction(zoomSlider.valueAsNumber);
+minimap.onclick = e => camera.focus(...minimapToWorld(e));
+function frame(dt: number) {
+  camera.holdPan('keys', (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0), (keys.has('s') ? 1 : 0) - (keys.has('w') ? 1 : 0));
+  camera.holdPan('stick', stick.x, stick.y);
+  camera.update(dt, { edge: layout === 'desktop' && !dialogOpen });
+}
 ```
