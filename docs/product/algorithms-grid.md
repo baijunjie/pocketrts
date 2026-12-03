@@ -1,6 +1,6 @@
 # Algorithms: grid algorithms (@pocketrts/grid)
 
-`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view, polygons, 8-connected wall chains, formations in ranks (line, column, wedge, loose) and a column march system. It is a public npm package (ES module, TypeScript types included) of pure logic over typed arrays, with no DOM access, depending only on `@pocketrts/determinism`.
+`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, A* over per-cell float costs within an area, 4-connected regions, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view, polygons, 8-connected wall chains, formations in ranks (line, column, wedge, loose) and a column march system. It is a public npm package (ES module, TypeScript types included) of pure logic over typed arrays, with no DOM access, depending only on `@pocketrts/determinism`.
 
 ## Grid conventions
 
@@ -15,7 +15,7 @@
 - **The game owns the grid.** The package reads the arrays and callbacks it is given (costs, blocks, step rules) and never stores game objects.
 - **Corner rule.** `cornerFree(block, w, a, b)` allows a diagonal step from `a` to `b` only when neither cell nor either of the two corner cells it brushes past is blocked (non-zero in `block`); it is symmetric in `a` and `b`. With this rule units never squeeze between two diagonal obstacles, so a one-cell-wide 8-connected wall closes.
 - **Determinism.** Every result is deterministic for identical inputs and identical call sequences, including budgeted flow-field progress, so the package is safe in lockstep simulations. Results may change between versions, and every peer of a match runs the same version: see `docs/product/algorithms-determinism.md` "Versions and results".
-- **Reused buffers.** `FlowFields`, `LocalPathfinder` and `BucketGrid` own and reuse their buffers and are not re-entrant: one instance per world, or one shared instance when calls never interleave.
+- **Reused buffers.** `FlowFields`, `LocalPathfinder`, `CostPathfinder` and `BucketGrid` own and reuse their buffers and are not re-entrant: one instance per world, or one shared instance when calls never interleave.
 
 ## Flow fields
 
@@ -72,6 +72,28 @@ A `FlowField` exposes `key`, `layer`, `cell` (the first goal cell), `seeds`, `di
 - `find(w, h, start, goal, limit, rules)` returns whether a path was found. Path length counts straight steps as 1 and diagonal steps as √2, and the search keeps only candidates whose length plus the octile-distance estimate stays within `limit`, so a found path is at most `limit` long. It gives up after expanding `maxNodes` cells; its open list holds at most 8 × `maxNodes` + 1 entries, and further candidates are dropped.
 - `LocalStepRules`: `block` (non-zero = the cell cannot be entered), `canStep(a, b)` and `canStepDiag(a, b)`. A blocked goal fails at once; the start cell is not checked. Grid bounds are checked, so no blocked outer ring is needed.
 - The path is in `path`, goal first and start last, with `length` cells (0 after a failed search); it is truncated to `maxNodes` + 1 cells when longer, and stays valid until the next `find`. Ties are broken the same way every time, so the same inputs always give the same path.
+
+## Cost pathfinding
+
+`CostPathfinder()` is an A* over per-cell float costs on 8 directions, inside a rectangular search area and with no length limit: for laying out roads, rails or rivers on a generated map, where the route should follow the cheap cells. Units' short detours use `LocalPathfinder` instead (see "Local pathfinding" above), which bounds the path length and the work per search; `CostPathfinder` bounds neither, only the area searched.
+
+- `find(w, h, start, goal, area, cost, pull)` returns whether a path was found. `cost` holds per cell the cost of entering it (any numbers, `Float32Array` say); 0 means the cell cannot be entered. A straight step into cell `c` costs `cost[c]`, a diagonal step `cost[c]` × √2 (`Math.SQRT2`), and a diagonal step is refused when either of the two orthogonal cells beside it costs 0.
+- `area` (`CellArea`: `x0`, `y0`, `x1`, `y1`, corners included) is clamped to the grid, and the search steps only onto cells inside it, so no blocked outer ring is needed. The start cell's own cost (and whether it lies in the area) is not checked; a goal that costs 0 or lies outside the area is never reached, unless it is the start itself.
+- Path costs are summed in double precision. Each cell is expanded at most once per search.
+- The estimate is the Euclidean distance (in cells) to the goal times `pull`. With `pull` at or below the cheapest cost in the search area the path found is the cheapest one; a higher `pull` makes the search faster and favours heading straight for the goal over detours, so the path found is still a valid path but may cost more.
+- The path is in `path`, goal first and start last, with `length` cells (0 after a failed search), and stays valid until the next search. Ties are broken by heap order, so the same inputs always give the same path, also when one instance is reused across grid sizes.
+
+`findAround(w, h, start, goal, margin, bounds, cost, pull)` searches a smaller area first, which keeps long maps cheap. `bounds` is clamped to the grid. It first runs `find` within the bounding box of `start` and `goal` widened by `margin` cells on every side and clamped to `bounds`; when that fails, it runs `find` again within all of `bounds`, except when the box already equals `bounds`. The path never leaves `bounds`, even when the only way round lies outside them.
+
+## Connected regions
+
+`gridRegions(w, h, passable)` labels the 4-connected regions of a `w` × `h` grid: cells that `passable(cell)` accepts and that reach each other by straight steps only. Two passable cells touching only diagonally are in different regions. `passable` is asked only about cells inside the grid. The result (`GridRegions`):
+
+| Field | Content |
+|-------|---------|
+| `region` | Per cell (`Int32Array`): its region number, or -1 when impassable. Regions are numbered 0, 1, … in row-major order of each region's first cell. |
+| `sizes` | Cells in each region, indexed by region number. |
+| `largest` | The region with the most cells, the lowest-numbered one on a tie; -1 when no cell is passable. |
 
 ## Straight-line reach
 
