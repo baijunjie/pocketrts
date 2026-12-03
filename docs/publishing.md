@@ -1,6 +1,6 @@
 # Publishing the npm packages
 
-How to publish the public packages `@pocketrts/net`, `@pocketrts/lockstep`, `@pocketrts/determinism`, `@pocketrts/grid` and `@pocketrts/units` to npm. Publishing is done by hand by the repository owner; nothing in the repository publishes automatically, and CI never needs a token.
+How to publish the public packages `@pocketrts/net`, `@pocketrts/lockstep`, `@pocketrts/determinism`, `@pocketrts/grid`, `@pocketrts/units` and `@pocketrts/input` to npm. Publishing is done by hand by the repository owner; nothing in the repository publishes automatically, and CI never needs a token.
 
 ## Before the first release
 
@@ -24,7 +24,7 @@ pnpm publish:packages --dry-run   # rehearse: checks, packs and simulates the up
 pnpm publish:packages             # publish
 ```
 
-`scripts/publish-packages.mjs` takes optional package names (`pnpm publish:packages @pocketrts/net`); with none it handles all five. It always works in the order of its package list, where a package comes after the workspace packages it depends on (`@pocketrts/determinism` before `@pocketrts/grid`). It:
+`scripts/publish-packages.mjs` takes optional package names (`pnpm publish:packages @pocketrts/net`); with none it handles all six. It always works in the order of its package list, where a package comes after the workspace packages it depends on (`@pocketrts/determinism` before `@pocketrts/grid`). It:
 
 1. Refuses to run without `BJJ_NPM_TOKEN` or with uncommitted changes, and, for a real publish, when the checked-out commit is not `origin/main` (it fetches first).
 2. Runs `npm whoami` with the token, so a missing, expired or wrong token fails at once, even in a dry run (which never authenticates otherwise).

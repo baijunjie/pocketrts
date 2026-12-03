@@ -159,6 +159,8 @@ importers:
         specifier: workspace:^
         version: link:../determinism
 
+  packages/input: {}
+
   packages/lockstep: {}
 
   packages/net: {}

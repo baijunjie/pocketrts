@@ -13,6 +13,7 @@ Looking for a game to play? [Browse the Pocket RTS games](https://pocketrts.com/
 | Reproduce random sequences from a seed and compare simulation state using checksums. | [@pocketrts/determinism](packages/determinism/README.md) | [Compare two replays](https://pocketrts.com/demos/determinism/) |
 | Find paths on a grid and move groups of units through narrow passages in formation. | [@pocketrts/grid](packages/grid/README.md) | [March an army across a map](https://pocketrts.com/demos/grid/) |
 | Select units, save and recall control groups, and keep orders away from new units that reuse a slot. | [@pocketrts/units](packages/units/README.md) | — |
+| Tell taps, drag boxes and two-finger pinch, twist and pan apart on a touch screen. | [@pocketrts/input](packages/input/README.md) | — |
 
 To add multiplayer to an existing game, start with the [netplay integration guide](docs/netplay/integration-guide.md). It walks through joining a room, exchanging game messages, and choosing whether your game needs lockstep.
 
