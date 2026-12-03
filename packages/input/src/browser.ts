@@ -4,9 +4,9 @@ import type { Point } from './point.js';
 
 /**
  * Optional browser wiring for `CameraController`: wheel and trackpad, Safari's gesture events, the mouse for edge
- * scrolling, middle-button orbit and pan drags, and dropping held input when the window loses focus. Keys, on-screen
- * controls, finger gestures (through `GestureRecognizer`) and the minimap stay with the game, which calls the
- * controller for them.
+ * scrolling (its buttons included), middle-button orbit and pan drags, and dropping held input when the window loses
+ * focus. Keys, on-screen controls, finger gestures (through `GestureRecognizer`) and the minimap stay with the game,
+ * which calls the controller for them.
  *
  * Only the members used are typed here, so the package builds without the DOM library; pass real DOM objects.
  */
@@ -23,9 +23,12 @@ interface Listenable {
 export interface ViewElement extends Listenable {
   getBoundingClientRect(): { left: number; top: number; width: number; height: number };
   setPointerCapture?(id: number): void;
+  /** Whether an event target is the element or inside it; without it, only the element itself counts. */
+  contains?(node: unknown): boolean;
 }
 
 interface MouseLike {
+  target?: unknown;
   clientX: number;
   clientY: number;
   shiftKey?: boolean;
@@ -42,7 +45,7 @@ interface PointerLike extends MouseLike {
   relatedTarget?: unknown;
 }
 
-interface WheelLike extends MouseLike {
+export interface WheelLike extends MouseLike {
   deltaX: number;
   deltaY: number;
   deltaMode: number;
@@ -51,7 +54,8 @@ interface WheelLike extends MouseLike {
   altKey?: boolean;
 }
 
-interface GestureLike {
+export interface GestureLike {
+  target?: unknown;
   scale?: number;
   preventDefault(): void;
 }
@@ -71,22 +75,36 @@ export interface BrowserCameraOptions {
   middleDrag?: boolean;
   /** Seconds, for telling wheel bursts and WebKit's mouse events after a touch apart. Default `performance.now() / 1000`. */
   now?(): number;
-  /** Whether wheel events over the view drive the camera now (false while a dialog covers it, say). Default always. */
-  wheelEnabled?(): boolean;
+  /**
+   * Where a wheel event acts on the camera: the screen position to zoom about, or `null` when it is not the camera's
+   * (over a panel, a dialog open), which leaves it to the page. Default: events whose target is the element (or inside
+   * it), at `toScreen` of the event's position. A game under pointer lock, whose events all target the locked element,
+   * decides by its own cursor instead.
+   */
+  wheelAt?(e: WheelLike): Point | null;
+  /**
+   * Where a Safari trackpad pinch acts on the camera. Asked at `gesturestart`: `null` leaves the pinch alone (the
+   * camera does not zoom; the page still does not). Asked again at each `gesturechange` of a pinch it took: the
+   * position to zoom about, `null` skipping that step. `mouse` is the mouse's last position on the view (`null` when
+   * off it). Default: pinches that begin with the element (or something inside it) as their target, at the mouse.
+   */
+  pinchAt?(e: GestureLike, mouse: Point | null): Point | null;
 }
 
 /**
  * Wire `camera` to `element` and the window. Returns a function that removes every listener.
  *
- * - Wheel over the element: `camera.wheel` at the pointer (the page does not scroll). Wheels elsewhere (a panel's
- *   list) scroll that list; Ctrl+wheel elsewhere is only kept from zooming the page.
- * - Safari's gesture events: `trackpadPinchStart` / `Change` / `End`, zooming at the mouse when the pinch began over
- *   the element.
- * - Mouse movement over the view's box, panels laid over it included: `hoverAt` (with whether a button is down);
- *   outside the box: `hoverEnd`; leaving the page from inside the box: `leave`, with the last move's direction. Edge
- *   scrolling thus works at the view's edges; it matches the page's edges when the view fills the window. Finger and
- *   pen pointers, and the mouse events WebKit sends after a touch (see `InputKindTracker.mouseIgnored`), call
- *   `hoverEnd`, so a finger lifted at the edge does not scroll.
+ * - Wheel events `wheelAt` places (by default, over the element): `camera.wheel` there (the page does not scroll).
+ *   Other wheels (a panel's list) scroll as usual; Ctrl+wheel there is only kept from zooming the page.
+ * - Safari's gesture events: `trackpadPinchStart` / `Change` / `End`, zooming where `pinchAt` says (by default, at
+ *   the mouse when the pinch began over the element).
+ * - Mouse movement, presses and releases over the view's box, panels laid over it included: `hoverAt` (with whether a
+ *   button is down, so edge scrolling resumes as soon as the last button is released); outside the box, and on a mouse
+ *   `pointercancel` (a native drag starting) until the next move: `hoverEnd`;
+ *   leaving the page from inside the box: `leave`, with the last move's direction. Edge scrolling thus works at the
+ *   view's edges; it matches the page's edges when the view fills the window. Finger and pen pointers, and the mouse
+ *   events WebKit sends after a touch (see `InputKindTracker.mouseIgnored`), call `hoverEnd`, so a finger lifted at
+ *   the edge does not scroll.
  * - Middle-button drags on the element: `orbit`, or `grab` with Shift or when the camera neither turns nor tilts. A
  *   game that sends the mouse to `GestureRecognizer` (a mobile layout) should leave the middle button out.
  * - `blur`: `release`.
@@ -111,42 +129,60 @@ export function attachCamera(element: ViewElement, camera: CameraController, opt
   let mouse: { x: number; y: number; mx: number; my: number } | null = null;
   const kinds = new InputKindTracker('mouse');
   let drag: { id: number; x: number; y: number; grab: boolean } | null = null;
-  let gestureOnView = false;
+  let cameraPinch = false;
+  const onView = (target: unknown) => {
+    if (target === element) return true;
+    if (target == null || !element.contains) return false;
+    // The DOM's `contains` throws for targets that are not nodes (`window`)
+    try {
+      return element.contains(target);
+    } catch {
+      return false;
+    }
+  };
+  const wheelAt = options.wheelAt ?? ((e: WheelLike) => onView(e.target) ? toScreen(e.clientX, e.clientY) : null);
+  const mousePoint = () => mouse && { x: mouse.x, y: mouse.y };
 
-  on<WheelLike>(element, 'wheel', e => {
-    if (options.wheelEnabled && !options.wheelEnabled()) return;
-    e.preventDefault();
-    const p = toScreen(e.clientX, e.clientY);
-    camera.wheel(e, p.x, p.y, now());
-  }, { passive: false });
-  // Browsers zoom the whole page on a trackpad pinch: keep that from happening over panels too
+  // Listened for on the window, not the element, so `wheelAt` and `pinchAt` see every event, whatever its target
   on<WheelLike>(win, 'wheel', e => {
-    if (e.ctrlKey) e.preventDefault();
+    const p = wheelAt(e);
+    if (p) {
+      e.preventDefault();
+      camera.wheel(e, p.x, p.y, now());
+    } else if (e.ctrlKey) {
+      // Browsers zoom the whole page on a trackpad pinch: keep that from happening over panels too
+      e.preventDefault();
+    }
   }, { passive: false });
 
-  // Safari's trackpad pinch: started over the view it zooms the camera, anywhere it is kept from zooming the page
-  on<GestureLike>(element, 'gesturestart', () => {
-    gestureOnView = true;
-    camera.trackpadPinchStart();
-  });
-  on<GestureLike>(win, 'gesturestart', e => e.preventDefault(), { passive: false });
+  // Safari's trackpad pinch: one that `pinchAt` takes zooms the camera; anywhere, it is kept from zooming the page
+  on<GestureLike>(win, 'gesturestart', e => {
+    e.preventDefault();
+    cameraPinch = options.pinchAt ? options.pinchAt(e, mousePoint()) !== null : onView(e.target);
+    if (cameraPinch) camera.trackpadPinchStart();
+  }, { passive: false });
   on<GestureLike>(win, 'gesturechange', e => {
     e.preventDefault();
-    if (!gestureOnView || !mouse || e.scale === undefined) return;
-    camera.trackpadPinchChange(e.scale, mouse.x, mouse.y);
+    if (!cameraPinch || e.scale === undefined) return;
+    const p = options.pinchAt ? options.pinchAt(e, mousePoint()) : mousePoint();
+    if (p) camera.trackpadPinchChange(e.scale, p.x, p.y);
   }, { passive: false });
   on<GestureLike>(win, 'gestureend', e => {
     e.preventDefault();
-    if (gestureOnView) camera.trackpadPinchEnd();
-    gestureOnView = false;
+    if (cameraPinch) camera.trackpadPinchEnd();
+    cameraPinch = false;
   }, { passive: false });
 
   const forget = () => {
     mouse = null;
     camera.hoverEnd();
   };
-  on<PointerLike>(win, 'pointermove', e => {
-    if (e.pointerType !== 'mouse' || kinds.mouseIgnored(now())) {
+  /**
+   * The mouse at `e`'s position with `e.buttons` down. Presses and releases count as well as moves: without a move
+   * after the last button comes up, the edge would otherwise stay paused. `moved`: update the last move's direction.
+   */
+  const hover = (e: PointerLike, moved: boolean) => {
+    if (kinds.mouseIgnored(now())) {
       forget();
       return;
     }
@@ -155,17 +191,33 @@ export function attachCamera(element: ViewElement, camera: CameraController, opt
       forget();
       return;
     }
-    mouse = { x: p.x, y: p.y, mx: mouse ? p.x - mouse.x : 0, my: mouse ? p.y - mouse.y : 0 };
+    mouse = moved || !mouse
+      ? { x: p.x, y: p.y, mx: mouse ? p.x - mouse.x : 0, my: mouse ? p.y - mouse.y : 0 }
+      : { x: p.x, y: p.y, mx: mouse.mx, my: mouse.my };
     camera.hoverAt(p.x, p.y, e.buttons !== 0);
+  };
+  on<PointerLike>(win, 'pointermove', e => {
+    if (e.pointerType === 'mouse') hover(e, true);
+    else forget();
   }, { capture: true });
   on<PointerLike>(win, 'pointerdown', e => {
-    if (e.pointerType === 'mouse') return;
+    if (e.pointerType === 'mouse') {
+      hover(e, false);
+      return;
+    }
     kinds.down(e.pointerId, e.pointerType, now());
     forget();
   }, { capture: true });
-  const fingerUp = (e: PointerLike) => kinds.up(e.pointerId, e.pointerType, now());
-  on<PointerLike>(win, 'pointerup', fingerUp, { capture: true });
-  on<PointerLike>(win, 'pointercancel', fingerUp, { capture: true });
+  on<PointerLike>(win, 'pointerup', e => {
+    kinds.up(e.pointerId, e.pointerType, now());
+    if (e.pointerType === 'mouse') hover(e, false);
+  }, { capture: true });
+  // A mouse cancel (a native drag and drop starting) says nothing reliable about the buttons or the position, and no
+  // move follows until the drop: forget the mouse rather than resume edge scrolling under a held button
+  on<PointerLike>(win, 'pointercancel', e => {
+    kinds.up(e.pointerId, e.pointerType, now());
+    if (e.pointerType === 'mouse') forget();
+  }, { capture: true });
   // Leaving the page: `pointerout` with nowhere to go. Its own movement fields are not reliable on boundary events,
   // so the direction is the last move's
   on<PointerLike>(win, 'pointerout', e => {
@@ -203,7 +255,7 @@ export function attachCamera(element: ViewElement, camera: CameraController, opt
 
   on<unknown>(win, 'blur', () => {
     drag = null;
-    gestureOnView = false;
+    cameraPinch = false;
     mouse = null;
     kinds.blur();
     camera.release();

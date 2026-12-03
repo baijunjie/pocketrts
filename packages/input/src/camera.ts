@@ -45,6 +45,13 @@ export interface WheelInput extends WheelSample {
   altKey?: boolean;
 }
 
+/**
+ * How fast held pans and edge scrolling move at full push, in screen units a second: a fixed number, or a function of
+ * the view's size, read each `update`, so the speed follows the view as it is resized (`(w, h) => 1.5 * h` crosses
+ * one and a half view heights a second whatever the window size or pixel ratio).
+ */
+export type PanSpeed = number | ((width: number, height: number) => number);
+
 export interface CameraOptions {
   /** Whether the camera turns (`yaw`): turn keys, twisting fingers, orbit drags. Default false. */
   rotate?: boolean;
@@ -53,8 +60,8 @@ export interface CameraOptions {
   /** Zoom range. Defaults 0.25 and 4. */
   minZoom?: number;
   maxZoom?: number;
-  /** Screen units per second of a held pan at full push (keys, edge, joystick). Default 1000. */
-  panSpeed?: number;
+  /** Held pans' and edge scrolling's speed at full push; see `PanSpeed`. Default one view height a second. */
+  panSpeed?: PanSpeed;
   /** Wheel zoom: the zoom is multiplied by `exp(-deltaY × wheelZoomRate)`. Default 0.0015 per pixel. */
   wheelZoomRate?: number;
   /** Ctrl+wheel (trackpad pinch) zoom, per pixel, with each event's delta capped at ±50. Default 0.01. */
@@ -119,8 +126,13 @@ export class CameraController {
    * panning may twist; a desktop one where fingers only pan and zoom may not.
    */
   twist = true;
+  /**
+   * Held pans' and edge scrolling's speed at full push (the `panSpeed` option, or the player's scroll speed setting).
+   * Keys, joystick and edge all move at it, so the game passes `holdPan` directions as they are, without scaling.
+   */
+  panSpeed: PanSpeed;
 
-  private readonly o: Required<Omit<CameraOptions, 'homeYaw' | 'homePitch' | 'fingersDown' | 'onFollowEnd'>>;
+  private readonly o: Required<Omit<CameraOptions, 'homeYaw' | 'homePitch' | 'fingersDown' | 'onFollowEnd' | 'panSpeed'>>;
   private readonly home: { yaw: number; pitch: number };
   private readonly wheels: WheelClassifier;
   private readonly fingersDown: () => boolean;
@@ -144,7 +156,6 @@ export class CameraController {
       tilt: options.tilt ?? false,
       minZoom: options.minZoom ?? 0.25,
       maxZoom: options.maxZoom ?? 4,
-      panSpeed: options.panSpeed ?? 1000,
       wheelZoomRate: options.wheelZoomRate ?? 0.0015,
       pinchWheelRate: options.pinchWheelRate ?? 0.01,
       zoomSpeed: options.zoomSpeed ?? 1.5,
@@ -159,6 +170,7 @@ export class CameraController {
       exitBand: options.exitBand ?? EXIT_BAND,
       wheelBurstGap: options.wheelBurstGap ?? WHEEL_BURST_GAP,
     };
+    this.panSpeed = options.panSpeed ?? ((_w, h) => h);
     this.home = { yaw: options.homeYaw ?? rig.yaw ?? 0, pitch: options.homePitch ?? rig.pitch ?? 0 };
     this.wheels = new WheelClassifier(this.o.wheelBurstGap);
     this.fingersDown = options.fingersDown ?? (() => this.touchPinch);
@@ -525,7 +537,10 @@ export class CameraController {
         py += edgeSpeed(h - 1 - y, z) - edgeSpeed(y, z);
       }
     }
-    if (px || py) this.pan(px * this.o.panSpeed * dt, py * this.o.panSpeed * dt);
+    if (px || py) {
+      const s = this.panSpeed, v = typeof s === 'number' ? s : s(this.rig.width, this.rig.height);
+      this.pan(px * v * dt, py * v * dt);
+    }
     this.followStep(dt);
     this.turnStep(dt);
     if (this.zoomHold) this.zoomCenter(Math.exp(this.zoomHold * this.o.zoomSpeed * dt));

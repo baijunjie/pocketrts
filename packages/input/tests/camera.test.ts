@@ -225,6 +225,30 @@ describe('CameraController: wheel', () => {
   });
 });
 
+describe('CameraController: pan speed', () => {
+  it('defaults to one view height a second, following the view size', () => {
+    const rig = topDown(), cam = new CameraController(rig);
+    cam.holdPan('keys', 1, 0);
+    cam.update(0.5);
+    expect(rig.x).toBeCloseTo(5300);
+    (rig as { height: number }).height = 1000;
+    cam.update(0.5);
+    expect(rig.x).toBeCloseTo(5800);
+  });
+
+  it('takes a number or a function of the view size, and can be changed later for keys and edge alike', () => {
+    const rig = topDown(), cam = new CameraController(rig, { panSpeed: (w, h) => w + h });
+    cam.holdPan('stick', 0, 0.5);
+    cam.update(0.1);
+    expect(rig.y).toBeCloseTo(5070);
+    cam.holdPan('stick', 0, 0);
+    cam.panSpeed = 200;
+    cam.hoverAt(799, 300);
+    cam.update(1);
+    expect(rig.x).toBeCloseTo(5200);
+  });
+});
+
 describe('CameraController: edge scrolling', () => {
   it('scrolls while the mouse is at an edge, not while a button is down', () => {
     const rig = topDown(), cam = new CameraController(rig, { panSpeed: 100 });

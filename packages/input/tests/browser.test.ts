@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attachCamera } from '../src/browser.js';
+import { attachCamera, type BrowserCameraOptions } from '../src/browser.js';
 import { CameraController } from '../src/index.js';
 import { topDown } from './rigs.js';
 
@@ -11,8 +11,17 @@ function fire(target: EventTarget, type: string, fields: Record<string, unknown>
   return e.defaultPrevented;
 }
 
+/** An event targeting `target` that reaches the window (which these fakes do not bubble to by themselves). */
+function fireOn(win: EventTarget, target: unknown, type: string, fields: Record<string, unknown> = {}): boolean {
+  const e = new Event(type, { cancelable: true });
+  Object.assign(e, fields);
+  Object.defineProperty(e, 'target', { value: target });
+  win.dispatchEvent(e);
+  return e.defaultPrevented;
+}
+
 /** A view element at client position (100, 50) and a window, wired to a controller. */
-function setup(rotate = true, cssWidth = 800, cssHeight = 600) {
+function setup(rotate = true, cssWidth = 800, cssHeight = 600, extra: Partial<BrowserCameraOptions> = {}) {
   const win = new EventTarget();
   const el = Object.assign(new EventTarget(), {
     getBoundingClientRect: () => ({ left: 100, top: 50, width: cssWidth, height: cssHeight }),
@@ -24,7 +33,7 @@ function setup(rotate = true, cssWidth = 800, cssHeight = 600) {
   const rig = topDown({ yaw: rotate ? 0 : undefined });
   const cam = new CameraController(rig, { rotate, tilt: rotate, panSpeed: 100 });
   let t = 0;
-  const detach = attachCamera(el, cam, { window: win, now: () => t });
+  const detach = attachCamera(el, cam, { window: win, now: () => t, ...extra });
   return { win, el, rig, cam, detach, tick: (s: number) => (t += s) };
 }
 
@@ -34,7 +43,7 @@ describe('attachCamera', () => {
   it('zooms at the pointer for wheels over the view and keeps Ctrl+wheel from zooming the page elsewhere', () => {
     const { win, el, rig } = setup();
     const g = rig.toWorld(300, 100);
-    expect(fire(el, 'wheel', { clientX: 400, clientY: 150, deltaX: 0, deltaY: -100, deltaMode: 0, wheelDeltaY: 120 })).toBe(true);
+    expect(fireOn(win, el, 'wheel', { clientX: 400, clientY: 150, deltaX: 0, deltaY: -100, deltaMode: 0, wheelDeltaY: 120 })).toBe(true);
     expect(rig.zoom).toBeGreaterThan(1);
     const now = rig.toWorld(300, 100);
     expect(now.x).toBeCloseTo(g.x);
@@ -67,7 +76,7 @@ describe('attachCamera', () => {
     // The element is 400 × 300 CSS pixels; the rig counts 800 × 600
     const { win, el, rig, cam } = setup(true, 400, 300);
     const g = rig.toWorld(600, 200);
-    fire(el, 'wheel', { clientX: 100 + 300, clientY: 50 + 100, deltaX: 0, deltaY: -100, deltaMode: 0, wheelDeltaY: 120 });
+    fireOn(win, el, 'wheel', { clientX: 100 + 300, clientY: 50 + 100, deltaX: 0, deltaY: -100, deltaMode: 0, wheelDeltaY: 120 });
     const now = rig.toWorld(600, 200);
     expect(now.x).toBeCloseTo(g.x);
     expect(now.y).toBeCloseTo(g.y);
@@ -115,12 +124,104 @@ describe('attachCamera', () => {
   it('zooms at the mouse for gesture events that began over the view only', () => {
     const { win, el, rig } = setup();
     fire(win, 'pointermove', { ...mouse, clientX: 500, clientY: 350 });
-    fire(el, 'gesturestart', {});
+    fireOn(win, el, 'gesturestart', {});
     fire(win, 'gesturechange', { scale: 2 });
     expect(rig.zoom).toBeCloseTo(2);
     fire(win, 'gestureend', {});
     expect(fire(win, 'gesturestart', {})).toBe(true);
     fire(win, 'gesturechange', { scale: 3 });
+    expect(rig.zoom).toBeCloseTo(2);
+  });
+
+  it('resumes edge scrolling as soon as the last button comes up, without another move', () => {
+    const { win, rig, cam } = setup();
+    fire(win, 'pointermove', { ...mouse, clientX: 100 + 799, clientY: 50 + 300 });
+    fire(win, 'pointerdown', { ...mouse, buttons: 1, clientX: 100 + 799, clientY: 50 + 300 });
+    cam.update(1);
+    expect(rig.x).toBe(5000);
+    fire(win, 'pointerup', { ...mouse, buttons: 0, clientX: 100 + 799, clientY: 50 + 300 });
+    cam.update(1);
+    expect(rig.x).toBeCloseTo(5100);
+    // A cancel (a native drag starting) forgets the mouse instead of resuming under the held button
+    fire(win, 'pointerdown', { ...mouse, buttons: 1, clientX: 100 + 799, clientY: 50 + 300 });
+    fire(win, 'pointercancel', { ...mouse, buttons: 0, clientX: 100 + 799, clientY: 50 + 300 });
+    cam.update(1);
+    expect(rig.x).toBeCloseTo(5100);
+    fire(win, 'pointermove', { ...mouse, clientX: 100 + 799, clientY: 50 + 300 });
+    cam.update(1);
+    expect(rig.x).toBeCloseTo(5200);
+    // A release outside the view box forgets the mouse
+    fire(win, 'pointerdown', { ...mouse, buttons: 1, clientX: 100 + 799, clientY: 50 + 300 });
+    fire(win, 'pointerup', { ...mouse, buttons: 0, clientX: 950, clientY: 350 });
+    cam.update(1);
+    expect(rig.x).toBeCloseTo(5200);
+  });
+
+  it('lets wheelAt decide where wheels act, whatever their target (pointer lock)', () => {
+    let cursor: { x: number; y: number } | null = { x: 200, y: 100 };
+    const { win, rig } = setup(true, 800, 600, { wheelAt: () => cursor });
+    const locked = {}, g = rig.toWorld(200, 100);
+    expect(fireOn(win, locked, 'wheel', { clientX: 0, clientY: 0, deltaX: 0, deltaY: -100, deltaMode: 0, wheelDeltaY: 120 })).toBe(true);
+    expect(rig.zoom).toBeGreaterThan(1);
+    const now = rig.toWorld(200, 100);
+    expect(now.x).toBeCloseTo(g.x);
+    expect(now.y).toBeCloseTo(g.y);
+    // Over a panel: left to the page
+    cursor = null;
+    const z = rig.zoom;
+    expect(fireOn(win, locked, 'wheel', { clientX: 0, clientY: 0, deltaX: 0, deltaY: -100, deltaMode: 0, wheelDeltaY: 120 })).toBe(false);
+    expect(rig.zoom).toBe(z);
+  });
+
+  it('leaves wheels on other targets to the page by default', () => {
+    const { win, rig } = setup();
+    expect(fireOn(win, {}, 'wheel', { clientX: 400, clientY: 150, deltaX: 0, deltaY: -100, deltaMode: 0, wheelDeltaY: 120 })).toBe(false);
+    expect(rig.zoom).toBe(1);
+  });
+
+  it('counts targets inside the element as the view, and targets contains rejects as elsewhere', () => {
+    const child = {};
+    const { win, el, rig } = setup();
+    Object.assign(el, {
+      contains(n: unknown) {
+        if (n === win) throw new TypeError('not a node');
+        return n === el || n === child;
+      },
+    });
+    fireOn(win, child, 'wheel', { clientX: 400, clientY: 150, deltaX: 0, deltaY: -100, deltaMode: 0, wheelDeltaY: 120 });
+    expect(rig.zoom).toBeGreaterThan(1);
+    const z = rig.zoom;
+    fire(win, 'pointermove', { ...mouse, clientX: 500, clientY: 350 });
+    fireOn(win, child, 'gesturestart', {});
+    fireOn(win, child, 'gesturechange', { scale: 2 });
+    expect(rig.zoom).toBeCloseTo(z * 2);
+    fireOn(win, child, 'gestureend', {});
+    expect(fire(win, 'wheel', { clientX: 400, clientY: 150, deltaX: 0, deltaY: -100, deltaMode: 0, wheelDeltaY: 120 })).toBe(false);
+    fire(win, 'gesturestart', {});
+    fire(win, 'gesturechange', { scale: 3 });
+    expect(rig.zoom).toBeCloseTo(z * 2);
+  });
+
+  it('lets pinchAt decide whether a trackpad pinch acts on the camera and where it zooms', () => {
+    let cursor: { x: number; y: number } | null = { x: 600, y: 300 };
+    const { win, rig } = setup(true, 800, 600, { pinchAt: () => cursor });
+    const locked = {}, g = rig.toWorld(600, 300);
+    expect(fireOn(win, locked, 'gesturestart', {})).toBe(true);
+    fireOn(win, locked, 'gesturechange', { scale: 2 });
+    expect(rig.zoom).toBeCloseTo(2);
+    const now = rig.toWorld(600, 300);
+    expect(now.x).toBeCloseTo(g.x);
+    expect(now.y).toBeCloseTo(g.y);
+    // The cursor moving onto a panel mid-pinch skips those steps
+    cursor = null;
+    fireOn(win, locked, 'gesturechange', { scale: 3 });
+    expect(rig.zoom).toBeCloseTo(2);
+    fireOn(win, locked, 'gestureend', {});
+    // Begun over a panel: not the camera's, though the page still does not zoom
+    cursor = null;
+    expect(fireOn(win, locked, 'gesturestart', {})).toBe(true);
+    cursor = { x: 600, y: 300 };
+    expect(fireOn(win, locked, 'gesturechange', { scale: 3 })).toBe(true);
     expect(rig.zoom).toBeCloseTo(2);
   });
 
@@ -131,7 +232,7 @@ describe('attachCamera', () => {
     cam.update(1);
     expect(rig.x).toBe(5000);
     detach();
-    fire(el, 'wheel', { clientX: 400, clientY: 150, deltaX: 0, deltaY: -100, deltaMode: 1 });
+    fireOn(win, el, 'wheel', { clientX: 400, clientY: 150, deltaX: 0, deltaY: -100, deltaMode: 1 });
     expect(rig.zoom).toBe(1);
   });
 });

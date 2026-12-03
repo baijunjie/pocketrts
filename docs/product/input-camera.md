@@ -143,7 +143,7 @@ Edge scrolling applies only while the `edgeScroll` property is true (default tru
 | `holdPan(source, x, y)` | Sets the held pan from one named source (`'keys'`, `'stick'`, …): a direction in screen axes (x right, y down), 1 long at full push; longer is faster. `0, 0` releases that source. |
 | `holdZoom(dir)` | Held zoom about the view centre: 1 in, −1 out, 0 stops; each `update` multiplies the zoom by `exp(dir × zoomSpeed × dt)`. |
 
-Each `update` adds the sources up with edge scrolling and pans by the sum × `panSpeed` × `dt` screen units. A held pan ends following; held zoom keeps it.
+Each `update` adds the sources up with edge scrolling and pans by the sum × the pan speed × `dt` screen units, the pan speed being the `panSpeed` property as it is at that update (a function is called with the rig's `width` and `height` then; see "Options and defaults"). Keys, joystick and edge scrolling all move at it, so `holdPan` directions are passed unscaled. A held pan ends following; held zoom keeps it.
 
 ### Focus
 
@@ -185,7 +185,7 @@ Without `rotate` and `tilt`, `yaw` and `pitch` are never written: turn keys, `tu
 | `rotate` | false | Whether the camera turns (`yaw`): turn keys, twisting fingers, orbit drags. |
 | `tilt` | false | Whether the camera tilts (`pitch`): orbit drags. |
 | `minZoom`, `maxZoom` | 0.25, 4 | The zoom range. |
-| `panSpeed` | 1000 | Screen units a second of held pans and edge scrolling at full push. |
+| `panSpeed` | One view height a second (`(width, height) => height`) | The speed of held pans and edge scrolling at full push, in screen units a second: a number, or a function of the view's `width` and `height` (`PanSpeed`), so the speed can follow the view's size. Sets the initial `panSpeed` property. |
 | `wheelZoomRate` | 0.0015 | Mouse wheel zoom per pixel: zoom × `exp(−deltaY × wheelZoomRate)`. |
 | `pinchWheelRate` | 0.01 | Ctrl+wheel zoom per pixel, each event's delta capped at ±50. |
 | `zoomSpeed` | 1.5 | Held zoom: zoom × `exp(zoomSpeed)` a second. |
@@ -208,6 +208,7 @@ Properties:
 |----------|---------|
 | `rig` | The rig passed in (read-only). |
 | `edgeScroll` | Whether the mouse at the edge scrolls. Default true; settable. |
+| `panSpeed` | The `PanSpeed` of held pans and edge scrolling (the option as set, or the player's scroll speed setting). Settable; read at every `update`. |
 | `twist` | Whether twisting two fingers turns the camera when `rotate` is on. Default true; settable. |
 | `rotates`, `tilts`, `minZoom`, `maxZoom` | The options as set (read-only). |
 | `zoomFraction` | The zoom on the slider (read-only; see "Zoom and the zoom slider"). |
@@ -221,15 +222,15 @@ Properties:
 
 | Event | Handling |
 |-------|----------|
-| `wheel` over the element | When `wheelEnabled()` is true: the page's default is prevented and the event goes to `camera.wheel` at the pointer's position, with `now()`. When false, the adapter leaves the event alone. |
-| `wheel` anywhere in the window | With Ctrl, the default is prevented, so a trackpad pinch over a panel does not zoom the page. Other wheels elsewhere (a panel's list) scroll as usual. |
-| Safari's `gesturestart`, `gesturechange`, `gestureend` | Their default is prevented anywhere, so the page does not zoom. A trackpad pinch that began over the element drives `trackpadPinchStart` / `trackpadPinchChange` / `trackpadPinchEnd`, zooming at the mouse's last position over the view (a change is skipped while that position is unknown). Pinches that began elsewhere drive nothing. |
-| Mouse movement (window-wide) | Inside the element's box — panels laid over it included — `hoverAt` with `pressed` while any button is down; outside the box, `hoverEnd`. The box is `0 ≤ x < width`, `0 ≤ y < height` in the rig's screen coordinates. Edge scrolling thus runs at the element's edges, which are the page's when the element fills the window. |
+| `wheel` (window-wide) | Each event is passed to `wheelAt`. When it returns a point, the page's default is prevented and the event goes to `camera.wheel` at that point, with `now()`. When it returns `null`, the event is left to the page (a panel's list scrolls as usual), except that with Ctrl the default is still prevented, so a trackpad pinch anywhere does not zoom the page. |
+| Safari's `gesturestart`, `gesturechange`, `gestureend` (window-wide) | Their default is prevented anywhere, so the page does not zoom. At `gesturestart`, `pinchAt` decides whether the camera takes the pinch; a pinch it takes drives `trackpadPinchStart` / `trackpadPinchChange` / `trackpadPinchEnd`, each change zooming about the point `pinchAt` returns for it (a change for which it returns `null` is skipped). A pinch not taken drives nothing. |
+| Mouse movement, presses and releases (window-wide, capturing) | Inside the element's box — panels laid over it included — `hoverAt` at the event's position, with `pressed` while any button is down: a press pauses edge scrolling at once, and the release of the last button resumes it at once at the release position, without waiting for another move. Outside the box, `hoverEnd`. The box is `0 ≤ x < width`, `0 ≤ y < height` in the rig's screen coordinates. Edge scrolling thus runs at the element's edges, which are the page's when the element fills the window. Only moves update the last move's direction used for leaving the page; presses and releases keep it. |
+| A mouse `pointercancel` (a native drag and drop starting) | `hoverEnd`: the mouse is forgotten until its next move, so edge scrolling does not resume under a held button. |
 | The mouse leaving the page | A mouse `pointerout` with no `relatedTarget`, while the mouse was last seen inside the box: `leave` with the last position and the last move between two positions inside the box (boundary events' own movement fields are not used). A mouse that left the box earlier does not trigger `leave`. |
 | Finger and pen pointers | A finger or pen going down, or any non-mouse pointer moving, calls `hoverEnd`, so a finger lifted at the edge does not scroll. |
-| WebKit's mouse events after a touch | Mouse movement while a finger or pen is down, or within `MOUSE_COMPAT_TIME` (0.8 s) of one going up, counts as the finger's and calls `hoverEnd` (see "Input kind" in `docs/product/input-gestures.md`). |
+| WebKit's mouse events after a touch | Mouse movement, presses and releases while a finger or pen is down, or within `MOUSE_COMPAT_TIME` (0.8 s) of one going up, counts as the finger's and calls `hoverEnd` (see "Input kind" in `docs/product/input-gestures.md`). |
 | Middle-button drags on the element | With `middleDrag` on: the press's default is prevented and the pointer captured. The drag orbits (`orbit` by each move's offset), or grabs (`grab` from the previous position to the new one) when Shift is held at the press or the camera neither turns nor tilts; the choice is made at the press. The drag ends on that pointer's `pointerup`, `pointercancel` or `lostpointercapture`; a move without the middle button down means the up was missed, and ends the drag without moving the camera. |
-| `blur` on the window | Ends a middle drag, forgets the mouse and a trackpad pinch over the view, forgets the fingers counted as down, and calls `camera.release()`. |
+| `blur` on the window | Ends a middle drag, forgets the mouse and a trackpad pinch the camera took, forgets the fingers counted as down, and calls `camera.release()`. |
 
 A game that sends the mouse to `GestureRecognizer` (a mobile layout) should leave the middle button out of it (`button === 1`), or turn `middleDrag` off.
 
@@ -239,11 +240,14 @@ A game that sends the mouse to `GestureRecognizer` (a mobile layout) should leav
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `window` | Required | Where window-wide listeners go: mouse movement over panels and leaving the page, Ctrl+wheel and gesture events outside the view, `blur`. Usually `window`. |
+| `window` | Required | Where the window-wide listeners go: wheel and gesture events, mouse movement, presses and releases, finger and pen pointers, leaving the page, `blur`. Usually `window`. |
 | `toScreen(clientX, clientY)` | Relative to the element's bounding box, scaled from its CSS size to the rig's `width` and `height` (a factor of 1 on an axis whose box size is 0) | Client position to the rig's screen coordinates. The default makes a rig counting backing-store pixels work too. |
 | `middleDrag` | true | Whether middle-button drags drive the camera. |
 | `now()` | `performance.now() / 1000` (`Date.now() / 1000` without `performance`) | Seconds, for telling wheel bursts and WebKit's mouse events after a touch apart. |
-| `wheelEnabled()` | Always true | Whether wheel events over the element drive the camera now (false while a dialog covers it, say). |
+| `wheelAt(e)` | A point for events whose target is the element or inside it (by the element's `contains` when it has one, otherwise only the element itself; a target `contains` rejects, such as the window, counts as elsewhere): `toScreen` of the event's position. `null` for other targets. | Where a wheel event acts on the camera, as a screen point to zoom about, or `null` to leave it to the page (over a panel, while a dialog is open). |
+| `pinchAt(e, mouse)` | At `gesturestart`: taken when the event's target is the element or inside it (as for `wheelAt`). At each change: the mouse's last position, so a change is skipped while it is unknown. | Asked at `gesturestart` whether the camera takes a Safari trackpad pinch (`null`: not taken; the page still does not zoom), then at each `gesturechange` of a taken pinch for the point to zoom about (`null` skips that change). `mouse` is the mouse's last position on the view, or `null` when it is off the view or unknown. |
+
+**Pointer lock.** Under pointer lock every event targets the locked element and the mouse's client position does not move, so the defaults decide by the locked element rather than by what the game's cursor is over, and edge scrolling sees a mouse that never moves. A game drawing its own cursor passes a `toScreen` that returns that cursor's screen position (so edge scrolling follows it), and a `wheelAt` and `pinchAt` that return the cursor's position over the view and `null` over its panels. The adapter reads the mouse in capturing listeners on the window, so the game updates its cursor in a capturing `pointermove` listener on the window added before `attachCamera`, for the cursor to be current when the adapter asks.
 
 ## Helpers
 
