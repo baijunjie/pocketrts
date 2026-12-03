@@ -1,6 +1,6 @@
 # Algorithms: grid algorithms (@pocketrts/grid)
 
-`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, A* over per-cell float costs within an area, 4-connected regions, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view, polygons, 8-connected wall chains, formations in ranks (line, column, wedge, loose) and a column march system. It is a public npm package (ES module, TypeScript types included) of pure logic over typed arrays, with no DOM access, depending only on `@pocketrts/determinism`.
+`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, A* over per-cell float costs within an area, 4-connected regions, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view and fog of war per side, polygons, 8-connected wall chains, formations in ranks (line, column, wedge, loose) and a column march system. It is a public npm package (ES module, TypeScript types included) of pure logic over typed arrays, with no DOM access, depending only on `@pocketrts/determinism`.
 
 ## Grid conventions
 
@@ -119,6 +119,17 @@ A `FlowField` exposes `key`, `layer`, `cell` (the first goal cell), `seeds`, `di
 ## Field of view
 
 `stampDisc(vis, stamped, w, h, cx, cy, r)` sets to 1 the cells of `vis` in a disc of radius `r` cells around cell (cx, cy), clipped to the `w` × `h` raster. Row dy spans ⌊√(r² + r − dy²)⌋ cells to each side of the centre. `stamped` (a `Uint8Array` or `Uint16Array`) holds per cell the largest radius stamped from it; a stamp no larger than that is skipped, so many viewers in one cell cost one stamp, and a radius of 0 stamps nothing. `vis` and `stamped` are cleared together (filled with 0) before each recomputation.
+
+### Fog of war
+
+`FogOfWar(w, h, sides, side = 0)` keeps, for each side on one `w` × `h` raster, the cells it sees now (visible) and the cells it has ever seen (explored), and which side's view is shown. A side is an alliance or any party sharing one view.
+
+- **Sides** are numbered 1 to `sides`; side 0 is the whole-map view, in which every cell is always visible and explored. `sides` must be a non-negative integer and `side` an integer from 0 to `sides`, otherwise the constructor throws a `RangeError`. Every side starts with no cell visible or explored, and the view starts on `side`.
+- **`update(vis, version)`** takes the visible cells the game computed (with `stampDisc`, for example): `vis[s]` is side s's raster, row-major with `w` × `h` entries, any non-zero entry meaning visible; `vis[0]` is ignored. When `version` equals the last update's, nothing happens and it returns false, so it can be called every frame and every reader within one version sees the same cells; the game changes the version whenever it recomputes the cells. Otherwise every input is checked first: when `vis` lacks a side or a side's raster has the wrong length it throws a `RangeError` and nothing changes. Then, for every side whichever is viewed, its visible cells are replaced by a copy of the input and added to its explored cells, and it returns true. A cell a side no longer sees stops being visible but stays explored.
+- **`watch(side)`** shows side `side` (0 = the whole map) and throws a `RangeError` for a side outside 0 to `sides`; every side keeps its own visible and explored cells, so switching loses nothing. The getter `side` is the viewed side and `version` the version of the last update taken (NaN before the first).
+- **Reading.** The getters `visible` and `explored` return the viewed side's rasters (1 = visible / explored); each side has its own arrays, so after `watch` they return different arrays and are read through the getters rather than kept. `visibleOf(s)` and `exploredOf(s)` return any side's arrays whatever the view, throwing a `RangeError` for a side out of range. `isVisible(x, y)` and `isExplored(x, y)` answer for the viewed side and are false outside the raster. The returned arrays are the fog's own state and are not written to.
+- **`reset()`** clears every side's visible and explored cells and makes the next `update` be taken whatever its version; the viewed side is kept.
+- **Left to the game:** which side a player watches (spectating, sharing an ally's view, lifting the fog after elimination), which units are shown given the visible cells, and environment effects on sight, which go into the visible cells it computes. Turning fog off is watching side 0.
 
 ## Polygons
 

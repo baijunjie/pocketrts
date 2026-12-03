@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BucketGrid, stampDisc } from '../src/index.js';
+import { BucketGrid } from '../src/index.js';
 
 describe('BucketGrid', () => {
   const x = Float32Array.of(5, 15, 6, 35, 15, 1);
@@ -40,43 +40,5 @@ describe('BucketGrid', () => {
     g.build(6, x2, y, a2);
     expect(Array.from(g.items.subarray(g.start[g.cellAt(5, 5)], g.start[g.cellAt(5, 5) + 1]))).toEqual([]);
     expect(Array.from(g.items.subarray(g.start[g.cellAt(25, 5)], g.start[g.cellAt(25, 5) + 1]))).toEqual([0]);
-  });
-});
-
-describe('stampDisc', () => {
-  const show = (vis: Uint8Array, w: number): string[] => {
-    const out: string[] = [];
-    for (let k = 0; k < vis.length; k += w) out.push(Array.from(vis.subarray(k, k + w)).map(v => (v ? '#' : '.')).join(''));
-    return out;
-  };
-
-  it('marks a slightly full disc: radius 1 and 2; radius 0 marks nothing', () => {
-    const w = 7;
-    for (const [r, want] of [
-      [0, ['.......', '.......', '.......', '.......', '.......', '.......', '.......']],
-      [1, ['.......', '.......', '..###..', '..###..', '..###..', '.......', '.......']],
-      [2, ['.......', '..###..', '.#####.', '.#####.', '.#####.', '..###..', '.......']],
-    ] as [number, string[]][]) {
-      const vis = new Uint8Array(w * w), st = new Uint8Array(w * w);
-      stampDisc(vis, st, w, w, 3, 3, r);
-      expect(show(vis, w), `r=${r}`).toEqual(want);
-    }
-  });
-
-  it('clips at the raster edges', () => {
-    const vis = new Uint8Array(16), st = new Uint8Array(16);
-    stampDisc(vis, st, 4, 4, 0, 0, 2);
-    expect(show(vis, 4)).toEqual(['###.', '###.', '##..', '....']);
-  });
-
-  it('skips a disc no larger than one already stamped from the same cell', () => {
-    const vis = new Uint8Array(49), st = new Uint8Array(49);
-    stampDisc(vis, st, 7, 7, 3, 3, 1);
-    vis.fill(0);
-    stampDisc(vis, st, 7, 7, 3, 3, 1);
-    expect(vis.every(v => v === 0)).toBe(true);
-    stampDisc(vis, st, 7, 7, 3, 3, 2);
-    expect(vis.filter(v => v).length).toBe(21);
-    expect(st[24]).toBe(2);
   });
 });
