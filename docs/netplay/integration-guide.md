@@ -18,6 +18,33 @@ Use `@pocketrts/lockstep` only when **every peer runs the same deterministic sim
 
 For everything else (turn-based games, card games, lobbies, menus, anything where one peer can own the state) use `HostState`: the host holds the whole state, members send requests, the host applies them and broadcasts the result. Most games use `HostState` for the room and lockstep for the match, as the demo does.
 
+## Running the simulation in a worker
+
+A lockstep simulation large enough to stall the page can run in a Web Worker with [`@pocketrts/sync`](../../packages/sync), which is not part of the netplay layer and works the same offline. The worker holds the authoritative world and the main thread a read-only replica for rendering, kept in step by delta snapshots. The scheduler stays on the main thread: its slots become the session's command source, and the worker computes the checksums.
+
+```ts
+const sim = new SimClient({ transport, fallback, opts, schema, replica: () => createWorld(opts), tickTime: STEP,
+  commands: queue });
+sim.onChecksum = (turn, value) => ls.checksum(turn, value);
+await sim.ready;
+ls.ready();
+
+game.onFrame = (dt: number) => {
+  ls.update();
+  const r = frameSteps(acc + dt, STEP, ls.available(), ls.options);
+  acc = r.acc;
+  for (let k = 0; k < r.steps && !sim.busy; k++) {
+    if (!sim.step()) break;
+    const n = ls.stepped();
+    if (n !== null && ls.isCheckTurn(n)) sim.checkpoint(n);
+  }
+  sim.flush(false); // every slot runs, paused or not
+  render(sim.replica, sim.alpha(acc));
+};
+```
+
+Flush with `stopOnPause` false in a match (see `docs/product/netplay-overview.md`'s "Lockstep with the simulation in a worker" section). Watch `sim.onFailure`: a simulation that throws mid-match cannot go on, so leave the match; call `sim.destroy()` when this peer's match ends. The session's behaviour is in `docs/product/sync-snapshots-and-session.md`.
+
 ## Minimal usage
 
 1. **Config.** Build a `NetConfig` from your bundler's environment ([`src/config.ts`](../../apps/netplay-demo/src/config.ts)):
@@ -104,4 +131,4 @@ The exact behaviour of the service, the room session, `HostState` and the schedu
 
 ## Publishing the packages
 
-Games outside this repository install `@pocketrts/net` and `@pocketrts/lockstep` from npm. They are prepared but not published; the owner publishes them by hand following [publishing.md](publishing.md). Publishing needs the `@pocketrts` organization on npm.
+Games outside this repository install `@pocketrts/net`, `@pocketrts/lockstep` and, for a simulation in a worker, `@pocketrts/sync` from npm. The owner publishes new versions by hand following [publishing.md](../publishing.md).

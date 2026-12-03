@@ -182,7 +182,7 @@ Replies are applied in posting order. Requests (`run` and `call`) may be posted 
 
 ### Frame numbering
 
-Frames are numbered from 1 after setup. A frame counts once the simulation has run it, advanced or paused, so in a lockstep match a frame is a turn. `step` asks for the number after every frame run, in flight and in the current batch.
+Frames are numbered from 1 after setup. A frame counts once the simulation has run it, advanced or paused, so in a lockstep match a frame is a slot (see `docs/product/netplay-overview.md` "Lockstep with the simulation in a worker"). `step` asks for the number after every frame run, in flight and in the current batch.
 
 With `flush(true)` the frames after one that did not advance are dropped: their commands and checkpoints are lost, and their numbers are asked for again. A single-player game paused by a command therefore hands out commands only in the first frame of a batch and, while paused, steps with `skipEmpty`, posting only frames that carry commands. With `flush(false)` every frame runs its commands and checkpoints even while paused, as every peer of a lockstep match must.
 

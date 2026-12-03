@@ -8,7 +8,7 @@
 
 - [product/homepage.md](product/homepage.md) — the homepage at pocketrts.com as visitors see it: the 17 languages and their URLs, choosing and remembering a language, layout and navigation, analytics consent (shared across Pocket RTS sites, absent without a measurement ID), the showcase, vision and FAQ sections, the open-source package catalog and demos, error pages, publishing to GitHub Pages.
 - [product/homepage-seo-and-agent-documents.md](product/homepage-seo-and-agent-documents.md) — what the homepage publishes for search engines, link previews and agents: per-language metadata, JSON-LD, share cards, sitemap and robots, Markdown and `llms.txt` agent documents, and the release check before deployment.
-- [product/netplay-overview.md](product/netplay-overview.md) — the netplay pieces (signaling service, `@pocketrts/net`, `@pocketrts/lockstep`), the design rules every package follows, shared terms, the trust model and known limits.
+- [product/netplay-overview.md](product/netplay-overview.md) — the netplay pieces (signaling service, `@pocketrts/net`, `@pocketrts/lockstep`, and the optional `@pocketrts/sync` alongside lockstep), lockstep with the simulation in a worker, the design rules every package follows, shared terms, the trust model and known limits.
 - [product/netplay-signaling.md](product/netplay-signaling.md) — signaling service behaviour: per-game lobbies, the deployed service, browser verification and tickets, room lists, hosting, joins, passwords, transport limits and wire protocol.
 - [product/netplay-rooms.md](product/netplay-rooms.md) — `@pocketrts/net` behaviour: configuration, creating and joining rooms, members and host migration (waiting on an unreachable successor, unruled broken links after a host change), room and match phases, heartbeats, room codes and registration retries, occupancy, `max` and the host's full check, messages, channels (closing and reopening), `HostState` (direct host changes, quiet host change, pure hooks), reason codes.
 - [product/algorithms-determinism.md](product/algorithms-determinism.md) — `@pocketrts/determinism` behaviour: the determinism it promises, versions and results (both algorithm packages), `dmath` error bounds and special values, the math fingerprint, `RNG` and noise, what `Hasher` / `StateHasher` hash, the byte codec and its errors, the nondeterminism source check.
@@ -31,7 +31,7 @@
 
 ## Netplay topics
 
-- [netplay/integration-guide.md](netplay/integration-guide.md) — how to add online play to a new game: which pieces to use, when lockstep fits, minimal wiring (with the demo), config and build versions, reason-code text, registering the game on the signaling service, design choices.
+- [netplay/integration-guide.md](netplay/integration-guide.md) — how to add online play to a new game: which pieces to use, when lockstep fits, running a lockstep simulation in a worker with `@pocketrts/sync`, minimal wiring (with the demo), config and build versions, reason-code text, registering the game on the signaling service, design choices.
 
 ## Publishing
 

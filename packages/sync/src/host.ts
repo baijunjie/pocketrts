@@ -33,7 +33,7 @@ export type ToSim<O, C> =
   /**
    * Run the frames in order. With `stopOnPause`, the frames after one that did not advance are dropped (a single-player
    * game paused by a command); without it, paused frames still run their commands (a lockstep match, where every frame
-   * is a turn all peers run).
+   * is a slot all peers run).
    */
   | { k: 'run'; frames: Frame<C>[]; stopOnPause: boolean }
   | { k: 'call'; id: number; name: string; arg: unknown };

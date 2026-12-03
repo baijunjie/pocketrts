@@ -3,12 +3,12 @@ import type { SyncSchema } from './schema.js';
 import { SnapshotReplica, type Snapshot } from './snapshot.js';
 import type { SimTransport } from './transport.js';
 
-/** Where the commands of each tick come from: a local queue, or a lockstep scheduler's turns. */
+/** Where the commands of each frame come from: a local queue, or a lockstep scheduler's turns. */
 export interface CommandSource<C> {
   /**
    * The commands of frame `frame`, or null when they are not known yet (a lockstep turn still waiting for peers); the
    * session then does not step. Frames are numbered from 1 after setup and count every frame the simulation ran,
-   * paused or not, so in a lockstep match a frame is a turn. Frames dropped by `stopOnPause` never ran: their numbers
+   * paused or not, so in a lockstep match a frame is a slot. Frames dropped by `stopOnPause` never ran: their numbers
    * are asked for again, and a source that removes commands as it hands them out loses theirs.
    */
   take(frame: number): C[] | null;
@@ -138,7 +138,7 @@ export class SimClient<O, C, S> {
   }
 
   /**
-   * Take the next tick's commands and add the frame to the batch. Returns false without stepping when the command
+   * Take the next frame's commands and add the frame to the batch. Returns false without stepping when the command
    * source has none yet, when `skipEmpty` is set and there are no commands (a paused single-player game only posts
    * frames that carry commands), or when the session is over.
    */

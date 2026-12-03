@@ -9,8 +9,17 @@ The netplay shared layer lets small browser games play online without a game ser
 | Signaling service (`apps/signal`) | Matchmaking only: keeps each game's room list per network, hands out room codes, checks room passwords, and passes WebRTC handshake messages between a joiner and the host. It never carries game data. | `docs/product/netplay-signaling.md` |
 | `@pocketrts/net` | The browser client: signaling client, room session over a full mesh of WebRTC data channels, named channels over one session, and `HostState`, host-authoritative shared state that survives a host change. | `docs/product/netplay-rooms.md` |
 | `@pocketrts/lockstep` (optional) | A deterministic lockstep turn scheduler. Pure logic; the game routes its messages over a room channel. | `docs/product/netplay-lockstep.md` |
+| `@pocketrts/sync` (optional, not part of the netplay layer) | Runs the authoritative simulation in a Web Worker and keeps a read-only replica of it on the main thread, kept in step by delta snapshots. It has no network code and does not depend on `@pocketrts/net` or `@pocketrts/lockstep`; it works the same offline. | `docs/product/sync-snapshots-and-session.md` |
 
-A game always needs the signaling service and `@pocketrts/net`; it adds `@pocketrts/lockstep` only for a deterministic simulation. The packages contain no game rules and no user-facing text: every failure is a string code the game turns into its own words.
+A game always needs the signaling service and `@pocketrts/net`; it adds `@pocketrts/lockstep` only for a deterministic simulation, and `@pocketrts/sync` when that simulation should run in a worker. The packages contain no game rules and no user-facing text: every failure is a string code the game turns into its own words.
+
+### Lockstep with the simulation in a worker
+
+When a lockstep match runs its simulation through a `@pocketrts/sync` session, the two packages meet only in the game's code:
+
+- The scheduler stays on the main thread, with the session's client. Its slots are the session's command source: `CommandSource.take` hands out what the scheduler's `take()` returns for the next slot, or `null` while that turn has not arrived. One session frame is one lockstep slot.
+- The worker computes the checksums: after a step that completes a check turn, the game calls `checkpoint(turn)` on the client, and passes the value that arrives through `onChecksum(turn, value)` to the scheduler's `checksum(turn, value)`.
+- The batch is flushed with `stopOnPause` false, so every slot runs its commands and checkpoints even while the game is paused, as every peer must (see `docs/product/sync-snapshots-and-session.md` "Frame numbering").
 
 ## Design rules
 
