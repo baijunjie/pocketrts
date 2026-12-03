@@ -31,7 +31,7 @@ Related documents:
 | `room.ts`: `LINK_LOST`, `JOIN_CANCELLED`, `JOIN_TIMEOUT`, `MATCH_STARTED`, `unreachable(name)` | `CloseReason 'link'`, `JoinReason 'cancelled'`, `'join-timeout'`, `'playing'`, `'link'` + `JoinError.member` | Texts move to the game (3.2). |
 | `room.ts`: `MAX_MSG_BYTES`, `HANDSHAKE_MS`, `JOIN_MS`, `PING_MS`, `PING_MISSES`, `PLAY_PING_MISSES`, `REGISTER_RETRY_MS` | Same names and values | |
 | `refuse.ts`: `refuseText`, `REFUSE_FALLBACK` | Removed | The game owns a code → text table (3.2). |
-| `config.ts`: `signalUrl()`, `buildVersion()` | `NetConfig { signalUrl, game, version, iceServers? }` built by the game; `signalEndpoint(config)` | The package reads no environment (3.1). |
+| `config.ts`: `signalUrl()`, `buildVersion()` | `NetConfig { signalUrl, game, version, iceServers?, getSignalTicket? }` built by the game; `signalEndpoint(config)` | The package reads no environment (3.1). |
 | `config.ts`: `NO_SIGNAL` | Stays in the game | The layer has no "not configured" state; the game simply does not build a `NetConfig`. |
 | `lockstep.ts`, `lockstepQueue.ts` | `@pocketrts/lockstep` | Row by row in 3.7: constants → `DEFAULT_LOCKSTEP_OPTIONS`, `LsMsg` → `LockstepMsg`, `teamOf` + `takeover` → `dropCommands`, `selfDropped(text)` → `selfDropped(code)`, `dropText` removed, `toText`/`fromText` → `bytesToText`/`textToBytes`, `commandText`/`textCommand` → a `CommandCodec<Command>`, `new LockstepQueue(ls)` → `new LockstepQueue(ls, codec)`. |
 | `README.md` | Package READMEs | |
@@ -43,7 +43,7 @@ Related documents:
 | `protocol.ts` | `@pocketrts/net/protocol` | Existing wire messages unchanged; additions only: the service answers `hello` with `{ t: 'limits', limits }`, `RefuseReason` gains `'limits'` and `'text'`, `CLOSE.game` (4003). `LIMITS.maxPlayers`, `LIMITS.minPlayers`, `LIMITS.roomsPerNet` moved to per-game `GameLimits` / `DEFAULT_GAME_LIMITS` (same values 8 / 2 / 8), which the client receives as `SignalClient.limits`. `LIMITS.textLen`, `CODE_ALPHABET`, `CODE_LEN`, `RoomInfo` unchanged. New: `GAME_ID`. |
 | `core.ts`, `netKey.ts`, `sha256.ts` | `apps/signal/src/core.ts`, `netKey.ts`, `sha256.ts` | One `SignalCore` per game with `limits?: Partial<GameLimits>`. |
 | `node/main.ts` | `apps/signal/src/node/` (`createSignalServer`, `--games` / `SIGNAL_GAMES`) | |
-| `worker/index.ts` (one `Lobby` via `idFromName('lobby')`, any path) | `apps/signal/src/worker/index.ts` (one `Lobby` per game via `idFromName(game)`, path `/<game>`) | Unknown or malformed game: the Worker accepts the upgrade and closes it at once with 4003 (`CLOSE.game`), without waking a lobby. |
+| `worker/index.ts` (one `Lobby` via `idFromName('lobby')`, any path) | `apps/signal/src/worker/index.ts` (one `Lobby` per game via `idFromName(game)`, path `/<game>`) | Unknown or malformed game: the Worker answers both the ticket endpoint and the upgrade with HTTP 404, without waking a lobby; the client learns of it from the ticket endpoint. Every upgrade needs a Turnstile-backed ticket (3.1). |
 | `wrangler.jsonc` (`name: "pocket-war-signal"`) | `apps/signal/wrangler.jsonc` (`name: "pocketrts-signal"`), `apps/signal/.env` (game registry) | Separate deployment; never deploy over `pocket-war-signal`. |
 
 ### `src/ui/`, `src/sim/` and build files (game side)
@@ -105,7 +105,7 @@ The sketches use only names exported by the packages. Pocket War names (`RoomSta
 
 ```ts
 // src/net/config.ts (game)
-import type { NetConfig } from '@pocketrts/net';
+import { turnstileSignalTicket, type NetConfig } from '@pocketrts/net';
 
 export const GAME = 'pocket-war';
 export const NO_SIGNAL = 'No signaling service configured';
@@ -114,23 +114,29 @@ export const NO_SIGNAL = 'No signaling service configured';
 export function netConfig(q: URLSearchParams): NetConfig | null {
   const signalUrl = q.get('signal') || (import.meta.env.VITE_SIGNAL_URL as string | undefined);
   if (!signalUrl) return null;
+  // Empty for the local Node service, which takes connections without tickets.
+  const siteKey = import.meta.env.VITE_SIGNAL_TURNSTILE_SITE_KEY as string | undefined;
   return {
     signalUrl,
     game: GAME,
     version: q.get('version') || (import.meta.env.VITE_BUILD_VERSION as string | undefined) || 'dev',
+    getSignalTicket: siteKey ? turnstileSignalTicket(siteKey) : undefined,
   };
 }
 ```
+
+The shared Worker refuses every upgrade without a ticket, so Pocket War needs `@pocketrts/net` 0.4.0 or later: earlier versions never ask for one, and every connection is refused with HTTP 403, which the browser only sees as a failed connection that keeps retrying. `turnstileSignalTicket(siteKey, mount?, theme?)` runs a Turnstile challenge before each connection, posts its response to `/ticket/pocket-war`, and hands back a single-use ticket. The widget appears only when Turnstile needs the player to interact; without `mount` it is pinned to the page's bottom-right corner, and a function returning an element shows it inside the lobby instead. See [Browser verification and tickets](../product/netplay-signaling.md#browser-verification-and-tickets).
 
 `vite.config.ts` stays as it is: production builds still define `import.meta.env.VITE_BUILD_VERSION` as the 12-character source hash.
 
 Deployment order:
 
 1. `pocket-war` is registered in `apps/signal/.env` with origin `https://war.pocketrts.com` and `maxPlayers` 8. The other limits default to `minPlayers` 2 and `roomsPerNet` 8. Registry changes take effect after the next Worker deployment. [Deploy to Cloudflare](../../apps/signal/README.md#deploy-to-cloudflare)
-2. Point `VITE_SIGNAL_URL` in Pocket War's `.env.production` at `wss://pocketrts-signal.bjj19851010.workers.dev`.
-3. Locally: `pnpm --filter @pocketrts/signal dev --games games.json` (or `SIGNAL_GAMES='{"pocket-war":{}}'`) and `VITE_SIGNAL_URL=ws://localhost:8787`. The dev default registry is `{"demo":{}}`, which does **not** include `pocket-war`.
+2. Add `war.pocketrts.com` to the hostnames of the Turnstile widget whose site key the game uses, or create a widget for it, and put its public site key in `VITE_SIGNAL_TURNSTILE_SITE_KEY` in Pocket War's `.env.production`.
+3. Point `VITE_SIGNAL_URL` in Pocket War's `.env.production` at `wss://pocketrts-signal.bjj19851010.workers.dev`.
+4. Locally: `pnpm --filter @pocketrts/signal dev --games games.json` (or `SIGNAL_GAMES='{"pocket-war":{}}'`), `VITE_SIGNAL_URL=ws://localhost:8787` and an empty `VITE_SIGNAL_TURNSTILE_SITE_KEY`. The dev default registry is `{"demo":{}}`, which does **not** include `pocket-war`.
 
-If `pocket-war` is not registered, the service closes every connection with 4003: the lobby stops reconnecting, `lobby.gameRefused` turns `true` and `lobby.onGameRefused` fires once, and `createRoom` / `joinRoom` fail with `'game'` (see 4, "unregistered game id"). Since the client never reconnects after that, the lobby page shows the `game` text instead of its 6 s "connection failed" hint and retry button (3.3).
+If `pocket-war` is not registered, the Worker's ticket endpoint answers HTTP 404 (the Node service closes every connection with 4003): the lobby stops reconnecting, `lobby.gameRefused` turns `true` and `lobby.onGameRefused` fires once, and `createRoom` / `joinRoom` fail with `'game'` (see 4, "unregistered game id"). Since the client never reconnects after that, the lobby page shows the `game` text instead of its 6 s "connection failed" hint and retry button (3.3).
 
 The old `pocket-war-signal` Worker routes every path to its single lobby (`idFromName('lobby')`), and the old Node entry does not look at the path either, so a migrated client pointed at the old service still connects. Existing wire messages are unchanged; the old service never sends `limits`, so `SignalClient.limits` stays `null` there and only the client's integer check applies, and it disconnects an out-of-range `max` as before.
 
@@ -220,9 +226,9 @@ const ROOM_SEATS = 8; // was LIMITS.maxPlayers; must not exceed the registry's m
 const lobby = new SignalClient(config, { socket: webSocketFactory });
 lobby.onStatus = up => renderStatus(up);
 lobby.onRooms = list => renderRooms(list); // RoomInfo[]
-// The service does not serve the game (4003): the client never reconnects, so show the 'game' text and drop the
-// 6 s "connection failed" hint and retry button. gameRefused is already true for a malformed game id (onGameRefused
-// does not fire then), so check it once as well
+// The service does not serve the game (HTTP 404 from the Worker's ticket endpoint, 4003 from Node): the client never
+// reconnects, so show the 'game' text and drop the 6 s "connection failed" hint and retry button. gameRefused is
+// already true for a malformed game id (onGameRefused does not fire then), so check it once as well
 const showGameRefused = (): void => {
   stopRetryHint(); // cancel the 6 s timer and hide the retry button
   renderStatusText(JOIN_TEXT.game);
@@ -244,7 +250,9 @@ try {
 // Hosting: createRoom(deps(lobby), { name, hostName, max: ROOM_SEATS, password })
 ```
 
-Once a session owns the client it takes over `onGameRefused` (`joinRoom` when the join succeeds, `createRoom` once the room is registered), so the lobby's handler stays in place while a `createRoom` or `joinRoom` can still fail. After a failed `createRoom`, keep doing what `lobbyPage.ts` does today and replace the lobby client (`connect()`): the failed attempt leaves its callbacks on that client, and after `timeout` or `disconnected` it may still register the room later ([Creating a room](../product/netplay-rooms.md#creating-a-room)). After a failed `joinRoom` the lobby keeps its client, as it does now. In the room, a host whose connection the service closes with 4003 gets `onRegisterFailed('game')` once and its `code` turns `null` (show it with the other registration notices, 3.5).
+When `config.getSignalTicket` is set, a client that is not connected may be waiting for the player to finish the Turnstile challenge rather than failing, and `SignalClient` does not report when the ticket arrives. So, as `apps/netplay-demo/src/main.ts` does, show a "verifying this browser" status and keep hosting and joining disabled for as long as the client is not connected, and set `lobby.onTicketError` to say verification failed and is being retried. Keep the 6 s "connection failed" hint for builds without tickets, such as the local Node service.
+
+Once a session owns the client it takes over `onGameRefused` (`joinRoom` when the join succeeds, `createRoom` once the room is registered), so the lobby's handler stays in place while a `createRoom` or `joinRoom` can still fail. After a failed `createRoom`, keep doing what `lobbyPage.ts` does today and replace the lobby client (`connect()`): the failed attempt leaves its callbacks on that client, and after `timeout` or `disconnected` it may still register the room later ([Creating a room](../product/netplay-rooms.md#creating-a-room)). After a failed `joinRoom` the lobby keeps its client, as it does now. In the room, a host whose service stops serving the game gets `onRegisterFailed('game')` once and its `code` turns `null` (show it with the other registration notices, 3.5).
 
 `RefusedError` only reaches the game if it calls `SignalClient.host()` / `join()` itself; `createRoom` / `joinRoom` wrap it in `JoinError` with the same reason.
 
@@ -457,6 +465,7 @@ Each row was checked in the sources named.
 
 | Change | Before (Pocket War) | Now | Where |
 |--------|---------------------|-----|-------|
+| Browser verification before connecting | The lobby connected straight away | On the shared Worker, every connection and reconnection first runs a Turnstile challenge and fetches a ticket, which can take up to 90 s and may show the widget for the player to interact with; a failed verification fires `onTicketError` and retries with the reconnect backoff; a host or join request started while a ticket is being fetched gets 90 s more before `timeout` | `signalClient.ts`, `turnstile.ts` |
 | Failure reasons are codes | `JoinError.message`, `onClosed(reason)`, `selfDropped(reason)` carry Chinese text; `refuseText` maps service codes | `JoinError.reason: JoinReason` (+ `member`), `CloseReason`, `DropReason`, `SelfDropReason`; the game maps them (3.2) | `room.ts`, `lockstep.ts` |
 | Host-to-joiner refusal reasons | The host sent the **text** (`reject.reason`, `cancel.reason`) and the joiner showed whatever string arrived | The host sends a code from `version` / `playing` / `full` / `cancelled`; anything else is read as `cancelled` | `room.ts` `HostReason`, `hostReason()` |
 | Unknown lockstep drop code from the wire | `dropText(r) ?? DROP_TEXT.left` | Read as `'left'` | Unchanged in effect (`lockstep.ts` `dropReason()`) |
@@ -472,7 +481,7 @@ Each row was checked in the sources named.
 | Channels can be closed and reopened | n/a (one `onMessage` dispatch) | `Channel.close()`; the name can be opened again. A match channel per match (3.4) | `channels.ts` |
 | Signaling client constructor | `new SignalClient(url, version, opts)` | `new SignalClient(config, opts)`; URL is `${signalUrl}/${game}` | `signalClient.ts`, `config.ts` |
 | Malformed game id | n/a | Never connects; `gameRefused` is `true` from construction (`onGameRefused` does not fire); `host()` / `join()` reject with `'game'` at once (`JoinError('game')`); `watch()` shows nothing and `onStatus` never fires | `signalClient.ts` (`badGame`) |
-| Well-formed but unregistered game id | n/a | The service accepts the upgrade and closes it at once with 4003 (`CLOSE.game`): the client stops reconnecting, sets `gameRefused` and fires `onGameRefused` once, `onStatus` may report a brief connect, and `createRoom` / `joinRoom` (and every later request) fail with `'game'`; a host in the room phase gets `onRegisterFailed('game')` and its `code` turns `null` | `apps/signal/src/worker/index.ts`, `node/server.ts`, `games.ts`; `signalClient.ts` |
+| Well-formed but unregistered game id | n/a | The Worker answers the ticket endpoint with HTTP 404; the Node service accepts the upgrade and closes it at once with 4003 (`CLOSE.game`). Either way the client stops reconnecting, sets `gameRefused` and fires `onGameRefused` once, `onStatus` may report a brief connect on Node, and `createRoom` / `joinRoom` (and every later request) fail with `'game'`; a host in the room phase gets `onRegisterFailed('game')` and its `code` turns `null` | `apps/signal/src/worker/index.ts`, `node/server.ts`, `games.ts`; `signalClient.ts`, `turnstile.ts` |
 | Service is multi-game | One lobby for everything | One lobby (Durable Object) per registered game; rooms, codes, network lists and `roomsPerNet` are per game; a Pocket War room code does not resolve under another game id | `apps/signal` |
 | Per-game limits | `LIMITS.maxPlayers` / `minPlayers` / `roomsPerNet` in the shared protocol, importable by the client | Configured per game in the service registry. The service reports them after every `hello` (`SignalClient.limits`, `onLimits`). A `max` outside them fails with `'limits'` and the connection stays open | `protocol.ts` `GameLimits`, `signalClient.ts`, `apps/signal` README |
 | ICE servers configurable | `rtcLinkFactory()` with `STUN_SERVERS` | `NetConfig.iceServers` (default `DEFAULT_ICE_SERVERS`, same STUN server) | `browser.ts` |
@@ -506,7 +515,7 @@ Headings follow that document's sections in order, translated.
 | Name (default, 16 chars, remembered) | — | `lobbyPage.ts` |
 | Room list: name, lock, host, players / max, state; auto refresh | `SignalClient.watch()`, `onRooms`, `RoomInfo` (`players`, `max` come from `setOccupancy`) | Rendering, `roomBlocked` |
 | Room leaves the list at match start, comes back with a new code | `enterMatch()`, `backToRoom()` (re-registers) | — |
-| Connection status, 6 s failure hint, auto retry, retry button | `SignalClient.onStatus`, `connected`, reconnect backoff | `CONNECT_WAIT_MS`, texts, recreating the client |
+| Connection status, 6 s failure hint, auto retry, retry button | `SignalClient.onStatus`, `connected`, reconnect backoff, `onTicketError` | `CONNECT_WAIT_MS` (only without tickets; with tickets a verifying status replaces it, 3.3), texts, recreating the client |
 | Create room: name ≤ 32, optional password ≤ 32 | `HostOptions`, `LIMITS.textLen` | Default room name |
 | At most 8 rooms per network | `roomsPerNet` (registry) → `JoinReason 'rooms'` | Text |
 | Room code input (6 chars, no 0 O 1 I L, upper-case filter) | `CODE_ALPHABET`, `CODE_LEN` | Input filter |

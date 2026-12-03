@@ -45,7 +45,7 @@ Shell variables override the file for a single build. When switching to a differ
 | `shared/packages.ts` | Catalog entries and their demo associations, used by the page, structured data and Markdown generator |
 | `i18n/locales/<code>.ts` | One translation object per language (navigation, accessibility labels, search and sharing metadata, page copy); `en.ts` defines the full set of keys |
 | `modules/agent-documents.ts` | Nuxt module that builds the Markdown pages, `llms.txt`, `llms-full*.txt` and `sitemap.md` from the translations and shared site and package data, and publishes them as static assets |
-| `nuxt.config.ts` | Modules (`@nuxtjs/i18n`; `@nuxtjs/robots` for the crawler policy in `/robots.txt`; `@nuxtjs/sitemap` for the XML sitemap), the static prerender route list, the Nitro mounts for staged demos, and the hook that derives `404.html` from the pre-rendered `/404/` page |
+| `nuxt.config.ts` | Modules (`@nuxtjs/i18n`; `@nuxtjs/robots` for the crawler policy in `/robots.txt`; `@nuxtjs/sitemap` for the XML sitemap), the static prerender route list, the Nitro mounts for staged demos, the public runtime config (`packageDemos`; `analyticsEnabled`, true only when `NUXT_PUBLIC_GTAG_ID` is set, otherwise the consent UI is hidden; `analyticsCookieDomain`), the hook that derives `404.html` from the pre-rendered `/404/` page, and the `nitro:build:public-assets` hook that writes redirect pages for the legacy `/pt-BR/` URLs and copies the Portuguese Markdown, `llms-full` and share-card files under their `pt-BR` names |
 | `public/` | Static assets including icons, `CNAME`, battle artwork, and one share card per language (`og-image-<code>.png`) |
 | `scripts/build-demos.mjs` | Runs before `dev`, `generate`, and `build`. Builds `apps/netplay-demo`, `apps/lockstep-demo`, `apps/determinism-demo`, and `apps/grid-demo` with Vite. All four builds must succeed. Nitro serves their output from `.demo-build/<name>/` at `/demos/<name>/` |
 | `scripts/check-seo.py` | Checks the generated `.output/public/` against what Pages will serve (locale list taken from `i18n/locales/`) |
@@ -55,7 +55,7 @@ Shell variables override the file for a single build. When switching to a differ
 ## Interfaces shared inside the app
 
 - `shared/locales.ts`: `defaultLocale`, `locales`, `LocaleCode`, `homePath`, `markdownPath`, `homePaths`.
-- `shared/site.ts`: `site`, `principles`, `questions`.
+- `shared/site.ts`: `site`, `siteWordmark`, `siteNameParams`, `formatSiteName`, `principles`, `questions`.
 - `useSitePageSeo(page)` sets the title, social metadata, language links, Markdown alternate, and JSON-LD for the requested page.
 - `runtimeConfig.public.packageDemos` lists the staged demos that the catalog and its Markdown copy can link to.
 - `useLanguagePreference()`: the cookie holding the language a visitor chose explicitly.

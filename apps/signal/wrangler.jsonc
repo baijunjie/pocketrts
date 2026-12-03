@@ -1,5 +1,5 @@
 // Cloudflare Workers configuration of the signaling service. Local: pnpm --filter @pocketrts/signal dev:worker;
-// deploy: pnpm --filter @pocketrts/signal deploy (after `pnpm exec wrangler login`). See README.md.
+// deploy: pnpm --filter @pocketrts/signal run deploy (after `pnpm exec wrangler login`). See README.md.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   // Never rename this to pocket-war-signal: that is Pocket War's own, separately deployed service.

@@ -22,13 +22,16 @@ export function offeredTicket(req: Request): string | undefined {
 export async function issueTicket(req: Request, env: TicketEnv, game: string, origin: string): Promise<Response> {
   const headers = ticketHeaders(origin);
   if (!env.TURNSTILE_SECRET || !env.SIGNAL_TICKET_SECRET) return new Response(null, { status: 503, headers });
+  // Tickets are bound to the client's network, so a request without an address can never redeem one. Cloudflare fills
+  // in CF-Connecting-IP (also under local wrangler dev), so only an unusual setup reaches this refusal.
+  const ip = req.headers.get('CF-Connecting-IP');
+  if (!ip) return new Response(null, { status: 403, headers });
   const token = await readToken(req);
   if (!token) return new Response(null, { status: 400, headers });
   try {
-    const ip = req.headers.get('CF-Connecting-IP');
     const result = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
-      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, ...(ip ? { remoteip: ip } : {}) }),
+      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip }),
       signal: AbortSignal.timeout(8_000),
     });
     if (!result.ok) return new Response(null, { status: 503, headers });
@@ -39,7 +42,7 @@ export async function issueTicket(req: Request, env: TicketEnv, game: string, or
     // Hash the challenge token so simultaneous successful verifications still yield only one usable ticket.
     const nonce = toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(token))));
     const expires = Date.now() + TICKET_MS;
-    const data = claims(game, origin, ip, nonce, expires);
+    const data = claims(game, origin, netKey(ip), nonce, expires);
     const signature = await crypto.subtle.sign('HMAC', await ticketKey(env.SIGNAL_TICKET_SECRET), data);
     return Response.json({ ticket: `ticket.${nonce}.${expires}.${toHex(new Uint8Array(signature))}` }, { headers });
   } catch {
@@ -51,15 +54,21 @@ export function ticketHeaders(origin: string) {
   return { 'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Cache-Control': 'no-store' };
 }
 
-export async function verifyTicket(req: Request, secret: string, game: string, origin: string, ticket: string): Promise<string | null> {
+/** The ticket's nonce and the network it was issued to, or `null` when the ticket does not hold for this request. */
+export async function verifyTicket(
+  req: Request, secret: string, game: string, origin: string, ticket: string,
+): Promise<{ nonce: string; net: string } | null> {
   const parts = /^ticket\.([a-f0-9]{64})\.(\d{13})\.([a-f0-9]{64})$/.exec(ticket);
   if (!parts) return null;
   const [, nonce, timestamp, signature] = parts as RegExpExecArray & [string, string, string, string];
   const expires = Number(timestamp);
   if (expires <= Date.now()) return null;
+  const ip = req.headers.get('CF-Connecting-IP');
+  if (!ip) return null;
   const bytes = Uint8Array.from(signature.match(/../g)!, byte => Number.parseInt(byte, 16));
-  const data = claims(game, origin, req.headers.get('CF-Connecting-IP'), nonce, expires);
-  return await crypto.subtle.verify('HMAC', await ticketKey(secret), bytes, data) ? nonce : null;
+  const net = netKey(ip);
+  const data = claims(game, origin, net, nonce, expires);
+  return await crypto.subtle.verify('HMAC', await ticketKey(secret), bytes, data) ? { nonce, net } : null;
 }
 
 export function redeemTicket(sql: SqlStorage, nonce: string): boolean {
@@ -93,8 +102,8 @@ async function readToken(req: Request): Promise<string | null> {
   }
 }
 
-function claims(game: string, origin: string, ip: string | null, nonce: string, expires: number) {
-  return encoder.encode(JSON.stringify([game, origin, netKey(ip ?? ''), nonce, expires]));
+function claims(game: string, origin: string, net: string, nonce: string, expires: number) {
+  return encoder.encode(JSON.stringify([game, origin, net, nonce, expires]));
 }
 
 function ticketKey(secret: string): Promise<CryptoKey> {

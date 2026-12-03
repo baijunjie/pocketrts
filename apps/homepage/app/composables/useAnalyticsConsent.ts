@@ -6,7 +6,7 @@ const consentMaxAge = 60 * 60 * 24 * 365
 
 export function useAnalyticsConsent() {
   const app = useNuxtApp()
-  const { analyticsCookieDomain } = useRuntimeConfig().public
+  const { analyticsEnabled, analyticsCookieDomain } = useRuntimeConfig().public
   const cookieDomain = import.meta.client ? domainForHost(analyticsCookieDomain, location.hostname) : ''
   const { initialize, enableAnalytics, disableAnalytics } = useGtag()
   const lastStoredConsent = useState<Consent | null | undefined>('analyticsConsent', () => undefined)
@@ -47,6 +47,8 @@ export function useAnalyticsConsent() {
   }
 
   function restore() {
+    // Without a measurement ID nothing is collected, so there is nothing to ask about.
+    if (!analyticsEnabled) return
     const entries = cookieEntries() ?? []
     if (!entries.some(entry => entry.startsWith(`${consentCookie}=`))
       && ['denied', '%22denied%22', '"denied"'].some(value => entries.includes(`${legacyCookie}=${value}`))) {
@@ -93,7 +95,7 @@ export function useAnalyticsConsent() {
     focusRequests.value++
   }
 
-  return { open, focusRequests, restore, choose, reopen, shared: Boolean(cookieDomain) }
+  return { enabled: analyticsEnabled, open, focusRequests, restore, choose, reopen, shared: Boolean(cookieDomain) }
 }
 
 function domainForHost(configured: string, hostname: string) {

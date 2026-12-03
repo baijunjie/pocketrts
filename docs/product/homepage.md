@@ -59,7 +59,7 @@ The homepage and the package catalog share these navigation controls:
 
 ## Analytics consent
 
-The main Pocket RTS site (`pocketrts.com`) and the game sites that participate in its shared Analytics setting use the same Google Analytics measurement ID and consent choice. Pocket War (`war.pocketrts.com`) participates. The homepage and package catalog show a localized prompt that explains the scope of the choice, describes cookie use and data sent to Google, and links to Google's privacy policy. The Analytics script loads only with permission.
+The main Pocket RTS site (`pocketrts.com`) and the game sites that participate in its shared Analytics setting use the same Google Analytics measurement ID and consent choice. Pocket War (`war.pocketrts.com`) participates. A homepage build without a measurement ID (`NUXT_PUBLIC_GTAG_ID` empty) collects nothing: it shows no prompt and no Analytics settings, and neither reads nor writes the consent cookie. The rest of this section applies to builds with an ID, such as the official site. The homepage and package catalog show a localized prompt that explains the scope of the choice, describes cookie use and data sent to Google, and links to Google's privacy policy. The Analytics script loads only with permission.
 
 While open, the prompt stays near the bottom of the viewport as visitors scroll. At the end of the page, it sits above the footer so the footer's links and controls remain reachable.
 

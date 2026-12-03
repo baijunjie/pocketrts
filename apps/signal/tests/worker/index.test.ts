@@ -2,6 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOSE, LIMITS, PING, PONG, SIGNAL_TICKET_PROTOCOL, type ServerMsg } from '@pocketrts/net/protocol';
 import { loadWorkerGames } from '../../scripts/worker-env.js';
 
+// A fixed registry, so that editing the deployed settings in apps/signal/.env cannot change these tests
+const testGames = {
+  demo: { origin: 'https://pocketrts.com', limits: {} },
+  duel: { origin: 'https://duel.example.com', limits: { maxPlayers: 2, roomsPerNet: 1 } },
+};
+
 // Runtime classes: the Durable Object base class and WebSocket pairs (in-memory stand-ins here)
 vi.mock('cloudflare:workers', () => ({
   DurableObject: class {
@@ -11,11 +17,6 @@ vi.mock('cloudflare:workers', () => ({
     ) {}
   },
 }));
-
-vi.mock('../../src/worker/config.js', async importOriginal => {
-  const { workerGames } = await importOriginal<typeof import('../../src/worker/config.js')>();
-  return { workerGames: { ...workerGames, duel: { origin: 'https://duel.example.com', limits: { maxPlayers: 2, roomsPerNet: 1 } } } };
-});
 
 class FakeWs {
   sent: string[] = [];
@@ -101,7 +102,7 @@ class FakeResponse {
 
 beforeEach(() => {
   pairs = [];
-  vi.stubGlobal('__SIGNAL_WORKER_GAMES__', loadWorkerGames());
+  vi.stubGlobal('__SIGNAL_WORKER_GAMES__', testGames);
   vi.stubGlobal('WebSocketPair', FakePair);
   vi.stubGlobal('WebSocketRequestResponsePair', class { constructor(readonly request: string, readonly response: string) {} });
   vi.stubGlobal('Response', FakeResponse);
@@ -196,6 +197,7 @@ describe('Worker: protected upgrades', () => {
       const headers = { Origin: origin, 'CF-Connecting-IP': ip, 'Sec-WebSocket-Protocol': `${SIGNAL_TICKET_PROTOCOL}, ${ticket}` };
       expect((await handle(upgrade('/demo', { ...headers, Origin: 'https://other.example.com' }))).status).toBe(403);
       expect((await handle(upgrade('/demo', { ...headers, 'CF-Connecting-IP': '203.0.113.10' }))).status).toBe(403);
+      expect((await handle(upgrade('/demo', { ...headers, 'CF-Connecting-IP': '' }))).status).toBe(403);
       expect((await handle(upgrade('/duel', { ...headers, Origin: 'https://duel.example.com' }))).status).toBe(403);
       expect((await handle(upgrade('/demo', { ...headers, 'Sec-WebSocket-Protocol': `${headers['Sec-WebSocket-Protocol']}00` }))).status).toBe(403);
       expect(ns.forwarded).toHaveLength(0);
@@ -249,6 +251,21 @@ describe('Worker: routing to Durable Objects', () => {
     }
     expect(ns.names).toEqual([]);
     expect(pairs).toEqual([]);
+  });
+
+  it('refuses a ticket without a client address before verifying the challenge', async () => {
+    const { default: worker } = await load();
+    const ns = fakeNamespace();
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const req = new Request('https://x/ticket/demo', { method: 'POST', headers: { Origin: 'https://pocketrts.com' }, body: 'challenge-token' });
+      const env = { TURNSTILE_SECRET: 'test-turnstile-secret', SIGNAL_TICKET_SECRET: 'test-signal-secret', LOBBY: ns.LOBBY };
+      expect((await worker.fetch(req, env) as FakeResponse).status).toBe(403);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal('fetch', globalFetch);
+    }
   });
 
   it('uses the bundled game registry and page origins independently of stale runtime variables', async () => {
@@ -468,5 +485,14 @@ describe('Lobby: hibernation API and messages', () => {
     await h.send({ t: 'host', name: 'room', hostName: 'Alice', max: 4 });
     expect((near.last() as Extract<ServerMsg, { t: 'rooms' }>).list).toHaveLength(1);
     expect((far.last() as Extract<ServerMsg, { t: 'rooms' }>).list).toHaveLength(0);
+  });
+});
+
+describe('Worker: deployed settings', () => {
+  it('accepts the game registry committed in apps/signal/.env', async () => {
+    vi.resetModules();
+    vi.stubGlobal('__SIGNAL_WORKER_GAMES__', loadWorkerGames());
+    const { workerGames } = await import('../../src/worker/config.js');
+    expect(Object.keys(workerGames).length).toBeGreaterThan(0);
   });
 });

@@ -29,7 +29,7 @@ export default defineNuxtConfig({
     discoverImages: false,
   },
   css: ['@fontsource-variable/geist', '~/assets/css/main.css'],
-  runtimeConfig: { public: { packageDemos, analyticsCookieDomain: '' } },
+  runtimeConfig: { public: { packageDemos, analyticsEnabled: Boolean(gtagId), analyticsCookieDomain: '' } },
   nitro: {
     publicAssets: packageDemos.map(name => ({ dir: resolve(demoDir, name), baseURL: '/demos/' + name })),
     preset: 'static',

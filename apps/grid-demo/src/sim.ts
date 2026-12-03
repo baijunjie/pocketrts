@@ -216,7 +216,7 @@ function placeArmy(): void {
 }
 
 /** Start over on a preset map, with the army at its starting place. */
-export function loadMap(id: string, budget: number, comparison: CrossingMode = 'section', reverse = false, angle = -44.12): void {
+export function loadMap(id: string, budget: number, comparison: CrossingMode = 'section', reverse = false, angle = -20): void {
   crossingMode = id === 'crossing' ? comparison : undefined;
   if (crossingMode) {
     setCrossingAngle(angle);

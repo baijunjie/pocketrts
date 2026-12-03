@@ -15,7 +15,6 @@ import { DurableObject } from 'cloudflare:workers';
 import { CLOSE, PING, PONG, SIGNAL_TICKET_PROTOCOL } from '@pocketrts/net/protocol';
 import { SignalCore, type ConnState, type Effect } from '../core.js';
 import { gameFromPath } from '../games.js';
-import { netKey } from '../netKey.js';
 import { workerGames } from './config.js';
 import { issueTicket, offeredTicket, redeemTicket, ticketHeaders, verifyTicket, type TicketEnv } from './tickets.js';
 
@@ -55,13 +54,12 @@ export default {
     const ticket = offeredTicket(req);
     if (!ticket || origin !== settings.origin) return new Response(null, { status: 403 });
     if (!env.SIGNAL_TICKET_SECRET) return new Response(null, { status: 503 });
-    const nonce = await verifyTicket(req, env.SIGNAL_TICKET_SECRET, game, origin, ticket);
-    if (!nonce) return new Response(null, { status: 403 });
-    // Real client address: CF-Connecting-IP, filled in by Cloudflare (also under local wrangler dev)
+    const verified = await verifyTicket(req, env.SIGNAL_TICKET_SECRET, game, origin, ticket);
+    if (!verified) return new Response(null, { status: 403 });
     const headers = new Headers(req.headers);
-    headers.set(NET_HEADER, netKey(req.headers.get('CF-Connecting-IP') ?? ''));
+    headers.set(NET_HEADER, verified.net);
     headers.set(GAME_HEADER, game);
-    headers.set(TICKET_HEADER, nonce);
+    headers.set(TICKET_HEADER, verified.nonce);
     headers.delete('Sec-WebSocket-Protocol');
     const stub = env.LOBBY.get(env.LOBBY.idFromName(game));
     return stub.fetch(new Request(req.url, { headers }));

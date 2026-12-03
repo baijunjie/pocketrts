@@ -6,7 +6,7 @@ import { repository } from '~~/shared/packages'
 const { locale, t } = useI18n()
 const localePath = useLocalePath()
 const menuOpen = ref(false)
-const { open, reopen } = useAnalyticsConsent()
+const { enabled: analyticsEnabled, open, reopen } = useAnalyticsConsent()
 </script>
 
 <template>
@@ -14,7 +14,7 @@ const { open, reopen } = useAnalyticsConsent()
     <a class="skip" href="#main" :inert="menuOpen">{{ t('skip') }}</a>
     <SiteHeader v-model:menu-open="menuOpen" />
     <main id="main" tabindex="-1" :inert="menuOpen"><slot /></main>
-    <AnalyticsConsent v-if="!menuOpen" />
+    <AnalyticsConsent v-if="analyticsEnabled && !menuOpen" />
     <footer :inert="menuOpen">
       <div class="shell foot">
         <div class="footer-brand">
@@ -25,7 +25,7 @@ const { open, reopen } = useAnalyticsConsent()
           <a class="back github-link" :href="repository" aria-label="GitHub">
             <img src="/art/github-invertocat-white.svg" width="24" height="24" alt="">
           </a>
-          <button type="button" class="back" data-analytics-settings :aria-expanded="open" @click="reopen">
+          <button v-if="analyticsEnabled" type="button" class="back" data-analytics-settings :aria-expanded="open" @click="reopen">
             {{ t('footerAnalyticsSettings') }}
           </button>
           <a class="back" href="#top">{{ t('top') }} <PhArrowUp :size="15" /></a>
