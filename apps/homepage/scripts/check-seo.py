@@ -15,6 +15,11 @@ REPOSITORY = "https://github.com/baijunjie/pocketrts"
 codes = sorted(p.stem for p in (ROOT / "i18n/locales").glob("*.ts"))
 urls = {code: ORIGIN + ("/" if code == "en" else f"/{code}/") for code in codes}
 alternates = {**urls, "x-default": urls["en"]}
+# One dict per catalog entry in shared/packages.ts, e.g. {"id": "net", "demo": "netplay", "hint": "netplayHint"}.
+PACKAGES = [dict(re.findall(r"(\w+): '([^']*)'", entry))
+            for entry in re.findall(r"\{([^{}]*)\}", (ROOT / "shared/packages.ts").read_text().split("] as const")[0])]
+assert PACKAGES and all({"id", "demo"} <= pkg.keys() for pkg in PACKAGES), \
+    "shared/packages.ts entries must be flat object literals with single-quoted values"
 
 
 class Page(HTMLParser):
@@ -132,12 +137,11 @@ for code, canonical in urls.items():
     assert {a["hreflang"]: a["href"] for a in package_page.select("link", rel="alternate", type="text/html")} == {
         k: v + "packages/" for k, v in html_links.items()}
     assert not package_page.select("iframe")
-    assert len(package_page.select("a", href="/demos/netplay/", target="_blank")) == 1
-    assert package_page.select("a", href=REPOSITORY + "/tree/main/apps/netplay-demo")
     hints = re.findall(r'<p[^>]*class="demo-hint"[^>]*>(.*?)</p>', (asset(package_url) / "index.html").read_text())
-    assert len(hints) == 2 and all(unescape(h) in package_md for h in hints)
-    for name in ("lockstep", "grid", "determinism", "three"):
-        assert package_page.select("a", href=f"/demos/{name}/", target="_blank")
+    assert len(hints) == sum("hint" in pkg for pkg in PACKAGES) and all(unescape(h) in package_md for h in hints)
+    for pkg in PACKAGES:
+        assert len(package_page.select("a", href=f"/demos/{pkg['demo']}/", target="_blank")) == 1
+        assert package_page.select("a", href=f"{REPOSITORY}/tree/main/apps/{pkg['demo']}-demo")
     for link in package_page.select("a"):
         href = link.get("href", "")
         if href.startswith("/demos/"):
@@ -146,9 +150,9 @@ for code, canonical in urls.items():
                 assert script["src"].startswith(href) and (PUBLIC / script["src"].lstrip("/")).is_file()
     collection, = [json.loads(s)["@graph"] for s in package_page.chunks if s.startswith('{"@context"')]
     listing, = [node for node in collection if node["@type"] == "CollectionPage"]
-    assert listing["url"] == package_url and len(listing["mainEntity"]["itemListElement"]) == 5
-    for pkg in ("net", "lockstep", "determinism", "grid", "three"):
-        assert package_page.select("article", id=pkg) and "@pocketrts/" + pkg in package_md
+    assert listing["url"] == package_url and len(listing["mainEntity"]["itemListElement"]) == len(PACKAGES)
+    for pkg in PACKAGES:
+        assert package_page.select("article", id=pkg["id"]) and "@pocketrts/" + pkg["id"] in package_md
     graph, = [json.loads(s)["@graph"] for s in page.chunks if s.startswith('{"@context"')]
     nodes = {node["@type"]: node for node in graph}
     assert set(nodes) == {"Person", "WebSite", "FAQPage", "VideoGame"}

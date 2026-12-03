@@ -3,10 +3,11 @@ import { fileURLToPath } from 'node:url'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { defaultLocale, homePaths, locales } from './shared/locales'
+import { packages } from './shared/packages'
 import { site } from './shared/site'
 
 const demoDir = fileURLToPath(new URL('./.demo-build/', import.meta.url))
-const packageDemos = ['netplay', 'lockstep', 'determinism', 'grid', 'three'].filter(name => existsSync(resolve(demoDir, name, 'index.html')))
+const packageDemos = packages.map(pkg => pkg.demo).filter(name => existsSync(resolve(demoDir, name, 'index.html')))
 const gtagId = process.env.NUXT_PUBLIC_GTAG_ID ?? ''
 
 export default defineNuxtConfig({

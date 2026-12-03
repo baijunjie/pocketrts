@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { parseEnv } from 'node:util'
+import { packages } from '../shared/packages.ts'
 
 const apps = fileURLToPath(new URL('../../', import.meta.url))
 const output = resolve(apps, 'homepage/.demo-build')
@@ -17,7 +18,7 @@ const netplayEnv = {
 await rm(output, { recursive: true, force: true })
 await mkdir(output, { recursive: true })
 
-for (const name of ['netplay', 'lockstep', 'determinism', 'grid', 'three']) {
+for (const { demo: name } of packages) {
   const cwd = resolve(apps, name + '-demo')
 
   const require = createRequire(resolve(cwd, 'package.json'))
