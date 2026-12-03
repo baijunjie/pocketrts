@@ -14,7 +14,7 @@
   `DIR_HERE` (8) marks a goal cell of a flow field, `DIR_NONE` (255) a cell not reached.
 - **The game owns the grid.** The package reads the arrays and callbacks it is given (costs, blocks, step rules) and never stores game objects.
 - **Corner rule.** `cornerFree(block, w, a, b)` allows a diagonal step from `a` to `b` only when neither cell nor either of the two corner cells it brushes past is blocked (non-zero in `block`); it is symmetric in `a` and `b`. With this rule units never squeeze between two diagonal obstacles, so a one-cell-wide 8-connected wall closes.
-- **Determinism.** Every result is deterministic for identical inputs and identical call sequences, including budgeted flow-field progress, so the package is safe in lockstep simulations. Results are part of the contract: see `docs/product/algorithms-determinism.md` "Compatibility: results are part of the contract".
+- **Determinism.** Every result is deterministic for identical inputs and identical call sequences, including budgeted flow-field progress, so the package is safe in lockstep simulations. Results may change between versions, and every peer of a match runs the same version: see `docs/product/algorithms-determinism.md` "Versions and results".
 - **Reused buffers.** `FlowFields`, `LocalPathfinder` and `BucketGrid` own and reuse their buffers and are not re-entrant: one instance per world, or one shared instance when calls never interleave.
 
 ## Flow fields

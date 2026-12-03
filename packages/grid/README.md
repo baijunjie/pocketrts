@@ -137,6 +137,7 @@ Several sides with different passability (gates that open only for their owner, 
 
 ## Notes
 
+- Results are bit-identical on every peer and engine within one version, but may change between versions: an improvement becomes the default with no way back to earlier results. Every peer of a match must run the same version, and a recording replays only with the version that produced it.
 - Flow-field costs are integers in tenths; distances are summed as integers, so results do not depend on float rounding.
 - `FlowFields.maintain` refreshes one outdated field at a time, every `refreshEvery` steps, while at most one search is queued; until then units keep using the old directions.
 - `LocalPathfinder`, `BucketGrid` and the flow-field search reuse their buffers: create one per world, or share one when calls never interleave.

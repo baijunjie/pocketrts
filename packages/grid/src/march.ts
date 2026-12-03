@@ -436,7 +436,6 @@ function paceTop(g: March, M: MarchRules): number {
   rowsAt(g, M, g.lead - M.scale, TB, TL, TE, TW);
   let fold = 1, foldRun = Infinity;
   for (let r = 0; r < g.rows; r++) {
-    // Kept in this order, not as (rowE − TE) / scale: with scale 1 the grouping decides the last bit of the result
     g.rowK[r] = 1 + g.rowE[r] / M.scale - TE[r] / M.scale;
     const fr = g.rowLen[r] / g.rowD[r];
     if (fr > 1 && g.rowRun[r] < foldRun) foldRun = g.rowRun[r];

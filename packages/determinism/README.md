@@ -26,7 +26,7 @@ A lockstep game sends only commands; each peer runs the simulation itself, and t
 | Export | Role |
 |--------|------|
 | `dmath` | `sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `pow`, `hypot`: fdlibm algorithms using only exactly-rounded operations. Errors against the engine's `Math` are at most 1 ulp (2 for `tan` and `hypot`; `pow` has a relative bound of \|y\|·2⁻⁵² for integer exponents, (\|y·ln x\| + 1)·2⁻⁵² otherwise); special values follow ECMAScript. |
-| `mathFingerprint()` | 8 hex digits over fixed `dmath` samples; `d71ccbc0` on every engine. Show it on a diagnostics page to compare devices. |
+| `mathFingerprint()` | 8 hex digits over fixed `dmath` samples; `d71ccbc0` in this version on every engine. The value changes when a release changes `dmath` results, so compare it between devices running the same version rather than hard-coding it. Show it on a diagnostics page to compare devices. |
 | `RNG` | mulberry32: `next()` in [0, 1), `range(a, b)`, `int(a, b)` (inclusive), `pick(array)`. |
 | `hash2(x, y, seed)`, `vnoise(x, y, seed)`, `fbm(x, y, seed, octaves)` | Lattice hash, value noise and fractal noise, all in [0, 1). |
 | `smooth(t)` | Smoothstep clamped to [0, 1]. |
@@ -92,6 +92,7 @@ it('simulation code is deterministic', () => {
 
 ## Notes
 
+- Results are bit-identical on every peer and engine within one version, but may change between versions: an improvement becomes the default with no way back to earlier results. Every peer of a match must run the same version, and a recording replays only with the version that produced it.
 - `dmath.sin` / `cos` lose accuracy (but stay deterministic) past |x| ≈ 1.65 million; `hypot` does not guard against overflow beyond about 1e150.
 - `StateHasher` hashes nested property values but not their names, so `{ a: 1 }` and `{ z: 1 }` collide; it is meant for a fixed state shape, where it never matters. Root fields passed to `fields` are hashed with their names.
 - `bigint` values all hash to the same word, and `BigInt64Array` / `BigUint64Array` are not supported (`typed` throws); keep simulation state in numbers.

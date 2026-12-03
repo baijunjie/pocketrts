@@ -7,9 +7,14 @@
 - Every function gives bit-identical results for identical inputs on every engine. Only operations IEEE 754 requires to be correctly rounded (`+ − × ÷`, `Math.sqrt`, rounding), 32-bit integer operations and the float32 conversion are used.
 - The package covers only what it provides. A simulation that uses it must still avoid wall-clock time and engine randomness, iterate in a deterministic order (arrays, `Map` / `Set` insertion order) and keep values that cross the wire representable on the wire (see "Binary codec").
 
-## Compatibility: results are part of the contract
+## Versions and results
 
-The exact output bits of `@pocketrts/determinism` and `@pocketrts/grid` are part of their contract: `dmath` results, `RNG` sequences, noise values, checksum digests, encoded bytes, flow-field directions, paths, formations and every other computed value. A release that changes any bit of a result splits lockstep games, because peers running different versions diverge: every peer of a match must run the same version. Before 1.0, such a release is a new minor version and its release notes say that results changed.
+This section covers both `@pocketrts/determinism` and `@pocketrts/grid`.
+
+- **Within one version**, every computed value is deterministic and bit-identical on every peer and engine: `dmath` results, `RNG` sequences, noise values, checksum digests, encoded bytes, flow-field directions, paths, formations, march trajectories and the rest. This is what lockstep relies on.
+- **Between versions**, results may change. A release that fixes or improves an algorithm makes the new behaviour the default at once; no option or parameter brings back the results of an earlier version.
+- **Every peer of a match runs the same version** of the packages, because peers on different versions diverge. A recording replays only with the version that produced it.
+- **A release that changes results** is a new minor version before 1.0, and its release notes describe how behaviour changed, so a game knows to re-test after updating.
 
 ## Deterministic math (dmath)
 
@@ -29,7 +34,7 @@ The other `Math` functions a simulation needs (`max`, `min`, `abs`, `floor`, `ce
 
 ## Math fingerprint
 
-`mathFingerprint()` returns 8 lowercase hex digits computed from `dmath` results over fixed samples. It is `d71ccbc0` on every engine; any other value means that engine does not compute `dmath` bit-identically. It is meant for diagnostics pages that compare devices or browsers.
+`mathFingerprint()` returns 8 lowercase hex digits computed from `dmath` results over fixed samples. In the current version it is `d71ccbc0` on every engine; on the same version, any other value means that engine does not compute `dmath` bit-identically. The value changes whenever a release changes `dmath` results (see "Versions and results"), so compare it between devices running the same version instead of hard-coding it. It is meant for diagnostics pages that compare devices or browsers.
 
 ## Seeded randomness and noise
 

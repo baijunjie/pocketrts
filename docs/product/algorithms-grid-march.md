@@ -6,7 +6,7 @@ A group ordered somewhere together marches as an elastic column. An invisible **
 
 The march system knows nothing about the game: no sides, buildings, combat or weather. The game describes its map as a `MarchGround` per movement layer (or uses `GridGround`), its units as `MarchMembers`, and rule values as `MarchRules`. Whether a group marches at all (whether it is compact enough to march together), the members' own spots at the goal, unit collisions and how a member walks when it finds its own way stay the game's.
 
-March trajectories and checksums depend on the grid version. Lockstep peers use the same version, and replaying a recorded march requires the version that produced it.
+March trajectories and checksums may change between grid versions: see `docs/product/algorithms-determinism.md` "Versions and results".
 
 ## Ground, members and rules
 
