@@ -1,11 +1,12 @@
 export default {
   "runLocally": "Exécuter en local",
   "packagesTitle": "Bibliothèques libres",
-  "packagesIntro": "Des bibliothèques TypeScript pour les salons multijoueurs, les simulations synchronisées et les jeux de stratégie sur grille. Consultez le code et essayez les démos dans votre navigateur.",
+  "packagesIntro": "Des bibliothèques TypeScript pour les salons multijoueurs, les simulations synchronisées, les jeux de stratégie sur grille et le rendu d’unités animées. Consultez le code et essayez les démos dans votre navigateur.",
   "netDescription": "Créez un salon, rejoignez-le avec un code et échangez des messages via WebRTC.",
   "lockstepDescription": "Faites avancer la même simulation sur chaque appareil et détectez les écarts grâce aux sommes de contrôle.",
   "determinismDescription": "Reproduisez les calculs, les suites aléatoires et les sommes de contrôle à partir des mêmes entrées.",
   "gridDescription": "Calculez des chemins et des lignes de vue, puis déployez les unités en formation sur une grille.",
+  "threeDescription": "Affichez des milliers d’unités animées dans Three.js, chacune avec son animation et sa couleur d’équipe, en quelques appels de dessin.",
   "sourceCode": "Code source",
   "tryDemo": "Essayer la démo",
   "openDemo": "Ouvrir dans un nouvel onglet",

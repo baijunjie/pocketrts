@@ -1,11 +1,12 @@
 export default {
   "runLocally": "Executar localmente",
   "packagesTitle": "Pacotes de código aberto",
-  "packagesIntro": "Bibliotecas TypeScript para salas multijogador, simulações sincronizadas e jogos de estratégia em grade. Explore o código e teste as demonstrações no navegador.",
+  "packagesIntro": "Bibliotecas TypeScript para salas multijogador, simulações sincronizadas, jogos de estratégia em grade e renderização de unidades animadas. Explore o código e teste as demonstrações no navegador.",
   "netDescription": "Crie uma sala, entre com um código e troque mensagens via WebRTC.",
   "lockstepDescription": "Execute a mesma simulação em cada dispositivo e compare as somas de verificação para detectar divergências.",
   "determinismDescription": "Reproduza cálculos, sequências aleatórias e somas de verificação de estado com os mesmos dados de entrada.",
   "gridDescription": "Encontre caminhos, verifique linhas de visão e organize unidades em formação na grade.",
+  "threeDescription": "Desenhe milhares de unidades animadas no Three.js, cada uma com sua animação e cor de equipe, em poucas chamadas de desenho.",
   "sourceCode": "Código-fonte",
   "tryDemo": "Testar demonstração",
   "openDemo": "Abrir em nova aba",

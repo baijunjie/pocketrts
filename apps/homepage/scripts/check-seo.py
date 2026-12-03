@@ -136,7 +136,7 @@ for code, canonical in urls.items():
     assert package_page.select("a", href=REPOSITORY + "/tree/main/apps/netplay-demo")
     hints = re.findall(r'<p[^>]*class="demo-hint"[^>]*>(.*?)</p>', (asset(package_url) / "index.html").read_text())
     assert len(hints) == 2 and all(unescape(h) in package_md for h in hints)
-    for name in ("lockstep", "grid", "determinism"):
+    for name in ("lockstep", "grid", "determinism", "three"):
         assert package_page.select("a", href=f"/demos/{name}/", target="_blank")
     for link in package_page.select("a"):
         href = link.get("href", "")
@@ -146,8 +146,8 @@ for code, canonical in urls.items():
                 assert script["src"].startswith(href) and (PUBLIC / script["src"].lstrip("/")).is_file()
     collection, = [json.loads(s)["@graph"] for s in package_page.chunks if s.startswith('{"@context"')]
     listing, = [node for node in collection if node["@type"] == "CollectionPage"]
-    assert listing["url"] == package_url and len(listing["mainEntity"]["itemListElement"]) == 4
-    for pkg in ("net", "lockstep", "determinism", "grid"):
+    assert listing["url"] == package_url and len(listing["mainEntity"]["itemListElement"]) == 5
+    for pkg in ("net", "lockstep", "determinism", "grid", "three"):
         assert package_page.select("article", id=pkg) and "@pocketrts/" + pkg in package_md
     graph, = [json.loads(s)["@graph"] for s in page.chunks if s.startswith('{"@context"')]
     nodes = {node["@type"]: node for node in graph}

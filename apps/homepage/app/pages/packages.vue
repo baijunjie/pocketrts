@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { PhArrowSquareOut, PhCube, PhGitBranch, PhGridFour, PhUsersThree } from '@phosphor-icons/vue'
+import { PhArrowSquareOut, PhCube, PhGitBranch, PhGridFour, PhPersonSimpleRun, PhUsersThree } from '@phosphor-icons/vue'
 import { packages, repository } from '~~/shared/packages'
 
 const { t } = useI18n()
 useSitePageSeo('packages')
 const demos = useRuntimeConfig().public.packageDemos
-const icons = { net: PhUsersThree, lockstep: PhGitBranch, determinism: PhCube, grid: PhGridFour }
+const icons = { net: PhUsersThree, lockstep: PhGitBranch, determinism: PhCube, grid: PhGridFour, three: PhPersonSimpleRun }
 </script>
 
 <template>
@@ -41,6 +41,7 @@ const icons = { net: PhUsersThree, lockstep: PhGitBranch, determinism: PhCube, g
 .package-page h1 { font-size: clamp(38px, 6vw, 72px); max-width: 18ch; margin: 0 }
 .package-intro { max-width: 62ch; margin-block: 16px 36px; line-height: 1.6 }
 .package-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px }
+.package-card:last-child:nth-child(odd) { grid-column: 1 / -1 }
 .package-card { min-width: 0; background: #fdfdf7; border: 1px solid var(--line); border-top: 3px solid #678266; border-radius: 4px; padding: clamp(16px, 3vw, 32px) }
 .package-card > svg { color: #476647 }
 .package-card h2 { text-align: match-parent; font: 650 clamp(17px, 2.2vw, 25px)/1.3 var(--mono); margin-block: 15px 10px; overflow-wrap: anywhere }

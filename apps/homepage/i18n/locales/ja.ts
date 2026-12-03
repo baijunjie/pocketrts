@@ -1,11 +1,12 @@
 export default {
   "runLocally": "ローカルで実行",
   "packagesTitle": "オープンソースのパッケージ",
-  "packagesIntro": "対戦ルーム、同期シミュレーション、グリッド型戦略ゲーム向けの TypeScript ライブラリです。ソースコードを読んだり、ブラウザーでデモを試したりできます。",
+  "packagesIntro": "対戦ルーム、同期シミュレーション、グリッド型戦略ゲーム、アニメーション付きユニットの描画向けの TypeScript ライブラリです。ソースコードを読んだり、ブラウザーでデモを試したりできます。",
   "netDescription": "ルームを作成し、コードで参加して WebRTC でメッセージを交換できます。",
   "lockstepDescription": "各端末で同じシミュレーションを進め、チェックサムで状態のずれを検出します。",
   "determinismDescription": "同じ入力から計算結果、乱数列、状態のチェックサムを再現します。",
   "gridDescription": "グリッド上で経路や視線を調べ、部隊の陣形を組みます。",
+  "threeDescription": "Three.js で数千体のアニメーション付きユニットを、それぞれ固有の動きとチーム色を保ったまま、わずかなドローコールで描画します。",
   "sourceCode": "ソースコード",
   "tryDemo": "デモを試す",
   "openDemo": "新しいタブで開く",

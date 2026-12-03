@@ -131,6 +131,8 @@ the test-adding subagent runs as its definition says, do not count).
 
 ### This project
 
-(None yet. Project-specific steps are written here one per entry, anchored on the step names above, e.g. "Before 'Formatting and checks': ..." or "Skip condition for 'Formatting and checks': ..."; the full set of checks and each package's own check commands may also be written here.)
+- The full set of checks for "Formatting and checks", run from the repository root in this order: `pnpm typecheck`,
+  `pnpm test`, `pnpm build`, then `pnpm check:seo` (it checks the homepage output that `pnpm build` generates). No
+  formatter or lint is configured.
 
 <!-- setup-agent:workflow:end -->

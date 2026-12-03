@@ -1,11 +1,12 @@
 export default {
   "runLocally": "Chạy trên máy",
   "packagesTitle": "Gói mã nguồn mở",
-  "packagesIntro": "Các thư viện TypeScript cho phòng chơi nhiều người, mô phỏng đồng bộ và trò chơi chiến thuật trên lưới. Xem mã nguồn và thử bản demo trên trình duyệt.",
+  "packagesIntro": "Các thư viện TypeScript cho phòng chơi nhiều người, mô phỏng đồng bộ, trò chơi chiến thuật trên lưới và kết xuất đơn vị chuyển động. Xem mã nguồn và thử bản demo trên trình duyệt.",
   "netDescription": "Tạo phòng, tham gia bằng mã và trao đổi tin nhắn qua WebRTC.",
   "lockstepDescription": "Chạy cùng một mô phỏng trên mỗi thiết bị và so sánh tổng kiểm tra để phát hiện sai lệch.",
   "determinismDescription": "Tái tạo phép tính, chuỗi số ngẫu nhiên và tổng kiểm tra trạng thái từ cùng dữ liệu đầu vào.",
   "gridDescription": "Tìm đường, kiểm tra đường ngắm và xếp đội hình trên lưới.",
+  "threeDescription": "Vẽ hàng nghìn đơn vị chuyển động trong Three.js, mỗi đơn vị có hoạt ảnh và màu đội riêng, chỉ với vài lệnh vẽ.",
   "sourceCode": "Mã nguồn",
   "tryDemo": "Thử bản demo",
   "openDemo": "Mở trong thẻ mới",

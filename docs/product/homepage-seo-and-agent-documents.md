@@ -27,7 +27,7 @@ Each homepage embeds one JSON-LD graph (schema.org) with exactly four nodes:
 | `FAQPage` | The homepage's URL, title, description and language. It is part of the `WebSite` and is about the `VideoGame`. Its main entity contains the four FAQ questions and their answers as shown on the page. It also lists the three vision principles in order as an item list named after the vision section. |
 | `VideoGame` | The game name and project website URL from the [homepage configuration](../../apps/homepage/shared/site.ts), and the status `Playtesting`. Shared by every language. |
 
-The catalog graph contains the same `Person` and localized `WebSite` and a `CollectionPage` for the catalog. Its main entity is an `ItemList` with four entries in display order. Each entry supplies its package name, position and URL with a fragment pointing to the corresponding card.
+The catalog graph contains the same `Person` and localized `WebSite` and a `CollectionPage` for the catalog. Its main entity is an `ItemList` with five entries, one per package, in display order. Each entry supplies its package name, position and URL with a fragment pointing to the corresponding card.
 
 ## Share cards
 
@@ -81,7 +81,7 @@ The homepage Markdown contains these sections in order, separated by blank lines
 5. `## <vision heading>`, then `### <principle>` and its paragraph for each of the three principles.
 6. `## <FAQ heading>`, then `### <question>` and its answer for each of the four questions.
 
-The catalog Markdown includes the localized heading, canonical URL and introduction, followed by the four package names and their descriptions. Each entry links to npm, source code, the hosted demo and its local run instructions. The `@pocketrts/net` and `@pocketrts/lockstep` entries also carry their card's demo hint (see `docs/product/homepage.md` "Open-source packages").
+The catalog Markdown includes the localized heading, canonical URL and introduction, followed by the five package names and their descriptions. Each entry links to npm, source code, the hosted demo and its local run instructions. The `@pocketrts/net` and `@pocketrts/lockstep` entries also carry their card's demo hint (see `docs/product/homepage.md` "Open-source packages").
 
 ### Full-text format
 
@@ -107,6 +107,6 @@ Publishing (see `docs/product/homepage.md` "Publishing") deploys only if the gen
 - Both legacy Portuguese page URLs have a static redirect and canonical link to their corresponding pages. The legacy Portuguese agent documents and share card match the current assets byte for byte.
 - The homepage JSON-LD graph has exactly the four nodes above, with all four FAQ questions and answers matching the visible page and the Markdown page.
 - Every localized homepage and catalog links to the Pocket RTS GitHub repository.
-- each catalog has its canonical and alternate links, a four-item collection, package descriptions and a Markdown copy in both bundles. All four hosted demos must have links that open in a new tab and serve their entry scripts, with exactly one link to the netplay demo. The catalog must show exactly two demo hints, and both must also appear in its Markdown;
+- each catalog has its canonical and alternate links, a five-item collection, package descriptions and a Markdown copy in both bundles. All five hosted demos must have links that open in a new tab and serve their entry scripts, with exactly one link to the netplay demo. The catalog must show exactly two demo hints, and both must also appear in its Markdown;
 - the 404 fallback and `/404/` are `noindex, nofollow` with no canonical, alternate links or structured data, and the 404 fallback has no scripts;
 - every site link in `/llms.txt`, `/sitemap.md` and `/llms-full.txt` resolves to a published file.

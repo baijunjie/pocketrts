@@ -1,11 +1,12 @@
 export default {
   "runLocally": "Jalankan secara lokal",
   "packagesTitle": "Paket sumber terbuka",
-  "packagesIntro": "Pustaka TypeScript untuk ruang multipemain, simulasi tersinkron, dan gim strategi berbasis petak. Jelajahi kode dan coba demo di peramban.",
+  "packagesIntro": "Pustaka TypeScript untuk ruang multipemain, simulasi tersinkron, gim strategi berbasis petak, dan rendering unit beranimasi. Jelajahi kode dan coba demo di peramban.",
   "netDescription": "Buat ruang, bergabung dengan kode, dan bertukar pesan melalui WebRTC.",
   "lockstepDescription": "Jalankan simulasi yang sama di setiap perangkat dan bandingkan checksum untuk mendeteksi perbedaan.",
   "determinismDescription": "Hasilkan kembali perhitungan, urutan acak, dan checksum keadaan dari masukan yang sama.",
   "gridDescription": "Cari jalur, periksa garis pandang, dan atur formasi unit pada petak.",
+  "threeDescription": "Gambar ribuan unit beranimasi di Three.js, masing-masing dengan animasi dan warna timnya sendiri, dalam beberapa panggilan gambar.",
   "sourceCode": "Kode sumber",
   "tryDemo": "Coba demo",
   "openDemo": "Buka di tab baru",

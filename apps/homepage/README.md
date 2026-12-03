@@ -1,6 +1,6 @@
 # @pocketrts/homepage
 
-This Nuxt 4 app builds the localized homepage and package catalog at [pocketrts.com](https://pocketrts.com/). It also serves the four browser demos.
+This Nuxt 4 app builds the localized homepage and package catalog at [pocketrts.com](https://pocketrts.com/). It also serves the five browser demos.
 
 ## Local development
 
@@ -32,7 +32,7 @@ Shell variables override the file for a single build. When switching to a differ
 | Path | Role |
 |------|------|
 | `app/pages/index.vue` | The homepage: composes the hero (with the `BattleMap` illustration), `GameShowcase`, and the vision and FAQ sections written inline. |
-| `app/pages/packages.vue` | Links each of the four packages to its source, npm listing, and demo. Demos open in a separate tab |
+| `app/pages/packages.vue` | Links each of the five packages to its source, npm listing, and demo. Demos open in a separate tab |
 | `app/pages/404.vue` | English-only static 404 page, pre-rendered to `/404/` (outside the i18n routes) |
 | `app/error.vue` | Runtime error page; picks the language from the first path segment |
 | `app/layouts/default.vue` | Shared page frame: skip link, header, footer |
@@ -47,7 +47,7 @@ Shell variables override the file for a single build. When switching to a differ
 | `modules/agent-documents.ts` | Nuxt module that builds the Markdown pages, `llms.txt`, `llms-full*.txt` and `sitemap.md` from the translations and shared site and package data, and publishes them as static assets |
 | `nuxt.config.ts` | Modules (`@nuxtjs/i18n`; `@nuxtjs/robots` for the crawler policy in `/robots.txt`; `@nuxtjs/sitemap` for the XML sitemap), the static prerender route list, the Nitro mounts for staged demos, the public runtime config (`packageDemos`; `analyticsEnabled`, true only when `NUXT_PUBLIC_GTAG_ID` is set, otherwise the consent UI is hidden; `analyticsCookieDomain`), the hook that derives `404.html` from the pre-rendered `/404/` page, and the `nitro:build:public-assets` hook that writes redirect pages for the legacy `/pt-BR/` URLs and copies the Portuguese Markdown, `llms-full` and share-card files under their `pt-BR` names |
 | `public/` | Static assets including icons, `CNAME`, battle artwork, and one share card per language (`og-image-<code>.png`) |
-| `scripts/build-demos.mjs` | Runs before `dev`, `generate`, and `build`. Builds `apps/netplay-demo`, `apps/lockstep-demo`, `apps/determinism-demo`, and `apps/grid-demo` with Vite. All four builds must succeed. Nitro serves their output from `.demo-build/<name>/` at `/demos/<name>/` |
+| `scripts/build-demos.mjs` | Runs before `dev`, `generate`, and `build`. Builds `apps/netplay-demo`, `apps/lockstep-demo`, `apps/determinism-demo`, `apps/grid-demo`, and `apps/three-demo` with Vite. All five builds must succeed. Nitro serves their output from `.demo-build/<name>/` at `/demos/<name>/` |
 | `scripts/check-seo.py` | Checks the generated `.output/public/` against what Pages will serve (locale list taken from `i18n/locales/`) |
 | `scripts/generate-share-cards.mjs` | Renders the per-language share cards into `public/` with a local Chromium and the wordmark from `shared/site.ts` |
 | `scripts/preview.py` | Serves `.output/public/` locally, answering misses with `404.html`. It reads `apps/brand.json` for the startup message |

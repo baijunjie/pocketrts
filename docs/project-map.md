@@ -6,13 +6,13 @@ Where the code lives and what each part is for. pnpm workspace (`pnpm-workspace.
 
 | Module | Responsibility |
 |---|---|
-| [`apps/homepage/`](../apps/homepage/README.md) | Nuxt site `@pocketrts/homepage` publishes the localized game homepage, package catalog, agent-readable copies, and the four demos it builds (not `apps/three-demo`) to GitHub Pages. |
+| [`apps/homepage/`](../apps/homepage/README.md) | Nuxt site `@pocketrts/homepage` publishes the localized game homepage, package catalog, agent-readable copies, and the five demos it builds to GitHub Pages. |
 | [`apps/signal/`](../apps/signal/README.md) | Signaling service `@pocketrts/signal` manages per-game lobbies, room lists, room codes and WebRTC handshakes, with separate Node and Cloudflare Workers entry points. |
 | [`apps/netplay-demo/`](../apps/netplay-demo/README.md) | Vite playground for `@pocketrts/net`, with two players in one tab and a standalone entry point for each client. |
 | [`apps/lockstep-demo/`](../apps/lockstep-demo/README.md) | Static Vite page `@pocketrts/lockstep-demo` (port 5183) showing `@pocketrts/lockstep`: three simulated players on an in-memory network, no server. `src/sim.ts` is the network, the stand-in room layer and every package call, `src/world.ts` the deterministic world, `src/main.ts` the page. |
 | [`apps/grid-demo/`](../apps/grid-demo/README.md) | Static Vite page `@pocketrts/grid-demo` (port 5181) showing `@pocketrts/grid` on editable maps and a fixed diagonal crossing. `src/map.ts` owns the grid and preset maps, `src/crossing.ts` the passage geometry, `src/sim.ts` the army (orders, driving the package's march system, goal fitting, walking rules), and `src/main.ts` the controls, drawing and loop. |
 | [`apps/determinism-demo/`](../apps/determinism-demo/README.md) | Static Vite page `@pocketrts/determinism-demo` (port 5182) showing `@pocketrts/determinism`: math fingerprint, replay checksums, noise, codec and source check, all in `src/main.ts`. |
-| [`apps/three-demo/`](../apps/three-demo/README.md) | Static Vite page `@pocketrts/three-demo` (port 5184) showing `@pocketrts/three`: a fogged battlefield and offscreen portraits from one renderer, plus pixel-readback checks. `src/models.ts` builds the models, `src/battle.ts` the battlefield, `src/portrait.ts` the portraits, `src/checks.ts` the checks, `src/main.ts` the controls and loop. Not built into the homepage. |
+| [`apps/three-demo/`](../apps/three-demo/README.md) | Static Vite page `@pocketrts/three-demo` (port 5184) showing `@pocketrts/three`: a fogged battlefield and offscreen portraits from one renderer, plus pixel-readback checks. `src/models.ts` builds the models, `src/battle.ts` the battlefield, `src/portrait.ts` the portraits, `src/checks.ts` the checks, `src/main.ts` the controls and loop. |
 
 The five demo apps (`netplay-demo`, `lockstep-demo`, `grid-demo`, `determinism-demo`, `three-demo`) import their shared page layout, colors, typography, and focus styles from [`apps/demo-theme.css`](../apps/demo-theme.css).
 

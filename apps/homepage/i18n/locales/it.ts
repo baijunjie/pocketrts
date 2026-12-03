@@ -1,11 +1,12 @@
 export default {
   "runLocally": "Esegui in locale",
   "packagesTitle": "Pacchetti open source",
-  "packagesIntro": "Librerie TypeScript per stanze multigiocatore, simulazioni sincronizzate e giochi di strategia su griglia. Esplora il codice e prova le demo nel browser.",
+  "packagesIntro": "Librerie TypeScript per stanze multigiocatore, simulazioni sincronizzate, giochi di strategia su griglia e rendering di unità animate. Esplora il codice e prova le demo nel browser.",
   "netDescription": "Crea una stanza, entra con un codice e scambia messaggi tramite WebRTC.",
   "lockstepDescription": "Esegui la stessa simulazione su ogni dispositivo e confronta le somme di controllo per rilevare divergenze.",
   "determinismDescription": "Riproduci calcoli, sequenze casuali e somme di controllo dello stato a partire dagli stessi dati.",
   "gridDescription": "Trova percorsi e linee di vista e disponi le unità in formazione su una griglia.",
+  "threeDescription": "Disegna migliaia di unità animate in Three.js, ognuna con la propria animazione e il colore della squadra, in poche chiamate di disegno.",
   "sourceCode": "Codice sorgente",
   "tryDemo": "Prova la demo",
   "openDemo": "Apri in una nuova scheda",

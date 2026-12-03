@@ -1,11 +1,12 @@
 export default {
   "runLocally": "Lokal starten",
   "packagesTitle": "Open-Source-Pakete",
-  "packagesIntro": "TypeScript-Bibliotheken für Mehrspielerräume, synchrone Simulationen und rasterbasierte Strategiespiele. Entdecke den Quellcode und teste die Demos im Browser.",
+  "packagesIntro": "TypeScript-Bibliotheken für Mehrspielerräume, synchrone Simulationen, rasterbasierte Strategiespiele und das Rendern animierter Einheiten. Entdecke den Quellcode und teste die Demos im Browser.",
   "netDescription": "Erstelle einen Raum, tritt per Code bei und tausche Nachrichten über WebRTC aus.",
   "lockstepDescription": "Führe auf allen Geräten dieselbe Simulation aus und erkenne Abweichungen anhand von Prüfsummen.",
   "determinismDescription": "Erzeuge aus gleichen Eingaben dieselben Rechenergebnisse, Zufallsfolgen und Zustandsprüfsummen.",
   "gridDescription": "Berechne Wege und Sichtlinien und stelle Einheiten auf einem Raster in Formation auf.",
+  "threeDescription": "Zeichne Tausende animierte Einheiten in Three.js, jede mit eigener Animation und Teamfarbe, in wenigen Draw Calls.",
   "sourceCode": "Quellcode",
   "tryDemo": "Demo testen",
   "openDemo": "In neuem Tab öffnen",

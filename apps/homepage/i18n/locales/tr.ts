@@ -1,11 +1,12 @@
 export default {
   "runLocally": "Yerel olarak çalıştır",
   "packagesTitle": "Açık kaynak paketleri",
-  "packagesIntro": "Çok oyunculu odalar, senkron simülasyonlar ve ızgara tabanlı strateji oyunları için TypeScript kütüphaneleri. Kodu inceleyin ve demoları tarayıcınızda deneyin.",
+  "packagesIntro": "Çok oyunculu odalar, senkron simülasyonlar, ızgara tabanlı strateji oyunları ve hareketli birliklerin çizimi için TypeScript kütüphaneleri. Kodu inceleyin ve demoları tarayıcınızda deneyin.",
   "netDescription": "Oda kurun, kodla katılın ve WebRTC üzerinden mesajlaşın.",
   "lockstepDescription": "Her cihazda aynı simülasyonu ilerletin ve sapmaları bulmak için sağlama toplamlarını karşılaştırın.",
   "determinismDescription": "Aynı girdilerle hesaplamaları, rastgele dizileri ve durum sağlama toplamlarını yeniden üretin.",
   "gridDescription": "Izgarada yolları bulun, görüş hatlarını denetleyin ve birlikleri düzene sokun.",
+  "threeDescription": "Three.js'te binlerce hareketli birliği, her biri kendi animasyonu ve takım rengiyle, birkaç çizim çağrısında çizin.",
   "sourceCode": "Kaynak kodu",
   "tryDemo": "Demoyu dene",
   "openDemo": "Yeni sekmede aç",

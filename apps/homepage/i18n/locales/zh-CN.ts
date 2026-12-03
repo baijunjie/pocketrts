@@ -1,11 +1,12 @@
 export default {
   "runLocally": "本地运行",
   "packagesTitle": "开源包",
-  "packagesIntro": "用于多人房间、同步模拟和网格策略游戏的 TypeScript 库。可以查看源码，在浏览器中体验演示。",
+  "packagesIntro": "用于多人房间、同步模拟、网格策略游戏和动画单位绘制的 TypeScript 库。可以查看源码，在浏览器中体验演示。",
   "netDescription": "创建房间、凭房间码加入，并通过 WebRTC 收发消息。",
   "lockstepDescription": "让各端同步推进模拟，通过校验值发现状态差异。",
   "determinismDescription": "用相同输入重现计算结果、随机序列和状态校验值。",
   "gridDescription": "在网格上寻路、检查视线，并为单位排列阵型。",
+  "threeDescription": "在 Three.js 中用少量绘制调用画出数千个动画单位，每个单位都有自己的动作和队伍色。",
   "sourceCode": "源代码",
   "tryDemo": "体验演示",
   "openDemo": "在新标签页打开",

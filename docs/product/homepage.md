@@ -84,7 +84,7 @@ The hero pairs a pixel-art battle illustration and caption with the genre, headl
 
 ## Open-source packages
 
-The catalog lists four TypeScript packages. All translations share the demo URLs.
+The catalog lists five TypeScript packages. All translations share the demo URLs.
 
 | Package | Purpose | Demo |
 |---|---|---|
@@ -92,8 +92,9 @@ The catalog lists four TypeScript packages. All translations share the demo URLs
 | `@pocketrts/lockstep` | Run a synchronized simulation on every peer and check for divergence | `/demos/lockstep/` |
 | `@pocketrts/determinism` | Reproduce calculations, random sequences and state checksums | `/demos/determinism/` |
 | `@pocketrts/grid` | Find paths, trace sight lines and arrange unit formations on a grid | `/demos/grid/` |
+| `@pocketrts/three` | Draw thousands of animated units in Three.js in a few draw calls, each with its own animation and team color | `/demos/three/` |
 
-Each card links to the package on npm, its source code, its hosted demo and instructions for running the demo locally. The hosted demo opens in a new tab. Every site build includes all four demos. The `@pocketrts/net` and `@pocketrts/lockstep` cards also show a short hint on what to try in their demo, and the catalog's Markdown copy carries the same hints. The demo pages themselves are English only, so translated hints keep the English button label "Leave" with a translation beside it.
+Each card links to the package on npm, its source code, its hosted demo and instructions for running the demo locally. The hosted demo opens in a new tab. Every site build includes all five demos. The cards sit in two columns and stack into one at widths of 720 px or less; when the number of cards is odd, the last card spans both columns. The `@pocketrts/net` and `@pocketrts/lockstep` cards also show a short hint on what to try in their demo, and the catalog's Markdown copy carries the same hints. The demo pages themselves are English only, so translated hints keep the English button label "Leave" with a translation beside it.
 
 The netplay demo opens two independent clients in the same tab. Create a room as Player A and enter its code as Player B to chat, mark players ready, and press Leave as Player A to see Player B take over as host. The player panels sit side by side on wide screens and stack at widths of 780 px or less, with links to jump to either player. To join from separate windows or devices, open the single-client page at `/demos/netplay/client.html` on each.
 
@@ -102,6 +103,8 @@ The lockstep demo runs on one page with no server: three simulated players play 
 The determinism demo lets visitors compare checksums from two seeded replays, generate terrain, inspect binary encoding and check code for nondeterministic operations. In the grid demo, visitors can pick one of six editable maps and one of four formations (line, column, wedge or loose), send an army that forms up along the start of its route, marches in that formation through gates and narrow passages and then takes its spots at the goal in it, paint walls and mud while it marches, draw local A* paths, and turn on overlays for flow directions, field of view, distance to walls, formation spots and the march route. Changing the formation while an order stands makes the army form up again and carry the order out in the new formation. Routes keep to the middle of the way, away from walls; units gather speed and slow down gradually rather than starting and stopping at once. When walls close every way to the goal, the column stops where it is, and the army is ordered to the goal again the next time the map is edited; a unit walled off from the goal on its own stops where it is. When the goal lies in a place too small for the army, the units that do not fit there take the free cells nearest the goal by walking distance, so the army fills the place from the goal outwards.
 
 The grid demo also offers a fixed diagonal crossing at `/demos/grid/?map=crossing`. A 142-unit column sets off across an outlined 3.1-cell deck. Visitors can replay it at 0°, 20° (default) or 44° and reverse the direction. The three ground models use cells for both movement and width, use the physical deck for movement with width measured from cells, or use the physical deck for both. Changing the angle or ground model restarts the crossing. Movement orders and overlays are available, while terrain painting is disabled on this preset.
+
+The three demo needs WebGL 2. Its battlefield shows an army of blocky spearmen and smooth serpents walking, attacking and resting, darkened by fog outside a vision disc. Visitors set the army size (0 to 4000 spearmen in steps of 50, default 600, plus about one serpent for every eight spearmen), move the camera closer or farther, tint units by level of detail and pause; a line below reports the frame rate, draw calls, units at each level of detail and batch capacity. A second panel shows a spearman and a serpent portrait drawn by the same renderer in a chosen team color, optionally redrawn every frame. A third panel runs pixel checks on the visitor's GPU on load and again on demand (see `docs/product/rendering-unit-batches.md` "Demo checks").
 
 ## Error pages
 

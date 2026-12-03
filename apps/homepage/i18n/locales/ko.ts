@@ -1,11 +1,12 @@
 export default {
   "runLocally": "로컬에서 실행",
   "packagesTitle": "오픈 소스 패키지",
-  "packagesIntro": "멀티플레이 방, 동기화 시뮬레이션, 격자 기반 전략 게임을 위한 TypeScript 라이브러리입니다. 소스 코드를 살펴보고 브라우저에서 데모를 실행하세요.",
+  "packagesIntro": "멀티플레이 방, 동기화 시뮬레이션, 격자 기반 전략 게임, 움직이는 유닛 렌더링을 위한 TypeScript 라이브러리입니다. 소스 코드를 살펴보고 브라우저에서 데모를 실행하세요.",
   "netDescription": "방을 만들거나 코드로 참가하고 WebRTC로 메시지를 주고받습니다.",
   "lockstepDescription": "각 기기에서 같은 시뮬레이션을 진행하고 체크섬으로 상태 차이를 감지합니다.",
   "determinismDescription": "같은 입력으로 계산 결과, 난수열, 상태 체크섬을 재현합니다.",
   "gridDescription": "격자에서 경로와 시야를 계산하고 유닛을 대형으로 배치합니다.",
+  "threeDescription": "Three.js에서 적은 드로우 콜로 수천 개의 움직이는 유닛을 그리며, 유닛마다 고유한 애니메이션과 팀 색상을 유지합니다.",
   "sourceCode": "소스 코드",
   "tryDemo": "데모 실행",
   "openDemo": "새 탭에서 열기",

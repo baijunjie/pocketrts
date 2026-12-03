@@ -1,11 +1,12 @@
 export default {
   "runLocally": "在本機執行",
   "packagesTitle": "開源套件",
-  "packagesIntro": "用於多人房間、同步模擬和網格策略遊戲的 TypeScript 函式庫。可以查看原始碼，在瀏覽器中體驗示範。",
+  "packagesIntro": "用於多人房間、同步模擬、網格策略遊戲和動畫單位繪製的 TypeScript 函式庫。可以查看原始碼，在瀏覽器中體驗示範。",
   "netDescription": "建立房間、以房間代碼加入，並透過 WebRTC 收發訊息。",
   "lockstepDescription": "讓各端同步推進模擬，透過檢查碼找出狀態差異。",
   "determinismDescription": "以相同輸入重現計算結果、隨機序列和狀態檢查碼。",
   "gridDescription": "在網格上尋路、檢查視線，並為單位排列陣形。",
+  "threeDescription": "在 Three.js 中以少量繪製呼叫畫出數千個動畫單位，每個單位都有自己的動作與隊伍色。",
   "sourceCode": "原始碼",
   "tryDemo": "體驗示範",
   "openDemo": "在新分頁開啟",

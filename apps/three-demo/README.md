@@ -1,6 +1,6 @@
 # @pocketrts/three-demo
 
-Interactive browser demo of [`@pocketrts/three`](../../packages/three) (private workspace package, plain TypeScript with Vite and three.js, no framework). It is not yet built into the homepage.
+Interactive browser demo of [`@pocketrts/three`](../../packages/three) (private workspace package, plain TypeScript with Vite and three.js, no framework). The homepage builds it and serves it at `/demos/three/`.
 
 | File | Role |
 |------|------|

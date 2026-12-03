@@ -31,6 +31,7 @@ why.
   - `apps/lockstep-demo/`
   - `apps/grid-demo/`
   - `apps/determinism-demo/`
+  - `apps/three-demo/`
   - `apps/demo-theme.css`
 
 When "UI code" says "unspecified", judge from the content of this change. When this change adds UI code outside the

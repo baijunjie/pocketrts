@@ -1,11 +1,12 @@
 export default {
   "runLocally": "Run locally",
   "packagesTitle": "Open-source packages",
-  "packagesIntro": "TypeScript libraries for multiplayer rooms, synchronized simulations, and grid-based strategy games. Explore the code and try the demos in your browser.",
+  "packagesIntro": "TypeScript libraries for multiplayer rooms, synchronized simulations, grid-based strategy games, and animated unit rendering. Explore the code and try the demos in your browser.",
   "netDescription": "Host a room, join by code, and exchange messages over WebRTC.",
   "lockstepDescription": "Advance the same simulation on every peer and compare checksums to detect divergence.",
   "determinismDescription": "Reproduce calculations, random sequences, and state checksums from the same inputs.",
   "gridDescription": "Find paths, trace sight lines, and arrange units into formations on a grid.",
+  "threeDescription": "Draw thousands of animated units in Three.js, each with its own animation and team color, in a few draw calls.",
   "sourceCode": "Source code",
   "tryDemo": "Try demo",
   "openDemo": "Open in new tab",
