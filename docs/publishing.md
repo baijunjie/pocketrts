@@ -40,7 +40,7 @@ pnpm publish:packages             # publish
 
 ## New versions
 
-1. Raise `version` in the `package.json` of each package that changed (semver; before 1.0, anything that changes behaviour, the wire protocol of `@pocketrts/net/protocol` or deterministic results needs a new minor version). A new minor version of `@pocketrts/determinism` needs a new `@pocketrts/grid` release too: grid's published range `^0.x.y` does not reach the next minor.
+1. Raise `version` in the `package.json` of each package that changed, by semver. Before 1.0, a new minor version is needed for a change to a package's interface or intended behaviour, a change to the wire protocol of `@pocketrts/net/protocol`, or a change that alters or may alter deterministic results; a bug fix, which brings the code back to the behaviour it was meant to have (even when its docs are corrected with it), is a patch version unless it also does one of those. A new minor version of `@pocketrts/determinism` needs a new `@pocketrts/grid` release too: grid's published range `^0.x.y` does not reach the next minor.
 2. Commit, then follow the steps above for the packages that changed.
 3. A change in `@pocketrts/determinism` or `@pocketrts/grid` that changes results (any bit of `dmath`, `RNG`, a checksum, a flow field, …) ships as the new default, with no option that brings the old results back: games update to get the improvement. Every peer of a match must run the same version. The release notes say that results changed and describe how behaviour differs, so games know to re-test after updating.
 4. A change to `@pocketrts/net/protocol` also concerns the signaling service: deploy `apps/signal` with the same protocol (see its README) before games ship clients that rely on it.
