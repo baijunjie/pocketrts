@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/sync",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Keep a read-only replica of an authoritative RTS simulation: declared fields sent as transferable delta snapshots, and a Web Worker session with frame batches, in-flight requests, interpolation and failure reporting",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",

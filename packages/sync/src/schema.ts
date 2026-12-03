@@ -52,9 +52,11 @@ export interface ListField<S, T extends object = Record<string, unknown>, P = Re
    */
   encode?: (item: T, fresh: boolean, state: S) => P;
   /**
-   * Whether `item` still matches `sent`, the copy of what was last sent for its index. Defaults to a deep comparison
-   * of the default encoding, or of `encode(item, false, state)` when `encode` is given; write it when `encode` sends
-   * more for fresh items, or to avoid building the encoding.
+   * Whether `item` still matches `sent`, the copy kept for its index: what was last sent for it, except that with a
+   * custom `encode` and the default `same`, a fresh item whose fresh encoding carries all of `encode(item, false,
+   * state)` keeps the latter, so data sent only when fresh does not make the next snapshot send it again. Defaults to
+   * a deep comparison of the default encoding, or of `encode(item, false, state)` when `encode` is given. Write it to
+   * avoid building the encoding.
    */
   same?: (item: T, sent: P, state: S) => boolean;
   /**
@@ -116,6 +118,8 @@ export interface SyncedList<S> {
   readonly get: (state: S) => object[];
   readonly encode: (item: object, fresh: boolean, state: S) => unknown;
   readonly same: (item: object, sent: unknown, state: S) => boolean;
+  /** The copy to keep for comparing an item next time, given the data just sent for it. */
+  readonly kept: (item: object, data: unknown, fresh: boolean, state: S) => unknown;
   readonly apply: (target: object | undefined, data: unknown, state: S) => object;
   readonly every: number;
 }
@@ -194,6 +198,13 @@ function sameDefault(item: object, sent: Record<string, unknown>, skip: Readonly
   return n === 0;
 }
 
+/** Whether plain object `data` holds every property of plain object `part` with an equal value. */
+function covers(data: unknown, part: unknown): boolean {
+  if (!isPlainObject(data) || !isPlainObject(part)) return false;
+  for (const k of Object.keys(part)) if (!Object.hasOwn(data, k) || !deepEqual(part[k], data[k])) return false;
+  return true;
+}
+
 function defaultApply(target: object | undefined, data: unknown): object {
   const t = (target ?? {}) as Record<string, unknown>;
   const d = data as Record<string, unknown>;
@@ -238,6 +249,17 @@ export function defineSync<S>(spec: SyncSpec<S>): SyncSchema<S> {
       same: f.same ?? (encode
         ? (item: object, sent: unknown, state: S) => deepEqual(encode(item, false, state), sent)
         : (item: object, sent: unknown) => sameDefault(item, sent as Record<string, unknown>, skip)),
+      // The default comparison builds encode(item, false). For a fresh item, keeping that instead of the fresh
+      // encoding stops the next snapshot from seeing a change that is not there, but only when the fresh data holds
+      // all of it; otherwise the fresh data is kept, so the next snapshot sends the item again and the replica gets
+      // the rest
+      kept: encode && !f.same
+        ? (item: object, data: unknown, fresh: boolean, state: S) => {
+          if (!fresh) return data;
+          const plain = encode(item, false, state);
+          return covers(data, plain) ? plain : data;
+        }
+        : (_item: object, data: unknown) => data,
       apply: f.apply ?? defaultApply,
       every: everyOf(`list "${name}"`, f.every),
     };

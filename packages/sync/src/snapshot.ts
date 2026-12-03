@@ -213,7 +213,7 @@ export class SnapshotWriter<S> {
         const fresh = j >= sent.length;
         if (!fresh && f.same(src[j], sent[j], state)) continue;
         const data = f.encode(src[j], fresh, state);
-        sent[j] = structuredClone(data);
+        sent[j] = structuredClone(f.kept(src[j], data, fresh, state));
         items.push([j, data]);
       }
       sent.length = src.length;

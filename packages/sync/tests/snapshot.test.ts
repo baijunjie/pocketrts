@@ -312,6 +312,61 @@ describe('another state: field names, kinds and capacities of its own', () => {
     }
   });
 
+  it('a custom encode with fresh-only data and the default same: a fresh item is not sent again next time', () => {
+    type Site = { at: number; outline: number[] };
+    const sch = defineSync<{ sites: Site[] }>({
+      lists: { sites: { encode: (s: Site, fresh) => (fresh ? { at: s.at, outline: s.outline } : { at: s.at }) } },
+    });
+    const a = { sites: [{ at: 1, outline: [1, 2, 3] }] };
+    const b = { sites: [] as Site[] };
+    const w = new SnapshotWriter(sch, a);
+    const r = new SnapshotReplica(sch, b);
+    const send = (): Snapshot => {
+      const { snapshot, transfer } = w.write();
+      const s = structuredClone(snapshot, { transfer });
+      r.apply(s);
+      return s;
+    };
+    expect(send().lists).toEqual([[0, 1, [[0, { at: 1, outline: [1, 2, 3] }]]]]);
+    expect(send().lists).toEqual([]);
+    a.sites.push({ at: 2, outline: [4] });
+    expect(send().lists).toEqual([[0, 2, [[1, { at: 2, outline: [4] }]]]]);
+    expect(send().lists).toEqual([]);
+    a.sites[0].at = 5;
+    expect(send().lists).toEqual([[0, 2, [[0, { at: 5 }]]]]);
+    expect(b.sites).toEqual([{ at: 5, outline: [1, 2, 3] }, { at: 2, outline: [4] }]);
+    // Shrink and regrow: the regrown index is fresh again
+    a.sites.length = 1;
+    send();
+    a.sites.push({ at: 3, outline: [6] });
+    expect(send().lists).toEqual([[0, 2, [[1, { at: 3, outline: [6] }]]]]);
+    expect(send().lists).toEqual([]);
+    // After a reset every item is fresh
+    w.reset();
+    expect(send().lists[0][2].length).toBe(2);
+    expect(send().lists).toEqual([]);
+  });
+
+  it('a fresh encoding that leaves out part of the plain one: the item is sent again once, so the replica gets it', () => {
+    type Unit = { kind: string; hp: number };
+    const sch = defineSync<{ units: Unit[] }>({
+      lists: { units: { encode: (u: Unit, fresh) => (fresh ? { kind: u.kind } : { kind: u.kind, hp: u.hp }) } },
+    });
+    const a = { units: [{ kind: 'a', hp: 7 }] };
+    const b = { units: [] as Unit[] };
+    const w = new SnapshotWriter(sch, a);
+    const r = new SnapshotReplica(sch, b);
+    const lists: Snapshot['lists'][] = [];
+    for (let k = 0; k < 3; k++) {
+      const { snapshot, transfer } = w.write();
+      lists.push(snapshot.lists);
+      r.apply(structuredClone(snapshot, { transfer }));
+    }
+    expect(lists[1]).toEqual([[0, 1, [[0, { kind: 'a', hp: 7 }]]]]);
+    expect(lists[2]).toEqual([]);
+    expect(b.units).toEqual([{ kind: 'a', hp: 7 }]);
+  });
+
   it('custom encode, same, apply, set, take and put; fresh-only data; 16-bit records', () => {
     const a = make();
     const b = make();
