@@ -59,7 +59,7 @@ The homepage and the package catalog share these navigation controls:
 
 ## Analytics consent
 
-The main Pocket RTS site (`pocketrts.com`) and the game sites that participate in its shared Analytics setting use the same Google Analytics measurement ID and consent choice. Pocket War (`war.pocketrts.com`) participates. A homepage build without a measurement ID (`NUXT_PUBLIC_GTAG_ID` empty) collects nothing: it shows no prompt and no Analytics settings, and neither reads nor writes the consent cookie. The rest of this section applies to builds with an ID, such as the official site. The homepage and package catalog show a localized prompt that explains the scope of the choice, describes cookie use and data sent to Google, and links to Google's privacy policy. The Analytics script loads only with permission.
+The main Pocket RTS site (`pocketrts.com`) and the game sites under `pocketrts.com` that participate in its shared Analytics setting use the same Google Analytics measurement ID and consent choice. A homepage build without a measurement ID (`NUXT_PUBLIC_GTAG_ID` empty) collects nothing: it shows no prompt and no Analytics settings, and neither reads nor writes the consent cookie. The rest of this section applies to builds with an ID, such as the official site. The homepage and package catalog show a localized prompt that explains the scope of the choice, describes cookie use and data sent to Google, and links to Google's privacy policy. The Analytics script loads only with permission.
 
 While open, the prompt stays near the bottom of the viewport as visitors scroll. At the end of the page, it sits above the footer so the footer's links and controls remain reachable.
 
@@ -71,7 +71,7 @@ Visitors can change their choice at any time in Analytics settings on any partic
 
 The hero pairs a pixel-art battle illustration and caption with the genre, headline, introduction and links to the game showcase and vision sections.
 
-- The **game showcase** features Pocket War with its pixel-art knight on horseback. The card shows the game's playtesting status and introduces its gameplay and modes in the current language. The localized link to play opens the game in a new tab. The [homepage configuration](../../apps/homepage/shared/site.ts) supplies the game name and URL.
+- The **game showcase** features one game with its pixel-art icon. The card shows the game's playtesting status and introduces its gameplay and modes in the current language. The localized link to play opens the game in a new tab. The [homepage configuration](../../apps/homepage/shared/site.ts) supplies the game name and URL.
 - **Vision** ("The RTS we want to play"): three principles in this order, each with a title and a paragraph: easy to pick up, made for phones, better with friends.
 - The **FAQ** contains four questions, each expandable to show its answer.
 

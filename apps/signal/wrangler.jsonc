@@ -2,7 +2,7 @@
 // deploy: pnpm --filter @pocketrts/signal run deploy (after `pnpm exec wrangler login`). See README.md.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  // Never rename this to pocket-war-signal: that is Pocket War's own, separately deployed service.
+  // Other Workers in the same Cloudflare account are separate deployments: never rename this to one of them.
   "name": "pocketrts-signal",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-27",

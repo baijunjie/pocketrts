@@ -34,13 +34,13 @@ Example Node configuration:
 
 ## Deployed service
 
-- The shared service runs on Cloudflare Workers as the Worker `pocketrts-signal`, at `wss://pocketrts-signal.bjj19851010.workers.dev`. A game connects to `wss://pocketrts-signal.bjj19851010.workers.dev/<game id>`, for example `/pocket-war`.
-- Registered games: `demo` and `pocket-war` (`{"demo":{},"pocket-war":{"maxPlayers":8}}`), so both use `maxPlayers` 8, `minPlayers` 2 and `roomsPerNet` 8.
+- The shared service runs on Cloudflare Workers as the Worker `pocketrts-signal`, at `wss://pocketrts-signal.bjj19851010.workers.dev`. A game connects to `wss://pocketrts-signal.bjj19851010.workers.dev/<game id>`, for example `/demo`.
+- Registered games: `demo` and other games, each with its own limits. `demo` sets no limits (`{}`), so it uses the defaults `maxPlayers` 8, `minPlayers` 2 and `roomsPerNet` 8.
 - This release requires tickets on the production Worker. The staging Worker has been deleted.
 
 ## Browser verification and tickets
 
-- The protected Worker deployment associates each game with one exact page origin. The configured origins are `https://pocketrts.com` for `demo` and `https://war.pocketrts.com` for `pocket-war`. Players stay anonymous. Managed Turnstile can ask for an interaction before it verifies the browser.
+- The protected Worker deployment associates each game with one exact page origin. The configured origin for `demo` is `https://pocketrts.com`; each other registered game has its own. Players stay anonymous. Managed Turnstile can ask for an interaction before it verifies the browser.
 - Games can choose a `dark` or `light` theme for the Turnstile widget or use the default `auto` theme. Each render reads the current page's `<html lang>`. If that attribute is empty or absent, Turnstile uses the browser's language preference.
 - Before opening a WebSocket, the browser posts its Turnstile response as plain text to `/ticket/<game>`. The service checks the page origin and verifies the response for that hostname and the `netplay` action. A successful response is JSON containing `ticket`. An unregistered game returns HTTP 404. The service returns HTTP 403 for a disallowed origin, a request without a client address (checked before the response is verified), or a failed verification, HTTP 400 for a missing or oversized response, and HTTP 503 when it cannot verify or issue a ticket.
 - A ticket is valid for 60 seconds and covers one WebSocket upgrade for the same game, origin, and network. The client offers `pocketrts-signal-v1` and the ticket as WebSocket subprotocols. The service selects `pocketrts-signal-v1` when it accepts the connection. The Worker refuses a missing, invalid, expired, or already redeemed ticket, and an upgrade without a client address, with HTTP 403. Ticket expiration does not affect an already established connection.

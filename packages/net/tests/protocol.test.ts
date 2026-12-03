@@ -11,7 +11,7 @@ describe('protocol', () => {
   });
 
   it('accepts lowercase game ids up to 32 characters', () => {
-    for (const id of ['demo', 'pocket-war', '0', 'a'.repeat(32)]) expect(GAME_ID.test(id), id).toBe(true);
+    for (const id of ['demo', 'tower-rush', '0', 'a'.repeat(32)]) expect(GAME_ID.test(id), id).toBe(true);
     for (const id of ['', '-demo', 'Demo', 'a/b', 'a_b', 'a'.repeat(33), 'demo\n']) expect(GAME_ID.test(id), id).toBe(false);
   });
 

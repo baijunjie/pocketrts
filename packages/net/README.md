@@ -4,7 +4,7 @@ Peer-to-peer rooms for small browser games. Players find each other through a ti
 
 On top of the room session the package offers named channels, so several parts of a game can share one session, and `HostState`, a host-authoritative state store that keeps working when the host leaves.
 
-It was extracted from Pocket War's online play. It contains no game rules and no user-facing text: failures are string codes your game turns into words.
+It contains no game rules and no user-facing text: failures are string codes your game turns into words.
 
 - ES modules, TypeScript types included, no runtime dependencies.
 - Runs in browsers. The transports are injected, so tests and other runtimes can provide their own.

@@ -18,18 +18,13 @@
 
 ## Development memory
 
-- [memory/algorithms.md](memory/algorithms.md) — rules before adding to or changing `packages/determinism` or `packages/grid`: extract Pocket War's own code rather than rewriting it, preserve checksums for extractions and compatible changes, handle deliberate algorithm replacements, and verify deterministic results with the built package in a copy of Pocket War.
+- [memory/algorithms.md](memory/algorithms.md) — rules before adding to or changing `packages/determinism` or `packages/grid`: preserve checksums in compatible changes (`StateHasher` ignores nested property names), keep floating-point and iteration order exact, and handle deliberate algorithm replacements.
 - [memory/motion-checks.md](memory/motion-checks.md) — rules before changing how units move on screen (the march system in `packages/grid`, the units of `apps/grid-demo`): measure the motion, not only the end state, and have an independent tester try it before asking the user to look.
-- [memory/net.md](memory/net.md) — rules before changing the netplay connection layer: interleaving walk-throughs, fake-network tests for every fix, the ported tests as the behavioural baseline.
+- [memory/net.md](memory/net.md) — rules before changing the netplay connection layer: interleaving walk-throughs, re-walking neighbouring cases after a fix, fake-network tests that pin behaviour (change assertions only for intentional changes, each fix or change backed by a failing-without-it test), and refusing rather than disconnecting in the signaling service.
 
 ## Netplay topics
 
 - [netplay/integration-guide.md](netplay/integration-guide.md) — how to add online play to a new game: which pieces to use, when lockstep fits, minimal wiring (with the demo), config and build versions, reason-code text, registering the game on the signaling service, design choices.
-- [netplay/pocket-war-migration.md](netplay/pocket-war-migration.md) — how Pocket War's online play maps onto the shared layer: file-by-file mapping, what stays in the game, the glue it must write, behaviour changes, a section-by-section check of its multiplayer spec, and the gaps.
-
-## Algorithm topics
-
-- [algorithms/pocket-war-migration.md](algorithms/pocket-war-migration.md) — how Pocket War's simulation maps onto `@pocketrts/determinism` and `@pocketrts/grid`: file-by-file mapping, what stays in the game, the `Nav` and checksum glue, building from workspace sources (esbuild needs the export condition), the original extraction checks, and upgrading to the grid 0.4 march defaults.
 
 ## Publishing
 

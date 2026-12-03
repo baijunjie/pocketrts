@@ -49,10 +49,10 @@ Run the demos to see it all: [the netplay demo README](../../apps/netplay-demo/R
 
 ## Configuration and versions
 
-- `NetConfig` is `{ signalUrl, game, version, iceServers? }`. The packages read no environment variables; your game passes the values.
+- `NetConfig` is `{ signalUrl, game, version, iceServers?, getSignalTicket? }`. The packages read no environment variables; your game passes the values.
 - `signalUrl` is the service's **base** address; the client appends `/${game}`. A trailing slash is fine.
 - `game` must be lowercase letters, digits and hyphens (1–32 characters, not starting with a hyphen) **and** registered on the service.
-- `version` must be identical on every peer that may share a room. The service lists rooms of other versions but refuses joins, and the host checks again. For lockstep games the version must change whenever the simulation code can change. Do what Pocket War and the demo do: in a production build, define `VITE_BUILD_VERSION` as a hash of the sources that end up in the bundle plus the lockfile, by POSIX relative path, skipping dot files; let an explicit `VITE_BUILD_VERSION` win; use a fixed `dev` in the dev server. See [`apps/netplay-demo/vite.config.ts`](../../apps/netplay-demo/vite.config.ts). In this monorepo, hash the netplay package sources too, because they are bundled from source.
+- `version` must be identical on every peer that may share a room. The service lists rooms of other versions but refuses joins, and the host checks again. For lockstep games the version must change whenever the simulation code can change. Do what the demo does: in a production build, define `VITE_BUILD_VERSION` as a hash of the sources that end up in the bundle plus the lockfile, by POSIX relative path, skipping dot files; let an explicit `VITE_BUILD_VERSION` win; use a fixed `dev` in the dev server. See [`apps/netplay-demo/vite.config.ts`](../../apps/netplay-demo/vite.config.ts). In this monorepo, hash the netplay package sources too, because they are bundled from source.
 - In this monorepo, Vite must resolve workspace packages from source: `resolve: { conditions: ['@pocketrts/source', ...defaultClientConditions] }`. Games that install the packages from npm need nothing special.
 
 ## Reason codes and text

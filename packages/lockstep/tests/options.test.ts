@@ -1,5 +1,5 @@
 /**
- * Tests of the game-agnostic interface added over the Pocket War scheduler: options, the drop hook, reason codes.
+ * Tests of the game-agnostic interface: options, the drop hook, reason codes.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,7 +12,7 @@ const hooks = (over: Partial<LockstepHooks> = {}): LockstepHooks => ({
 });
 
 describe('LockstepOptions', () => {
-  it('defaults equal the Pocket War constants', () => {
+  it('defaults keep their documented values', () => {
     expect(DEFAULT_LOCKSTEP_OPTIONS).toEqual({
       turnTicks: 3, turnMs: 100, lead: 2, keepTurns: 600, lagTurns: 8, waitShowMs: 600, waitKeepMs: 1500, waitBeatMs: 500,
       stallMs: 10_000, silentMs: 10_000, staleMs: 1500, migrateMs: 5000, checkTurns: 10, frozenMs: 2000, freezeMarginMs: 2000,
@@ -164,7 +164,7 @@ describe('dropCommands hook', () => {
   });
 
   it('prepared commands are all withdrawn when the drop turns out to be announced already (several commands per drop)', () => {
-    // Pocket War's "announcement reached only some members" case, with two commands per drop
+    // The announcement reached only some members, with two commands per drop
     const { peers, logs, dead, run } = net(4, id => [`a:${id}`, `b:${id}`]);
     for (const ls of peers.values()) ls.ready();
     run(200);

@@ -1,6 +1,6 @@
 # @pocketrts/determinism
 
-Deterministic building blocks for lockstep games: math that gives bit-identical results on every JavaScript engine, seeded randomness and noise, 32-bit state checksums, a compact binary codec for commands, and a source check that keeps engine-dependent calls out of simulation code. No runtime dependencies, no DOM. Extracted from Pocket War, whose online play relies on every peer computing exactly the same world.
+Deterministic building blocks for lockstep games: math that gives bit-identical results on every JavaScript engine, seeded randomness and noise, 32-bit state checksums, a compact binary codec for commands, and a source check that keeps engine-dependent calls out of simulation code. No runtime dependencies, no DOM.
 
 Try it: [`apps/determinism-demo`](../../apps/determinism-demo) (`pnpm --filter @pocketrts/determinism-demo dev`).
 

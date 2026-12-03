@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fbm, hash2, RNG, smooth, vnoise } from '../src/index.js';
 
 describe('RNG', () => {
-  it('produces a fixed sequence for a seed (the same values as the Pocket War original)', () => {
+  it('produces a fixed sequence for a seed', () => {
     const r = new RNG(42);
     expect(Array.from({ length: 5 }, () => r.next())).toEqual([
       0.6011037519201636, 0.44829055899754167, 0.8524657934904099, 0.6697340414393693, 0.17481389874592423,
@@ -34,7 +34,7 @@ describe('RNG', () => {
 });
 
 describe('noise', () => {
-  it('hash2, vnoise and fbm give fixed values (the same as the Pocket War original)', () => {
+  it('hash2, vnoise and fbm give fixed values', () => {
     expect(hash2(3, -7, 11)).toBe(0.055276594357565045);
     expect(vnoise(1.25, 2.5, 9)).toBe(0.6254745990263473);
     expect(fbm(3.3, 4.4, 5, 4)).toBe(0.48487461772776647);

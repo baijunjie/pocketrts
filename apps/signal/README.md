@@ -49,7 +49,7 @@ Any change must keep these properties:
 ```json
 {
   "demo": {},
-  "pocket-war": { "maxPlayers": 8, "minPlayers": 2, "roomsPerNet": 8 },
+  "tower-rush": { "maxPlayers": 8, "minPlayers": 2, "roomsPerNet": 8 },
   "duel": { "maxPlayers": 2, "roomsPerNet": 4 }
 }
 ```
@@ -95,7 +95,7 @@ Cloudflare Workers Builds watches `baijunjie/pocketrts` on `main` for production
 
 The Worker always requires a ticket. To exercise authentication locally, copy `.env.secret.example` to the ignored `.env.secret` in `apps/signal`, fill it with development credentials, and run `pnpm --filter @pocketrts/signal run dev:worker --env-file .env.secret`. Use a matching origin and site key in your local checkout. Use the Node service for ordinary local development and LAN play.
 
-The Worker name is `pocketrts-signal`. Pocket War's existing service `pocket-war-signal` is a separate deployment: do not rename this Worker to it or deploy over it.
+The Worker name is `pocketrts-signal`. Other Workers in the same Cloudflare account are separate deployments: do not rename this Worker to match one of them or deploy over it.
 
 To add or remove a game, update the committed Worker registry and deploy again. Hosts register their rooms again after reconnecting. Removing a game returns HTTP 404 for new ticket and upgrade requests to its lobby.
 
@@ -109,7 +109,3 @@ Estimates from Cloudflare's published pricing, not measurements; check the curre
 - A request for an unregistered game returns HTTP 404 from the Worker without waking a Durable Object. The `limits` answer to `hello` is an outgoing message and does not count as a request.
 - More games add no fixed cost: each game's Durable Object only exists while it has connections and sleeps between messages.
 - Beyond the free plan, the Workers Paid plan (5 USD a month) raises the allowances; at this service's footprint that is unlikely to be needed.
-
-## Differences from Pocket War's service
-
-Ported from Pocket War's `server/signal`. Changes include several games per deployment, one Durable Object per game, configurable game limits returned by `hello`, mandatory Worker tickets, and the `createSignalServer` Node entry for tests over real sockets. Out-of-range room sizes and invalid text fields are refused without disconnecting. Out-of-range updates are dropped. A new host request withdraws the previous room before checking the request.

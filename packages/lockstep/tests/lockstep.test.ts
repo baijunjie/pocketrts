@@ -11,7 +11,7 @@ const {
 const CATCHUP_SLOTS = catchupSlots();
 
 const DT = 1 / 30;
-/** Pocket War's link heartbeat over `@pocketrts/net` in a match: a ping every second, lost after 10 s of silence. */
+/** `@pocketrts/net`'s link heartbeat in a match (`PING_MS`, `PLAY_PING_MISSES`): a ping every second, lost after 10 s of silence. */
 const PING_MS = 1000;
 const LINK_MS = 10_000;
 const LOAD_LINK_MS = DEFAULT_LOCKSTEP_OPTIONS.loadMs + 5000;
@@ -20,7 +20,7 @@ const FREEZE_LIMIT_MS = DEFAULT_LOCKSTEP_OPTIONS.silentMs - DEFAULT_LOCKSTEP_OPT
 /** Marks a closed link in the simulated network's queue. */
 const CLOSED = { k: 'closed' } as unknown as LockstepMsg;
 const TAKEOVER = (team: number): string => `takeover:${team}`;
-/** Pocket War's AI takeover expressed with the drop hook: the dropped member's side (if any) goes to the AI. */
+/** AI takeover expressed with the drop hook: the dropped member's side (if any) goes to the AI. */
 const takeoverHook = (teamOf: (id: number) => number): LockstepConfig['dropCommands'] => id => {
   const team = teamOf(id);
   return team ? [TAKEOVER(team)] : [];
@@ -41,8 +41,8 @@ class Sim {
   readonly lag = new Map<number, number>();
   delay = 5;
   /**
-   * Model the connection layer's links as Pocket War wires them over `@pocketrts/net`: a link closes when one side
-   * hears nothing (no message, no ping) from the other for longer than LINK_MS, or when one side drops the other
+   * Model the connection layer's links as `@pocketrts/net`'s links behave: a link closes when one side hears nothing
+   * (no message, no ping) from the other for longer than LINK_MS, or when one side drops the other
    * (`dropHost`, `dropped`); the far side learns of the close after the messages already sent on it. A frozen peer
    * sends no pings and handles nothing until it thaws.
    */
@@ -109,7 +109,7 @@ class Sim {
     for (const n of this.nodes.values()) {
       if (!n.alive || n.frozen) continue;
       for (const id of [...n.view]) {
-        // Pocket War relaxes the link timeout while its own scheduler is loading
+        // The game relaxes the link timeout while the scheduler is loading
         const limit = n.ls.phase === 'loading' ? LOAD_LINK_MS : LINK_MS;
         if (id !== n.id && this.now - (this.pinged.get(id) ?? 0) > limit) this.close(n.id, id);
       }

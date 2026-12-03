@@ -88,7 +88,7 @@ describe('per-game limits in the core', () => {
 describe('game registry', () => {
   it('accepts a JSON string or an object of valid game ids with partial limits', () => {
     expect(parseGames('{"demo":{},"duel":{"maxPlayers":2,"roomsPerNet":4}}')).toEqual({ demo: {}, duel: { maxPlayers: 2, roomsPerNet: 4 } });
-    expect(parseGames({ 'pocket-war': { minPlayers: 2 } })).toEqual({ 'pocket-war': { minPlayers: 2 } });
+    expect(parseGames({ 'tower-rush': { minPlayers: 2 } })).toEqual({ 'tower-rush': { minPlayers: 2 } });
     expect(parseGames('{}')).toEqual({});
   });
 

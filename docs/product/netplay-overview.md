@@ -14,14 +14,14 @@ A game always needs the signaling service and `@pocketrts/net`; it adds `@pocket
 
 ## Design rules
 
-These rules hold for every netplay package and were fixed when the layer was extracted from Pocket War's online play.
+These rules hold for every netplay package.
 
 - **No game business in the packages.** No factions, seats, colours, teams, command formats, user-facing text in any language, or environment reads (such as `import.meta.env`). The game passes its configuration (`NetConfig`) and turns codes into words.
 - **Failures are codes.** Every failure or reason is an exported string-literal union (`JoinReason`, `CloseReason`, `DropReason`, …).
 - **One wire protocol, no dependencies.** The messages and limits shared by the service and the client live in `@pocketrts/net/protocol`, a subpath with no dependencies and no environment access, imported by `apps/signal` too.
 - **Lockstep stands alone.** `@pocketrts/lockstep` does not import `@pocketrts/net` at runtime; it talks through a `send(to, msg)` hook, so a game routes it over a room channel or any reliable ordered transport.
 - **One lobby per game on the service.** A game is identified only by the last path segment of the address; each game has its own room table, codes, room lists and limits. On Cloudflare Workers each game id gets its own Durable Object, which hibernates: no timers, no alarms, no relaying of game data.
-- **Behaviour follows Pocket War.** The fake-network tests ported from Pocket War are the behavioural baseline, and every intentional change comes with a test that fails without it. The changes relative to Pocket War are listed in `docs/netplay/pocket-war-migration.md` "Behaviour changes callers will notice".
+- **Tests define the behaviour.** The fake-network tests are the behavioural baseline, and every intentional change comes with a test that fails without it.
 
 ## Terms
 

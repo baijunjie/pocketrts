@@ -2,7 +2,7 @@
 
 Deterministic lockstep turn scheduler for small peer-to-peer games. The host orders every player's commands into turns and broadcasts them on a fixed beat; each peer simulates up to the end of a turn only after receiving it. The package also handles loading, catch-up and waiting for slow peers, checksum comparison, drops, and host migration.
 
-It is pure logic: no DOM, no timers, no connections, no game rules. You give it messages, the current time and membership changes; it calls your hooks to send messages and report events. It has no runtime dependencies and does not import `@pocketrts/net`. Extracted from the online play of Pocket War.
+It is pure logic: no DOM, no timers, no connections, no game rules. You give it messages, the current time and membership changes; it calls your hooks to send messages and report events. It has no runtime dependencies and does not import `@pocketrts/net`.
 
 ## When to use it
 
@@ -175,7 +175,7 @@ function startMatch(session: RoomSession, game: MyGame) {
 }
 ```
 
-Loading a world can freeze a page for many seconds. Let the scheduler's `loadMs` decide who failed to load, and relax the connection layer's heartbeat timeout meanwhile (Pocket War calls `session.setLinkTimeout(loadMs + 5000)` at the start and `setLinkTimeout(null)` once `phase` leaves `'loading'`).
+Loading a world can freeze a page for many seconds. Let the scheduler's `loadMs` decide who failed to load, and relax the connection layer's heartbeat timeout meanwhile (for example call `session.setLinkTimeout(loadMs + 5000)` at the start and `setLinkTimeout(null)` once `phase` leaves `'loading'`).
 
 ## Reason codes
 
@@ -193,7 +193,7 @@ Games turn these codes into their own text.
 
 ## Parameters
 
-Every peer in a match must use the same values, except `freezeMarginMs`. Defaults are Pocket War's. `lockstepOptions()` and the `Lockstep` constructor throw a `RangeError` when `turnTicks`, `turnMs`, `lead`, `keepTurns`, `lagTurns`, `checkTurns`, `maxFrameSteps` or `turnBytes` is not a positive finite integer, when any other option is not a non-negative finite number, or when `keepTurns` is not greater than `lead`.
+Every peer in a match must use the same values, except `freezeMarginMs`. `lockstepOptions()` and the `Lockstep` constructor throw a `RangeError` when `turnTicks`, `turnMs`, `lead`, `keepTurns`, `lagTurns`, `checkTurns`, `maxFrameSteps` or `turnBytes` is not a positive finite integer, when any other option is not a non-negative finite number, or when `keepTurns` is not greater than `lead`.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
@@ -226,7 +226,7 @@ Every peer in a match must use the same values, except `freezeMarginMs`. Default
 - Members send commands to the host at any time with a per-member sequence number; the host puts them in the next turn. Members keep unconfirmed commands and resend them after a migration; the host deduplicates by sequence number.
 - Each peer reports finished turns. The host halts while someone lags more than `lagTurns`; the wait list goes to everyone after `waitShowMs`.
 - The host's verdicts travel inside turns (`drop`), so every peer applies them at the same point in the command stream, together with the `dropCommands` inserted in that turn.
-- When the host goes, the connection layer picks the next host (Pocket War: the lowest remaining id). The new host asks everyone for their last turn, fills the gaps, announces the old host's drop, and continues. A peer that only lost its own link to the host is told `stale` by the others and leaves.
+- When the host goes, the connection layer picks the next host (`@pocketrts/net`: the remaining member with the smallest id). The new host asks everyone for their last turn, fills the gaps, announces the old host's drop, and continues. A peer that only lost its own link to the host is told `stale` by the others and leaves.
 
 ## Freezes
 
@@ -248,7 +248,3 @@ A page can stop running (blocked main thread, long garbage collection, a hidden 
 - With three or more peers, if all others really drop at the same moment, the new host leaves (`isolated`) instead of continuing alone.
 - Commands are strings and travel inside JSON; encode binary data with `bytesToText`. A single command larger than `turnBytes` still goes out alone in one turn, and may exceed the transport's limit.
 - Membership is fixed at the start; members can only leave.
-
-## Migrating from Pocket War
-
-How Pocket War's scheduler maps onto this package is in [docs/netplay/pocket-war-migration.md](../../docs/netplay/pocket-war-migration.md).

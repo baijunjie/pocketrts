@@ -13,7 +13,7 @@ describe('NetConfig', () => {
   it('the lobby address is the signaling address plus the game id; trailing slashes are tolerated', () => {
     expect(signalEndpoint({ signalUrl: 'wss://signal.example', game: 'demo' })).toBe('wss://signal.example/demo');
     expect(signalEndpoint({ signalUrl: 'wss://signal.example/', game: 'demo' })).toBe('wss://signal.example/demo');
-    expect(signalEndpoint({ signalUrl: 'ws://127.0.0.1:8787/base//', game: 'pocket-war' })).toBe('ws://127.0.0.1:8787/base/pocket-war');
+    expect(signalEndpoint({ signalUrl: 'ws://127.0.0.1:8787/base//', game: 'skirmish' })).toBe('ws://127.0.0.1:8787/base/skirmish');
   });
 
   it('the signaling client connects to the game lobby and announces the configured version', async () => {

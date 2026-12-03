@@ -1,5 +1,6 @@
 /**
- * Shared setup for tests written for this package (the ported Pocket War tests keep their own helpers).
+ * Shared setup for the fake-network tests of this package; `room.test.ts`, `signalClient.test.ts` and `browser.test.ts`
+ * keep their own helpers.
  * Fake timers must be on: messages travel as macrotasks.
  */
 import { vi } from 'vitest';
