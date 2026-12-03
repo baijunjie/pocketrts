@@ -36,26 +36,7 @@ export const DT = 1 / 30;
 const MUD_SPEED = 0.45;
 /** The column marches at this share of the slowest unit's speed, so everybody can catch up. */
 const PACE = 0.85;
-/**
- * The march system's rule values: the defaults, scaled to this map (they are made for cells of 32), and:
- * - `flank`, because the walls here are thin and routes run along them;
- * - `faceRoute`, because most routes here set off round a wall;
- * - `wheel`, so that a formation keeps its ranks round a bend;
- * - `lookClear`, because this map charges for ground near walls and its routes keep to the middle of the way:
- *   straightened by sight alone they would cut back to the corners they go round. A quarter of the way's width to
- *   each side keeps the probe about that far from a corner, without stopping it from seeing along a corridor;
- * - `lookMin` of ten cells: a narrow column would otherwise follow the field's eight directions step by step, forming
- *   up along a diagonal and turning sharply where the field goes straight on;
- * - `axisFrom`, `axisFull`: ranks turn square to a narrow place only where it is less than half as wide as the
- *   formation (a gate), and fully so below about a third. In a corridor that is merely narrower than the formation
- *   they stay square to their heading, and so wheel round its bends in one sweep instead of turning to each wall in
- *   turn;
- * - `waitAhead` without limit: a unit always walks to its place, even back to it. The army starts scattered, and a
- *   unit standing ahead of its place would otherwise stand there until the column has formed up and marched up to it.
- */
-export const RULES: MarchRules = marchRules(CELL / 32, {
-  flank: true, faceRoute: true, wheel: true, lookClear: 0.25, lookMin: 10 * CELL, axisFrom: 0.5, axisFull: 0.3, waitAhead: Infinity,
-});
+export const RULES: MarchRules = marchRules(CELL / 32);
 /** No new column is formed for a goal nearer than this to the middle of the army: the units just take their spots. */
 const NEAR = 60;
 /** A unit that cannot see its spot looks for a way round every this many steps, within this many cells. */

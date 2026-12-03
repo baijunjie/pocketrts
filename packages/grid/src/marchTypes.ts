@@ -28,15 +28,15 @@ export interface MarchRules {
   lagStop: number;
   /** The most one member counts for in that average. Default 400. */
   lagCap: number;
-  /** A member whose place has dropped this far behind it (it got ahead on a detour) stands and waits instead of walking back. Default 14. */
-  waitAhead: number;
+  /** While opposed, members this far ahead of their place may push on along their own route. Infinity keeps them in formation. */
+  pushAhead: number;
   /** The most the probe's heading (the direction the ranks face) turns per second. Default 1.4. */
   turn: number;
-  /** The column's turning radius is half its width, and at least this; unlimited within one width of the goal. Default 40. */
+  /** The column's turning radius is half its usable width, and at least this; unlimited within one width of the goal. Default 40. */
   turnR: number;
   /** While the heading still turns, the probe may walk at most this far off it, so the ranks sidestep onto the route. Default 0.6. */
   slide: number;
-  /** How far the probe looks along the route to straighten it: width × `lookK`, at least `lookMin`. Defaults 0.75, 96. */
+  /** How far the probe looks along the route to straighten it: width × `lookK`, at least `lookMin`. Defaults 0.75, 320. */
   lookK: number;
   lookMin: number;
   /** The probe leads the front rank by the distance the ranks need to narrow from full width to nothing, plus this. Default 48. */
@@ -58,15 +58,13 @@ export interface MarchRules {
   narrow: number;
   /** The most a rank stretches along the trail in a narrow place; narrower still, its members close up sideways. Default 4. */
   stretchMax: number;
-  /** A rank's cross-section starts turning from square to the column towards the direction of the narrow place when the usable width drops below `axisFrom` of the column's width, and follows it fully at `axisFull`. Defaults 0.75, 0.5. */
+  /** A rank's cross-section starts turning from square to the column towards the direction of the narrow place when the usable width drops below `axisFrom` of the column's width, and follows it fully at `axisFull`. Defaults 0.5, 0.3. */
   axisFrom: number;
   axisFull: number;
   /** Each fold of a rank first staggers members front to back, then closes them up sideways; each takes this share of a doubling of the stretch. Default 0.3. */
   foldEase: number;
   /** No rank is asked for more than this share of its slowest member's full speed; a column with folded ranks moves up to that. Default 0.88. */
   trot: number;
-  /** A member that finds its own way while its place is behind it moves at its rank's pace, and at least this share of its own speed. Default 0.3. */
-  apartTrail: number;
   /** A new route keeps the column when the cosine between its first direction and the front rank's heading is at least this (0 = up to a right angle); otherwise the group forms up again. Default 0. */
   rerouteCos: number;
   /** After the front rank arrives, the column keeps leading ranks through a narrow place for at most this many seconds. Default 20. */
@@ -75,54 +73,18 @@ export interface MarchRules {
   opposedLinger: number;
   /** A member aims at where its place will be this many seconds from now, so it settles at its rank's pace. Default 0.4. */
   leadTime: number;
-  /**
-   * Also keep clear of an obstacle on one side of the route only, and of obstacles too thin to block a whole wing:
-   * the ranks move over to the open side, or close up between two such obstacles; a wall that runs on for half the
-   * column's width or more makes a narrow place however thin it is, so a corridor between thin walls is measured
-   * straight across; and where the way is narrower than the column, the column turns as tightly as half the way's
-   * width instead of half its own. Default false: only a place with a large obstacle on both sides narrows the
-   * column; elsewhere members whose places are cut off close in towards their rank's middle on their own, which
-   * crowds them when the route runs right along a wall.
-   */
-  flank: boolean;
-  /**
-   * Form up along the route: facing the way it sets off (the furthest point in sight along it), the rear rank as far
-   * behind the group's centre as there is room for (at most half the column's depth), and the ranks ahead of it
-   * along the way the probe walks. A route still being searched is finished on the spot for it, whatever the flow
-   * fields' budget. Default false: the column forms up in a straight line round the centre, facing the goal; a
-   * column whose route sets off round an obstacle then wheels onto it as it sets off, and one that forms up in a
-   * cramped place has ranks whose places are in or behind a wall.
-   */
-  faceRoute: boolean;
-  /**
-   * Wheel in turn: on a bend each rank moves at the pace at which its outermost place keeps the column's speed, as
-   * the inner flank of a wheeling line shortens its step for the outer one. Along the trail the ranks on the bend
-   * close up; the ranks before it march up at the column's pace and the ranks past it march on at it. The front
-   * rank slows only while it is on a bend itself. Default false: every rank keeps the column's pace along the trail
-   * through a bend, the members on the outside of it fall behind their places and catch up on the next straight
-   * stretch.
-   */
-  wheel: boolean;
-  /**
-   * When straightening the route, prefer a point the walk to which is clear this share of the column's width to
-   * each side (with `flank`, of the usable width where that is less) to a further one that is only just in sight
-   * past a corner. For routes that keep their distance from walls (a game that charges for ground near obstacles):
-   * straightened by sight alone they would be drawn back to the corners they go round. Default 0: the furthest
-   * point in sight.
-   */
-  lookClear: number;
 }
 
 export const DEFAULT_MARCH_RULES: Readonly<MarchRules> = Object.freeze({
   scale: 1,
-  lagFull: 30, lagStop: 110, lagCap: 400, waitAhead: 14, turn: 1.4, turnR: 40, slide: 0.6, lookK: 0.75, lookMin: 96, probePad: 48,
+  lagFull: 30, lagStop: 110, lagCap: 400, pushAhead: Infinity, turn: 1.4, turnR: 40, slide: 0.6, lookK: 0.75, lookMin: 320, probePad: 48,
   holdEngaged: 0.15, trailStep: 12, overMin: 0.03, narrowIn: 0.55, narrowOut: 1, chokePad: 1, chokeMin: 32, narrow: 0.95,
-  stretchMax: 4, axisFrom: 0.75, axisFull: 0.5, foldEase: 0.3, trot: 0.88, apartTrail: 0.3, rerouteCos: 0, tailMax: 20,
-  opposedLinger: 5, leadTime: 0.4, flank: false, faceRoute: false, wheel: false, lookClear: 0,
+  stretchMax: 4, axisFrom: 0.5, axisFull: 0.3, foldEase: 0.3, trot: 0.88, rerouteCos: 0, tailMax: 20,
+  opposedLinger: 5, leadTime: 0.4,
 });
 
 /** The rules that are distances: the ones `marchRules` scales. */
-const LENGTHS = ['lagFull', 'lagStop', 'lagCap', 'waitAhead', 'turnR', 'lookMin', 'probePad', 'trailStep', 'chokePad', 'chokeMin'] as const;
+const LENGTHS = ['lagFull', 'lagStop', 'lagCap', 'pushAhead', 'turnR', 'lookMin', 'probePad', 'trailStep', 'chokePad', 'chokeMin'] as const;
 
 /**
  * The default rules for a world `scale` times the size of the one they were made for (cells of about 32 units,
@@ -278,7 +240,7 @@ export interface March {
   blocked: boolean;
   /** The group is not marching in ranks for now (held by engagement, or most members acting on their own); it forms up again afterwards. */
   loose: boolean;
-  /** Seconds the group still counts as opposed; while positive, members whose place is behind them walk on instead of waiting. */
+  /** Seconds the group still counts as opposed; while positive, members more than `pushAhead` ahead of their places may advance independently. */
   opposedT: number;
   /** Members with an opponent (counted every 8 steps). */
   cOpposed: number;
@@ -302,7 +264,7 @@ export interface March {
   /** The column's width and depth when not folded. */
   width: number;
   depth: number;
-  /** The usable width recorded on each side where nothing was measured: half the width plus the largest member radius (with `MarchRules.flank`, the whole width plus that radius, so a rank has room to move over). */
+  /** The usable width recorded on each side where nothing was measured: the whole width plus the largest member radius, so a rank has room to move over. */
   open: number;
   /** Distance from the probe to the nearest narrow place on the trail (Infinity = none). */
   narrowB: number;

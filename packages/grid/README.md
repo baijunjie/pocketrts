@@ -142,8 +142,15 @@ Several sides with different passability (gates that open only for their owner, 
 - `LocalPathfinder`, `BucketGrid` and the flow-field search reuse their buffers: create one per world, or share one when calls never interleave.
 - The march system knows nothing of sides, buildings, combat or weather. Whether a group is compact enough to march together, the members' own spots at the goal, unit collisions and what members do when they find their own way are the game's.
 - Speeds are world units per second, including the `speed` of the units given to `lineFormation`. The defaults suit cells of about 32 units: for other cells use `marchRules(cellSize / 32)` and scale `lineFormation`'s `gap` and `minWidth` alike.
-- `MarchRules.flank` (default off) also keeps ranks clear of an obstacle on one side and of thin obstacles, counts a thin wall that runs on across the column's width as a narrow place, and lets the column turn as tightly as half the usable width where the way is narrower than the column: turn it on where routes run along walls.
-- `MarchRules.faceRoute`, `wheel` and `lookClear` (all off by default) are for rigid formations on routes that hug walls: `faceRoute` forms the column up along the route's first stretch instead of the straight line to the goal, `wheel` makes only the ranks on a bend close up along the trail, and `lookClear` straightens the route toward points that keep clear of walls to each side. With all of them off, the march is exactly the one Pocket War ships (its state checksums are byte-identical on the package).
 - `createMarch` creates the `March` object with its properties in a fixed order, because games hash their state in property order; a game that hashes a march keeps that order.
 - The result objects `STEER`, `MARCH_SLOT`, `MARCH_FOLLOW` and `MARCH_POINT` are shared and overwritten by each call: copy what is needed before the next one.
 - As for flow fields, the outermost ring of the grid must be blocked.
+
+## Upgrading the march from 0.3 to 0.4
+
+Start with `marchRules(cellSize / 32)`. The column forms up along the route, keeps clearance beside walls and closes its ranks around bends. Members walk back toward reachable places after a reversal. A member cut off from both its place and its rank follows its own route at the supplied run speed.
+
+- Remove `flank`, `faceRoute`, `wheel`, `lookClear`, `waitAhead` and `apartTrail` from rule objects. Drop copied values for `lookMin`, `axisFrom` and `axisFull` to inherit the defaults of ten cells, 0.5 and 0.3. Keep explicit overrides where the map or game uses different tuning.
+- For games that let members advance along their own routes during combat, set `pushAhead` to the distance in world units a member must be ahead of its place to receive `STEER_PUSH` while the group is opposed. The default is `Infinity`.
+- For subcell passages such as diagonal bridges, keep the map's world-space movement queries and optional `crossSection` measurements. They supply the physical boundaries of the passage.
+- March trajectories and checksums change with this version. Pin the same grid version on every peer in a lockstep match and replay recordings with the version that produced them.

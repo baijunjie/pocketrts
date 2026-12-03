@@ -80,7 +80,7 @@ getField(team, cell, tick) { return this.flow.get(this.side[team] * 1048576 + ce
 
 The march system sees the game through three things the game builds once per world:
 
-- **Rules.** `MARCH_RULES = { ...DEFAULT_MARCH_RULES, …RULES.march, holdEngaged: RULES.march.holdFight, opposedLinger: RULES.combat.linger }` (the defaults are Pocket War's values, with `scale` 1 and the rules Pocket War does not have (`flank`, `faceRoute`, `wheel`, `lookClear`) off; `lagCap`, `probePad` and `leadTime` were literals in the code).
+- **Rules.** In grid 0.4, use `marchRules(TILE / 32, { holdEngaged: RULES.march.holdFight, opposedLinger: RULES.combat.linger })`. The game owns attack-move policy. The scale converts the library's distance defaults to game units.
 - **A ground per team** (the march's `layer` is the team):
 
 ```ts
@@ -109,7 +109,7 @@ const ground: MarchGround = {
 
 `createMarch(w, team, …)`, `rerouteMarch(w, g, …)` and `updateMarches(w)` become one-line shims (`updateMarches(w.marches, tm => ground(w, tm), members(w), MARCH_RULES, DT, w.tickCount)`). In `units.ts` the march block becomes one `steerMember(ground, g, MARCH_RULES, row, col, offL, ux, uy, destX, destY, spd, run, inCombat)` call: `STEER_LEAVE` clears `grp`, `STEER_PUSH` sets `pushOn`, `STEER_APART` takes `STEER.speed` as `spd`, `STEER_KEEP` sets `inFormation` and, when `STEER.set`, takes `STEER.vx` / `STEER.vy`; `STEER.apart` sets `w.apart[i]`.
 
-Fields of `March` were renamed to say nothing about the game: `team` → `layer`, `amove` → `hold`, `fight` / `alert` → `engaged` / `free`, `cFight` / `cAlert` / `cFoe` → `cEngaged` / `cFree` / `cOpposed`, `battleT` → `opposedT`, `pBlk` → `pBarred`. Code and tests that name them change with them (`orders.ts`, two test files). The state checksum is not affected: it hashes a march's properties by order and value, and the march system creates them in the same order as before (a test in the package pins that order). The snapshot code lists a march's properties by name on both ends, so hosts and clients must run the same build, as they already must.
+Fields of `March` were renamed to say nothing about the game: `team` → `layer`, `amove` → `hold`, `fight` / `alert` → `engaged` / `free`, `cFight` / `cAlert` / `cFoe` → `cEngaged` / `cFree` / `cOpposed`, `battleT` → `opposedT`, `pBlk` → `pBarred`. Code and tests that name them change with them (`orders.ts`, two test files). Those field renames preserved the original extraction checksums: it hashes a march's properties by order and value, and the march system creates them in the same order as before (a test in the package pins that order). The snapshot code lists a march's properties by name on both ends, so hosts and clients must run the same build, as they already must.
 
 ### Grid and vision glue
 
@@ -117,7 +117,14 @@ Fields of `March` were renamed to say nothing about the game: `team` → `layer`
 
 ## Behaviour changes
 
-None in the simulation. The codec's error messages are English, and the determinism check reports a `rule` code alongside the message. `wallLinks` / `wallOutSides` are renamed in the package; a shim keeps the old names. The march system costs one indirection per ground query: the 3000-unit battle benchmark's per-frame median went from about 2.92 ms to 3.03 ms in quiet runs.
+The original package extraction preserved simulation results. The codec's error messages are English, and the determinism check reports a `rule` code alongside the message. `wallLinks` / `wallOutSides` are renamed in the package; a shim keeps the old names. The march system costs one indirection per ground query: the 3000-unit battle benchmark's per-frame median went from about 2.92 ms to 3.03 ms in quiet runs.
+
+### Upgrading the march from grid 0.3 to 0.4
+
+1. Pin `@pocketrts/grid` to 0.4.0 when released, or install the locally packed tarball to test it first. Update the game build identifier and use the same simulation build on every peer. Replay 0.3 recordings with their original build.
+2. Start with the scaled rules in “March glue”. Remove `flank`, `faceRoute`, `wheel`, `lookClear`, `waitAhead` and `apartTrail` from typed overrides and stop forwarding the old rules object. Drop copied `lookMin`, `axisFrom` and `axisFull` values to inherit the new defaults (ten cells, 0.5 and 0.3). Keep intentional game overrides, for example engagement thresholds. Distance overrides are already in world units.
+3. A member ahead of its reachable place now walks back to it. A member cut off from its rank takes its own route at full speed. Games using combat push can set a finite `pushAhead` in world units (14 in Pocket War's original scale) to keep advancing while opposed. The default, Infinity, matches the validated Demo configuration. Ground queries, member flags and steering result codes keep their interfaces.
+4. Replace tests that select a retired algorithm or expect units to stand still. Check the actual rear ranks after a reversal, repeat the same orders and seed to establish the new replay checksums, and measure frame time before shipping.
 
 ## Building from workspace sources
 
@@ -134,12 +141,14 @@ A copy of Pocket War (the repository itself untouched) was rewired as above, usi
 
 The march system (0.2.0) was checked the same way, with the package built and installed into the copy's `node_modules` and no configuration changed: type checking passed; `tools/checksum.ts` printed byte-identical output for the default match (301 checksums, digest `6fe160c4`) and for `--n 4 --seed 7 --secs 120` (121 checksums, digest `278581d7`); the Vitest suite gave the same 3830 test names and statuses (3822 passed, 8 skipped) as the unmodified copy, with the tests changed only where they name renamed fields.
 
+The grid 0.4 upgrade was checked separately against grid 0.3 with the explicit Demo settings. A Pocket War copy using the packed 0.4 library, the scaled defaults and the two engagement settings passed type checking and all 27 order tests, including the rear-rank reversal. The four-player seed-7 match over 120 seconds produced the same 121 checksums as the explicit profile (digest `10291b22`). In the 3,044-unit battle, the median frame times across three alternating runs were 3.39 ms for Pocket War with the original 0.3 defaults, 3.66 ms for the explicit profile, and 3.66 ms for the new defaults.
+
 The packages' own tests carry the ported tests: `dmath` (error bounds, special values, the fingerprint, no use of engine `Math`), the determinism check, the diagonal-step rule and flow fields that never cut corners or break layer rules, line formation, wall chains; plus fixed-value tests (RNG sequence and noise values identical to Pocket War's, a flow-field hash) for cross-run consistency. In the determinism demo (`apps/determinism-demo`), driven by Playwright in Chromium, WebKit and Firefox, all three showed the same fingerprint and the same checksum sequence for the same seed.
 
 ## Doing the migration
 
 1. Add `@pocketrts/determinism` and `@pocketrts/grid` (published versions, or the workspace sources as above).
 2. Replace the modules in the order of the table: determinism first (math, randomness, codec, checksum, guard), then grid.
-3. After each step, run the test suite and `tools/checksum.ts`: the checksum sequence must not change, since nothing in the simulation should.
+3. For an extraction that preserves results, run the test suite and compare the output of `tools/checksum.ts` after each step. For the grid 0.4 march, use the version-specific upgrade checks above.
 
 Note: Pocket War's `dmath.ts` header says integer exponents use square-and-multiply up to |y| ≤ 1024; the code (and the package) does so below 2³¹. The package's header is the accurate one.

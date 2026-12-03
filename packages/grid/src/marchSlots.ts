@@ -32,7 +32,7 @@ function wheelAt(g: March, M: MarchRules, r: number, b: number): number {
   return 1 + turn / (2 * d) * ((sh < 0 ? -sh : sh) + half);
 }
 
-/** Set by `rowLength`: the rank's wheel factor (`wheelAt`), averaged over the stretch it takes; exactly 1 where no piece of it has a factor above 1, and without `MarchRules.wheel`. */
+/** Set by `rowLength`: the rank's wheel factor (`wheelAt`), averaged over the stretch it takes; exactly 1 where no piece of it has a factor above 1. */
 let WHEEL = 1;
 
 /**
@@ -40,7 +40,7 @@ let WHEEL = 1;
  * counts for "usable width ÷ rank width" of its length (at most 1, at least 1 / `stretchMax`) towards one rank depth.
  * Where the way is wide enough a piece counts whole, so in the open the stretch is exactly one rank depth; where the
  * way is a fraction of the rank's width the stretch is that many times longer, up to `stretchMax`. The length of a
- * long folded rank changes smoothly across a change of width, without a jump. With `MarchRules.wheel` a piece on a
+ * long folded rank changes smoothly across a change of width, without a jump. A piece on a
  * bend counts for more, by as much as the rank's outermost place moves further than its point on the trail: the
  * stretch is shorter there, and ranks pass a bend closed up along the trail.
  */
@@ -48,8 +48,8 @@ function rowLength(g: March, M: MarchRules, r: number, edge: number): number {
   const d = g.rowD[r], rw = g.rowW[r], pad = g.rowRad[r] * 2;
   const lo = 1 / M.stretchMax, piece = ROW_STEP * M.scale;
   let acc = 0, len = 0, squeezed = false;
-  // For `wheel`: the wheel factor of each piece times its length, summed, and whether any piece had one above 1
-  let turned = 0, w = 1, bent = false;
+  // The wheel factor of each piece times its length, summed, and whether any piece had one above 1
+  let turned = 0, bent = false;
   WHEEL = 1;
   for (;;) {
     const q = (d - acc) * (squeezed ? 1 / lo : 1);
@@ -64,14 +64,11 @@ function rowLength(g: March, M: MarchRules, r: number, edge: number): number {
       squeezed = true;
       if (f < lo) f = lo;
     }
-    if (M.wheel) {
-      // On a bend the ranks keep their distance along the outside of it: along the trail they close up
-      w = wheelAt(g, M, r, edge + len + step / 2);
-      if (w > 1) {
-        f *= w;
-        squeezed = bent = true;
-      } else w = 1;
-    }
+    let w = wheelAt(g, M, r, edge + len + step / 2);
+    if (w > 1) {
+      f *= w;
+      squeezed = bent = true;
+    } else w = 1;
     if (acc + f * step >= d) {
       // Wide enough all the way: exactly one rank depth, with no accumulated rounding, so in the open the column is
       // bit for bit the formation it was made from
@@ -89,8 +86,7 @@ function rowLength(g: March, M: MarchRules, r: number, edge: number): number {
  * Where each rank stands with the front rank `b` behind the probe: from the front rank back, one after another, each
  * taking the stretch `rowLength` gives. Results go to `rb` (distance of the rank's middle behind the probe), `rl`
  * (length of its stretch), `re` (how much further back it is than unfolded) and, when given, `wh` (how much further
- * the rank's outermost place moves than its point on the trail, averaged over its stretch: 1 without
- * `MarchRules.wheel`).
+ * the rank's outermost place moves than its point on the trail, averaged over its stretch).
  */
 export function rowsAt(g: March, M: MarchRules, b: number, rb: Float64Array, rl: Float64Array, re: Float64Array, wh?: Float64Array): void {
   let extra = 0;
@@ -127,13 +123,9 @@ export const SLOT = { x: 0, y: 0, hx: 0, hy: 0, cx: 0, cy: 0, b: 0, l: 0, half: 
  */
 export function marchSlot(g: March, M: MarchRules, r: number, c: number, l: number): void {
   const rw = g.rowW[r], sp = g.rowSp[r], len = g.rowLen[r];
-  // How many short ranks the rank folds into. With `wheel` the stretch is also shorter on a bend, so the folding is
-  // taken from the usable width at the rank's middle instead
-  let m = len / g.rowD[r];
-  if (M.wheel) {
-    const fw = (widthAt(g, M, g.rowB[r]) - g.rowRad[r] * 2) / rw;
-    m = fw >= 1 ? 1 : fw * M.stretchMax < 1 ? M.stretchMax : 1 / fw;
-  }
+  // The stretch shortens on bends, so only the usable width at the rank's middle determines folding.
+  const fw = (widthAt(g, M, g.rowB[r]) - g.rowRad[r] * 2) / rw;
+  const m = fw >= 1 ? 1 : fw * M.stretchMax < 1 ? M.stretchMax : 1 / fw;
   const E = M.foldEase;
   let ph = 0, dc = 0;
   for (let k = 0, p2 = 1; k < 7 && p2 < m; k++, p2 *= 2) {

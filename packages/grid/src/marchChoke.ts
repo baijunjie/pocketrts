@@ -2,7 +2,7 @@
  * Column march: measuring a narrow place. At a point of the trail, find the shortest cross-section with a large
  * obstacle on both sides, each blocking its whole wing, and give the usable width on each side and the direction of
  * the cross-section. A place with an obstacle on one side only, or one that leaves the wing tip free (the wings can
- * pass round it), is not a narrow place. With `MarchRules.flank`, a long wall blocks its wing however thin it is, and
+ * pass round it), is not a narrow place. A long wall blocks its wing however thin it is, and
  * where no narrow place is found, what stands beside the route is still recorded, side by side, so that ranks keep
  * clear of it.
  */
@@ -66,7 +66,7 @@ function rayHit(gr: MarchGround, x: number, y: number, dx: number, dy: number, m
  * Distance from the trail point (x, y) along (dx, dy) to an obstacle; −1 when the obstacle does not block this whole
  * wing: it must run on from where it was hit out to the wing tip (half the column's width, at least `chokeMin`).
  * It is sampled every half cell, the first sample a quarter cell in, so every cell is looked at twice and a gap one
- * cell wide is not missed. With `MarchRules.flank`, an obstacle thinner than that still counts when it is a wall
+ * cell wide is not missed. An obstacle thinner than that still counts when it is a wall
  * (`wallRuns`): otherwise a corridor between thin walls is not measured across, only along a diagonal where the
  * walls happen to be thick enough, and passes for as wide as that diagonal is long.
  */
@@ -77,7 +77,7 @@ function wallAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, 
   const run = Math.max(M.chokeMin, g.width / 2 - d);
   for (let k = T / 4; k <= run; k += T / 2) {
     const px = x + dx * (d + k), py = y + dy * (d + k);
-    if (!solidCell(gr, Math.floor(px / T), Math.floor(py / T))) return M.flank && wallRuns(gr, g, M, x + dx * (d + T / 2), y + dy * (d + T / 2), -dy, dx) ? d : -1;
+    if (!solidCell(gr, Math.floor(px / T), Math.floor(py / T))) return wallRuns(gr, g, M, x + dx * (d + T / 2), y + dy * (d + T / 2), -dy, dx) ? d : -1;
   }
   return d;
 }
@@ -105,8 +105,8 @@ function wallRuns(gr: MarchGround, g: March, M: MarchRules, x: number, y: number
 /**
  * Measure the narrow place at trail point (x, y), travelling in direction (tx, ty); the result goes to `CHOKE`. Among
  * four fixed directions, take the shortest line not parallel to the travel that hits a large obstacle both ways as
- * the cross-section: it follows the opening (parallel to the wall), not the heading of the column. Nothing found
- * leaves `CHOKE` as `chokeClear` sets it (but see `MarchRules.flank`). The widths are less the clearance `chokePad`,
+ * the cross-section: it follows the opening (parallel to the wall), not the heading of the column. Without such a line,
+ * each side still records its own clearance. The widths are less the clearance `chokePad`,
  * and at a narrow place add up to less than `narrow` times the column's width.
  */
 export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, tx: number, ty: number): void {
@@ -118,9 +118,8 @@ export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: 
     const r = forward ? positive : negative, l = forward ? negative : positive;
     if (r === Infinity && l === Infinity) return;
     // An unbounded wing has room for a whole rank to shift away from the other edge.
-    const unbounded = M.flank ? g.open : g.open + g.width / 2;
-    CHOKE.R = r === Infinity ? unbounded : Math.max(0, r - M.chokePad);
-    CHOKE.L = l === Infinity ? unbounded : Math.max(0, l - M.chokePad);
+    CHOKE.R = r === Infinity ? g.open : Math.max(0, r - M.chokePad);
+    CHOKE.L = l === Infinity ? g.open : Math.max(0, l - M.chokePad);
     if (r + l >= g.width * M.narrow) return;
     CHOKE.ax = forward ? axisX : -axisX;
     CHOKE.ay = forward ? axisY : -axisY;
@@ -146,8 +145,8 @@ export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: 
     CHOKE.has = 1;
   }
   // A point on a solid cell measures nothing either way (a ray from it would read 0 on both sides)
-  if (CHOKE.has || !M.flank || solidCell(gr, Math.floor(x / gr.cellSize), Math.floor(y / gr.cellSize))) return;
-  // No narrow place by that measure. With `flank`, whatever stands within the column's width square to the travel
+  if (CHOKE.has || solidCell(gr, Math.floor(x / gr.cellSize), Math.floor(y / gr.cellSize))) return;
+  // Without a narrow place, whatever stands within the column's width square to the travel
   // still counts on its own side: no direction of a narrow place goes with it, so ranks stay square to their heading
   const dr = rayHit(gr, x, y, -ty, tx, g.width), dl = rayHit(gr, x, y, ty, -tx, g.width);
   if (dr >= 0) CHOKE.R = Math.max(0, dr - M.chokePad);

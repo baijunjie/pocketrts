@@ -106,18 +106,15 @@ export function createMarch(marches: March[], gr: MarchGround, M: MarchRules, or
   Object.assign(g, {
     alive: true, layer, destX, destY, destCell,
     speed, run, hold, engaged: 0, free: 0, cEngaged: 0, cFree: 0, cOpposed: 0, fx, fy, arrived: false, blocked: false, loose: false, opposedT: 0, n,
-    cnt: 0, lagSum: 0, lagApart: 0, over: 0, sx: 0, sy: 0, cap, width, depth, open: M.flank ? width + big : width / 2 + big, ahead, rows, tail: false, tailT: 0,
+    cnt: 0, lagSum: 0, lagApart: 0, over: 0, sx: 0, sy: 0, cap, width, depth, open: width + big, ahead, rows, tail: false, tailT: 0,
   });
   anchor(gr, g, M, x, y, false);
   return g;
 }
 
 /**
- * Form up (on an order, after an engagement, when the route is cut): lay the trail out straight behind the front
- * rank against the direction to the goal, and let the probe walk out its lead from the front rank at once. With
- * `MarchRules.faceRoute` the direction is that of the route's first stretch, and a column forming up round its
- * centre (`front` false) is laid out along the route instead: the straight trail lies behind the place of its rear,
- * the probe walks one column depth further than its lead, and the front rank stands that much on along its way.
+ * Lay the column along the route, beginning at the rear when forming around a centre. The probe walks out
+ * one column depth plus its lead so the front rank starts one depth along the walkable route.
  * @param x, y The centre of the group (`front` false: the column forms up round it, the front rank at its front), or
  *   the front rank's position (`front` true).
  */
@@ -131,7 +128,7 @@ function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, 
   }
   const dx = g.destX - x, dy = g.destY - y, dl = dmath.hypot(dx, dy) || 1;
   let hx = dx / dl, hy = dy / dl;
-  if (M.faceRoute && gr.lineBlocked(x, y, g.destX, g.destY)) {
+  if (gr.lineBlocked(x, y, g.destX, g.destY)) {
     // The route does not set off straight for the goal: face the furthest point in sight along it. A route still
     // being searched is finished on the spot, as for a new route
     const f = gr.field(g.destCell);
@@ -144,9 +141,8 @@ function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, 
       }
     }
   }
-  // With `faceRoute`: how far along the route the column is laid out when forming up round the centre
   let along = 0;
-  if (!front && M.faceRoute) {
+  if (!front) {
     // The column forms up along the route: its rear as far behind the centre as there is room for (at most half its
     // depth), and from there one column depth on along the way the probe walks. Laid out straight round the centre
     // instead, the ranks of a column that forms up in a cramped place, or whose route sets off round a corner, would
@@ -159,14 +155,6 @@ function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, 
       y = by;
     }
     along = g.depth;
-  } else if (!front) {
-    // The front rank at the front of the column (where it can walk there): the column then stands round the centre
-    const fwd = Math.min(g.depth / 2, dl - M.scale);
-    const lx = x + hx * fwd, ly = y + hy * fwd;
-    if (fwd > 0 && !(gr.probeBlocked?.(x, y, lx, ly) ?? gr.blocked(gr.cellAt(lx, ly))) && !gr.lineBlocked(x, y, lx, ly)) {
-      x = lx;
-      y = ly;
-    }
   }
   layTrail(g, M, x, y, hx, hy);
   Object.assign(g, {
@@ -233,16 +221,16 @@ function placeFront(g: March, M: MarchRules): void {
 
 const AIM = { x: 0, y: 0 };
 
-/** The width of the way at the probe as far as it is known: with `flank`, the usable width at the newest trail point where that is less than the column's. */
+/** The width of the way at the probe as far as it is known: the usable width at the newest trail point where that is less than the column's. */
 function wayAt(g: March, M: MarchRules): number {
-  return M.flank ? Math.min(g.width, widthAt(g, M, 0)) : g.width;
+  return Math.min(g.width, widthAt(g, M, 0));
 }
 
 /**
  * Count cells along the flow field from under the probe and take the furthest one a straight walk reaches (no
  * further than the look-ahead distance), into `AIM`. A flow field has eight directions; walked as it is, the route
- * is a polyline, and a rank following it would wheel at every kink. With `MarchRules.lookClear` the furthest cell
- * the walk to which is also clear that share of the column's width to each side is taken when there is one, so the
+ * is a polyline, and a rank following it would wheel at every kink. The furthest cell
+ * with a straight walk clear for a quarter of the usable width to each side is taken when there is one, so the
  * straightened route keeps its distance from the corners it goes round.
  * @param laid False while forming up, before the trail is laid out: no usable width is known yet.
  */
@@ -250,10 +238,7 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
   const mw = gr.w, T = gr.cellSize;
   const look = Math.max(M.lookMin, g.width * M.lookK);
   const max = Math.ceil(look / T) * 2 + 2;
-  // With `lookClear` a point the walk to which is also clear to each side is preferred to a further one that is only
-  // just in sight: a line of sight that only just passes a corner would lead the column along the corner's wall, to
-  // turn round the corner on the spot
-  const side = M.lookClear > 0 ? (laid ? wayAt(g, M) : g.width) * M.lookClear : 0;
+  const side = (laid ? wayAt(g, M) : g.width) / 4;
   let c = cell, ok = false, wide = false;
   // A real passage can overlap a blocked cell with no flow direction. Rejoin the field through a visible
   // neighbour; its centre remains the aim if the following bend hides every point further down the route.
@@ -375,8 +360,7 @@ function probeMove(gr: MarchGround, g: March, M: MarchRules, dist: number, vref:
     let da = dmath.atan2(ty - g.py, tx - g.px) - ha;
     if (da > Math.PI) da -= Math.PI * 2;
     else if (da < -Math.PI) da += Math.PI * 2;
-    // With `flank` the usable width is known all along the route: where the way is narrower than the column, the
-    // squeezed ranks can wheel as tightly as the way is wide
+    // Squeezed ranks can turn as tightly as the passage allows.
     const way = wayAt(g, M);
     const radius = dd < g.width ? M.scale : Math.max(M.turnR, way / 2);
     let turn = step / radius;
@@ -462,11 +446,11 @@ function paceTop(g: March, M: MarchRules): number {
   if (fold > 1 && foldRun * M.trot > top) top += (foldRun * M.trot - top) * smooth(fold - 1);
   for (let r = 0; r < g.rows; r++) {
     let kr = g.rowK[r];
-    // With `wheel` it is the outermost place of the rank that must keep within the rank's speed. A rank on a bend
+    // The outermost place must keep within the rank's speed. A rank on a bend
     // with the front rank past it moves that much less along the trail (it closes up), so the two cancel; a front
     // rank on a bend itself is what this slows down. Not within one width of the goal: there the probe turned as
     // sharply as it took to reach the goal, and the members are about to leave for their own spots
-    if (M.wheel && !(g.pDone && g.lead < g.width)) kr *= TW[r];
+    if (!(g.pDone && g.lead < g.width)) kr *= TW[r];
     if (kr <= 1) continue;
     const rt = g.rowRun[r] * M.trot, lim = (rt > g.speed ? rt : g.speed) / kr;
     if (lim < top) top = lim;
@@ -506,6 +490,7 @@ function tally(marches: March[], grounds: (layer: number) => MarchGround, mem: M
   for (const g of marches) g.cnt = g.lagSum = g.lagApart = g.over = g.cEngaged = g.cFree = g.cOpposed = g.sx = g.sy = 0;
   // Each march's ground, asked for once per tally
   const grs: (MarchGround | undefined)[] = [];
+  const ahead: Pick<March, 'lagSum' | 'lagApart'>[] = [];
   for (let i = 0; i < mem.n; i++) {
     const gi = mem.march(i);
     if (gi < 0 || !mem.alive(i)) continue;
@@ -532,18 +517,24 @@ function tally(marches: March[], grounds: (layer: number) => MarchGround, mem: M
     // A place nobody can stand on, or cut off from its rank's middle: this part of the column is draped over an obstacle
     if (!gr.standable(SLOT.x, SLOT.y) || gr.lineBlocked(SLOT.cx, SLOT.cy, SLOT.x, SLOT.y)) g.over++;
     const ox = SLOT.x - mem.x(i), oy = SLOT.y - mem.y(i);
-    // A member whose place is behind it does not lag: it waits for the place, or walks on while the group is opposed;
-    // either way the front rank need not wait
-    if (ox * SLOT.hx + oy * SLOT.hy < -M.waitAhead) continue;
-    const lag = Math.sqrt(ox * ox + oy * oy);
-    if (mem.apart(i)) g.lagApart += lag > M.lagCap ? M.lagCap : lag;
-    else g.lagSum += lag > M.lagCap ? M.lagCap : lag;
+    // A later member may be the one in combat. Set aside the lag of potential pushers until everyone is counted.
+    const sum = ox * SLOT.hx + oy * SLOT.hy < -M.pushAhead ? ahead[gi] ??= { lagSum: 0, lagApart: 0 } : g;
+    const lag = Math.min(Math.sqrt(ox * ox + oy * oy), M.lagCap);
+    if (mem.apart(i)) sum.lagApart += lag;
+    else sum.lagSum += lag;
   }
   for (const g of marches) {
     if (!g.alive) continue;
     g.n = g.cnt;
     if (!g.cnt) g.alive = false;
     else {
+      if (g.cOpposed > 0) g.opposedT = M.opposedLinger;
+      else if (g.opposedT > 0) g.opposedT -= dt * TALLY;
+      const pushing = ahead[g.id];
+      if (pushing && g.opposedT <= 0) {
+        g.lagSum += pushing.lagSum;
+        g.lagApart += pushing.lagApart;
+      }
       // While the column is draped over an obstacle, members out of reach of their places are finding their own way
       // and the front rank does not wait for them: waiting would hold the ranks behind on this side of the obstacle
       // too, and the group would pass it one rank at a time. Once the whole column is clear they count again, and the
@@ -554,10 +545,6 @@ function tally(marches: March[], grounds: (layer: number) => MarchGround, mem: M
       g.free = g.cFree / g.cnt;
       // Engaged: break ranks. Afterwards the group forms up round where its members are now; it does not walk back
       const loose = (g.hold && g.engaged > M.holdEngaged) || g.free > 0.5;
-      // Counted down by the tally interval, so a lone opponent appearing and gone again does not send the group
-      // forward and straight back to waiting for places
-      if (g.cOpposed > 0) g.opposedT = M.opposedLinger;
-      else if (g.opposedT > 0) g.opposedT -= dt * TALLY;
       if (g.loose && !loose && !g.arrived) anchor(grounds(g.layer), g, M, g.sx / g.cnt, g.sy / g.cnt, false);
       g.loose = loose;
     }
@@ -644,7 +631,7 @@ export const STEER = { vx: 0, vy: 0, set: false, speed: 0, apart: false };
  * What `steerMember` returns:
  * - `STEER_IDLE`: the group is not marching in ranks right now; the member moves as if it had no march.
  * - `STEER_LEAVE`: the member has left the march (the game clears its membership) and makes for its own spot.
- * - `STEER_PUSH`: the member stays in the march but walks on along its route instead of waiting for its place.
+ * - `STEER_PUSH`: the member stays in the march but walks on along its route while the group is opposed.
  * - `STEER_APART`: the member finds its own way along its route at `STEER.speed`, and rejoins when it can.
  * - `STEER_KEEP`: the member keeps its place: it moves at (`STEER.vx`, `STEER.vy`).
  */
@@ -666,34 +653,21 @@ export function steerMember(gr: MarchGround, g: March, M: MarchRules, row: numbe
   // Places are kept only while nothing else is going on
   if (g.blocked || g.loose || free) return STEER_IDLE;
   marchSlot(g, M, row, col, lateral);
-  // Whether the place is behind the member, measured along the column's direction of travel there
-  const behind = (SLOT.x - ux) * SLOT.hx + (SLOT.y - uy) * SLOT.hy < -M.waitAhead;
   // Winding up: the rank has passed the goal, or no narrow place lies ahead and the spot is in sight
   if (g.tail && marchRelease(gr, g, ux, uy, destX, destY)) return STEER_LEAVE;
-  // The place is behind and the group is opposed: do not wait for it. Whether the place is in reach does not matter
-  // (past an obstacle it often is not), and there is nothing to catch up with: the member is ahead of its place
-  if (behind && g.opposedT > 0) return STEER_PUSH;
+  if (g.opposedT > 0 && (SLOT.x - ux) * SLOT.hx + (SLOT.y - uy) * SLOT.hy < -M.pushAhead) return STEER_PUSH;
   const mode = marchFollow(gr, ux, uy);
   if (mode !== FOLLOW_SLOT) STEER.apart = true;
   // Winding up with neither the place nor the rank in reach: no rejoining
   if (mode === FOLLOW_APART && g.tail) return STEER_LEAVE;
   if (mode === FOLLOW_APART) {
-    // Out of reach of the place and the rank: do not wait, find a way round and fall in afterwards. Run to catch up
-    // with a place ahead; with the place behind, move at the rank's pace instead of running ahead to stand and wait
-    if (!behind) STEER.speed = run;
-    else {
-      const v = Math.max(SLOT.v, speed * M.apartTrail);
-      STEER.speed = v < run ? v : run;
-    }
+    STEER.speed = run;
     return STEER_APART;
   }
   // Aim a little ahead of the point to follow: on its place the member moves at its rank's pace, behind it runs
   const ex = FOLLOW.x + SLOT.hx * SLOT.v * M.leadTime - ux, ey = FOLLOW.y + SLOT.hy * SLOT.v * M.leadTime - uy;
   const ed = Math.sqrt(ex * ex + ey * ey);
-  if (behind) {
-    // The place is behind (the member got ahead on a detour): stand and wait for it, do not walk back
-    STEER.set = true;
-  } else if (ed > 0.5 * M.scale) {
+  if (ed > 0.5 * M.scale) {
     let v = ed / M.leadTime;
     if (v > run) v = run;
     STEER.vx = (ex / ed) * v;
