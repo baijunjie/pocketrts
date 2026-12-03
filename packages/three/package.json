@@ -1,0 +1,42 @@
+{
+  "name": "@pocketrts/three",
+  "version": "0.1.0",
+  "description": "Three.js batch drawing for RTS armies: skeletal animation baked into a bone texture, per-instance playback with clip transitions, team colors, levels of detail and growable instance buffers, drawn with the caller's own materials",
+  "license": "MIT",
+  "author": "Junjie Bai <bjj19851010@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baijunjie/pocketrts.git",
+    "directory": "packages/three"
+  },
+  "keywords": ["three", "threejs", "instancing", "skeletal-animation", "vertex-animation", "rts", "game"],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "@pocketrts/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "LICENSE"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --maxWorkers=2",
+    "prepack": "pnpm run build"
+  },
+  "peerDependencies": {
+    "three": ">=0.170.0 <0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "three": "0.187.0"
+  }
+}

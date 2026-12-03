@@ -1,12 +1,12 @@
 # Publishing the npm packages
 
-How to publish the public packages `@pocketrts/net`, `@pocketrts/lockstep`, `@pocketrts/determinism`, `@pocketrts/grid`, `@pocketrts/units`, `@pocketrts/input` and `@pocketrts/sync` to npm. Publishing is done by hand by the repository owner; nothing in the repository publishes automatically, and CI never needs a token.
+How to publish the public packages `@pocketrts/net`, `@pocketrts/lockstep`, `@pocketrts/determinism`, `@pocketrts/grid`, `@pocketrts/units`, `@pocketrts/input`, `@pocketrts/sync` and `@pocketrts/three` to npm. Publishing is done by hand by the repository owner; nothing in the repository publishes automatically, and CI never needs a token.
 
 ## Before the first release
 
 - **The `@pocketrts` organization must exist on npm** and the publishing account must be a member with publish rights. Scoped packages under an organization you do not own cannot be published.
 - The packages are prepared alike: `license` MIT with a `LICENSE` file, `repository` with `directory`, `files: ["dist", "LICENSE"]` (npm adds `README.md` and `package.json`), `publishConfig.access: public`, `sideEffects: false`, an `exports` map with types, top-level `main` and `types` for the package root (tools that ignore `exports` reach only the root), a `typesVersions` entry in `@pocketrts/net` that maps `protocol` to `dist/protocol.d.ts` so TypeScript with `moduleResolution: node10` also resolves the types of `@pocketrts/net/protocol`, and a `prepack` script that builds `dist/`.
-- Only `@pocketrts/grid` has a runtime dependency, on `@pocketrts/determinism`, written as `workspace:^`. pnpm replaces it at pack time with `^` and the dependency's current version, so that version must be on npm when grid is published (the script checks; see step 4 below). The others have no runtime dependencies.
+- Only `@pocketrts/grid` has a runtime dependency, on `@pocketrts/determinism`, written as `workspace:^`. pnpm replaces it at pack time with `^` and the dependency's current version, so that version must be on npm when grid is published (the script checks; see step 4 below). The others have no runtime dependencies. `@pocketrts/three` lists `three` as a peer dependency with the range of versions it was verified against (see its README's "three.js versions" section), and pins the newest verified version (0.187.0) in its `devDependencies` for its tests; widening the range means checking those internals again.
 - The `exports` map keeps the `@pocketrts/source` condition, which points at `src/` files that are not in the package. Consumers never set that condition, so it is inert outside this repository.
 
 ## Token
@@ -24,7 +24,7 @@ pnpm publish:packages --dry-run   # rehearse: checks, packs and simulates the up
 pnpm publish:packages             # publish
 ```
 
-`scripts/publish-packages.mjs` takes optional package names (`pnpm publish:packages @pocketrts/net`); with none it handles all seven. It always works in the order of its package list, where a package comes after the workspace packages it depends on (`@pocketrts/determinism` before `@pocketrts/grid`). It:
+`scripts/publish-packages.mjs` takes optional package names (`pnpm publish:packages @pocketrts/net`); with none it handles all eight. It always works in the order of its package list, where a package comes after the workspace packages it depends on (`@pocketrts/determinism` before `@pocketrts/grid`). It:
 
 1. Refuses to run without `BJJ_NPM_TOKEN` or with uncommitted changes, and, for a real publish, when the checked-out commit is not `origin/main` (it fetches first).
 2. Runs `npm whoami` with the token, so a missing, expired or wrong token fails at once, even in a dry run (which never authenticates otherwise).

@@ -1,0 +1,24 @@
+{
+  "name": "@pocketrts/three-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Interactive browser demo of @pocketrts/three: baked skeletal animation, team colors, levels of detail and growing instance batches on a battlefield, with an offscreen portrait drawn by the same renderer",
+  "license": "MIT",
+  "author": "Junjie Bai <bjj19851010@gmail.com>",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "pnpm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@pocketrts/three": "workspace:*",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "@types/three": "0.187.0",
+    "vite": "7.3.8"
+  }
+}

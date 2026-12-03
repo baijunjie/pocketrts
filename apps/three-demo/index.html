@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Three.js army demo</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body class="playground">
+    <header class="overview">
+      <div class="heading">
+        <p class="packages">@pocketrts/three</p>
+        <h1>Animated armies in Three.js</h1>
+        <p class="intro">Skeletal animation baked into a texture, so thousands of units draw in a handful of calls, each with its own clip, team color and level of detail.</p>
+      </div>
+    </header>
+
+    <main>
+      <section class="card">
+        <h2>The battlefield</h2>
+        <p>Spearmen (blocky, packed into 8 bytes per vertex) and serpents (smooth, two bones per vertex) walk, attack and rest; clip changes fade over 0.2&nbsp;s. Each model is one batch per level of detail. Outside the vision disc, a fog set in the battlefield's own materials darkens everything.</p>
+        <div class="row">
+          <label>Army <input id="count" type="range" min="0" max="4000" step="50" value="600" /></label>
+          <span id="count-out"></span>
+          <label>Camera distance <input id="zoom" type="range" min="0" max="1" step="0.01" value="0.5" /></label>
+          <label><input id="levels" type="checkbox" /> Tint by level of detail</label>
+          <label><input id="paused" type="checkbox" /> Pause</label>
+        </div>
+        <p id="no-webgl" role="alert" hidden>This demo needs WebGL 2, which this browser did not provide.</p>
+        <canvas id="field" role="img" aria-label="Battlefield with animated units"></canvas>
+        <p id="stats" class="muted"></p>
+      </section>
+
+      <section class="card">
+        <h2>Portraits from the same renderer</h2>
+        <p>Drawn offscreen by the battlefield's renderer, with their own scene, lights and a plain standard material, no fog, from the same baked models in batches of their own.</p>
+        <div class="row">
+          <label>Team <select id="team"></select></label>
+          <label><input id="every" type="checkbox" /> Redraw both portraits every frame, between battlefield frames</label>
+        </div>
+        <div class="row portraits">
+          <figure><canvas id="portrait-0" width="128" height="128" role="img" aria-label="Spearman portrait"></canvas><figcaption>Spearman</figcaption></figure>
+          <figure><canvas id="portrait-1" width="128" height="128" role="img" aria-label="Serpent portrait"></canvas><figcaption>Serpent</figcaption></figure>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Checks on this GPU</h2>
+        <p>Rendered pixels read back: animation, team colors, a batch that grows after its first draw, levels of detail, and the battlefield's frame compared before and after portraits.</p>
+        <div class="row"><button id="run-checks" type="button">Run again</button> <span id="checks-status" role="status"></span></div>
+        <ul id="checks"></ul>
+      </section>
+    </main>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

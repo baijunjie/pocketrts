@@ -1,0 +1,31 @@
+@import '../../demo-theme.css';
+
+:root { --line: #c5cfc5 }
+main { margin-top: clamp(14px, 2vw, 28px) }
+.muted { color: #4d6254 }
+[hidden] { display: none !important }
+input, select, button { font: inherit }
+button, select {
+  border: 1px solid #aebdb2; border-radius: 6px; background: #fffefa; color: inherit; padding: 0.25rem 0.5rem;
+}
+button { background: #344f3b; color: white; font-weight: 650; cursor: pointer }
+button:disabled, select:disabled { opacity: .5; cursor: default }
+.playground { max-width: 72rem }
+.card { min-width: 0; margin-bottom: 16px; background: #fffefa; border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 3vw, 32px) }
+.card h2 { margin: 0; color: #263e2f; font-size: clamp(1.15rem, 2.4vw, 1.6rem); letter-spacing: -.025em }
+.card p { max-width: 80ch }
+.row { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; align-items: center; margin: 0.5rem 0 }
+.row label { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap }
+/* A wrapped checkbox label keeps its box beside the first line */
+.row label:has(> input[type='checkbox']) { align-items: baseline; white-space: normal }
+input[type='range'] { width: min(12rem, 40vw) }
+#field { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 6px; background: #9fb6a6 }
+.portraits figure { margin: 0 }
+.portraits figcaption { margin-top: 0.25rem; text-align: center }
+.portraits canvas { width: 128px; height: 128px; border: 1px solid var(--line); border-radius: 8px; background: #233229 }
+#checks { padding-left: 1.2rem }
+#checks li { margin: 0.5rem 0 }
+.ok strong { color: #15803d }
+.bad strong { color: #dc2626 }
+.skipped strong { color: #4d6254 }
+#no-webgl { color: #dc2626; font-weight: 650 }

@@ -1,6 +1,6 @@
 # Pocket RTS
 
-Pocket RTS makes mobile-friendly real-time strategy games. If you're building a browser game, you can use our TypeScript packages for multiplayer, deterministic simulation, unit movement, and unit selection. Most packages have a [playable demo](https://pocketrts.com/packages/).
+Pocket RTS makes mobile-friendly real-time strategy games. If you're building a browser game, you can use our TypeScript packages for multiplayer, deterministic simulation, unit movement, unit selection, and drawing animated armies in Three.js. Most packages have a [playable demo](https://pocketrts.com/packages/).
 
 Looking for a game to play? [Browse the Pocket RTS games](https://pocketrts.com/#games).
 
@@ -15,6 +15,7 @@ Looking for a game to play? [Browse the Pocket RTS games](https://pocketrts.com/
 | Select units, save and recall control groups, and keep orders away from new units that reuse a slot. | [@pocketrts/units](packages/units/README.md) | — |
 | Tell taps, drag boxes and pinches apart, and drive the camera the same way from mouse, trackpad and touch. | [@pocketrts/input](packages/input/README.md) | — |
 | Run the simulation in a Web Worker and keep a replica on the main thread in step with delta snapshots. | [@pocketrts/sync](packages/sync/README.md) | — |
+| Draw thousands of animated units in Three.js, each with its own animation and team color, in a few draw calls. | [@pocketrts/three](packages/three/README.md) | — |
 
 To add multiplayer to an existing game, start with the [netplay integration guide](docs/netplay/integration-guide.md). It walks through joining a room, exchanging game messages, and choosing whether your game needs lockstep.
 
