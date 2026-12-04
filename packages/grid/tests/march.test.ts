@@ -424,7 +424,7 @@ describe('a march through a gate', () => {
       }
     });
     h.typed(g.trail);
-    expect(h.digest()).toBe(1222536348);
+    expect(h.digest()).toBe(494527083);
   });
 });
 
@@ -590,6 +590,15 @@ describe('a march along a wall', () => {
   });
 });
 
+/** The members of march `g`, each always exactly on its place. */
+function onPlaces(g: March, f: Formation, count: number): MarchMembers {
+  return {
+    n: count, alive: () => true, march: () => 0, leave: () => {}, x: i => (marchSlot(g, M, f.row[i], f.col[i], f.fl[i]), SLOT.x),
+    y: i => (marchSlot(g, M, f.row[i], f.col[i], f.fl[i]), SLOT.y), row: i => f.row[i], col: i => f.col[i], lateral: i => f.fl[i],
+    apart: () => false, state: () => 0,
+  };
+}
+
 describe('the room beside a wall', () => {
   const ground = (grid: TestGrid): GridGround => new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: new FlowFields(N, N, [grid]) });
   const march = (width: number): March => ({ width, open: width + 6 }) as March;
@@ -631,11 +640,7 @@ describe('the room beside a wall', () => {
       layer: 0, x: mid(18), y: mid(14), destX: mid(42), destY: mid(14), destCell: gr.cellAt(mid(42), mid(14)), speed: 55, run: 90, hold: false,
       fx: 0, fy: -1, formation: f,
     });
-    const members: MarchMembers = {
-      n: count, alive: () => true, march: () => 0, leave: () => {}, x: i => (marchSlot(g, M, f.row[i], f.col[i], f.fl[i]), SLOT.x),
-      y: i => (marchSlot(g, M, f.row[i], f.col[i], f.fl[i]), SLOT.y), row: i => f.row[i], col: i => f.col[i], lateral: i => f.fl[i],
-      apart: () => false, state: () => 0,
-    };
+    const members = onPlaces(g, f, count);
     const solid = (x: number, y: number): boolean => grid.block[grid.cell(Math.floor(x / CELL), Math.floor(y / CELL))] === 1;
     const reach = (x: number, y: number, dx: number, dy: number): number => {
       for (let d = 0; d <= g.width; d += 0.5) if (solid(x + dx * d, y + dy * d)) return d;
@@ -686,14 +691,58 @@ describe('the room beside a wall', () => {
     expect(r.jump).toBeLessThanOrEqual(M.narrowOut * M.trailStep + 1e-6);
     // The widths across the route, measured square to the travel, leave about 11 here
     expect(r.gap).toBeLessThan(8);
-    // The wall end is turned round tighter than the room beside it is wide
-    expect(r.held).toBeGreaterThan(0);
     expect(r.past).toBeLessThanOrEqual(1e-9);
+    // Twice as wide, the column turns round the wall end tighter than the room beside it is wide
+    const wide = round(80);
+    expect(wide.held).toBeGreaterThan(0);
+    expect(wide.past).toBeLessThanOrEqual(1e-9);
   });
   it('a wide column through a gap at the end of a wall never has a rank end for end from the next', () => {
     // 200 abreast through three cells: narrow places follow each other in different directions while the column
     // turns, and one carried back along the trail meets headings it runs along
     expect(round(200, 55).turn).toBeGreaterThan(0);
+  });
+});
+
+describe('a march among scattered obstacles', () => {
+  /**
+   * A march with members always exactly on their places, from west to east through a field of single blocked cells
+   * three cells apart, every other column of them a cell lower: the route a single unit takes winds between them
+   * and never sees more than a few cells ahead. Returns how far the front rank's heading turned in all, in radians,
+   * and whether the march arrived.
+   */
+  const weave = (count: number): { turned: number; arrived: boolean } => {
+    const bars: number[][] = [];
+    for (let i = 0; i < 11; i++) for (let j = 0; j < 8; j++) bars.push([14 + 3 * i, 23 + 2 * j + (i & 1)]);
+    const grid = plain(N, bars);
+    const ff = new FlowFields(N, N, [grid]);
+    const gr = new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: ff });
+    const f = lineFormation(Array<FormationUnit>(count).fill(soldier), mid(54), mid(30), 1, 0);
+    const marches: March[] = [];
+    const g = createMarch(marches, gr, M, {
+      layer: 0, x: mid(6), y: mid(30), destX: mid(54), destY: mid(30), destCell: gr.cellAt(mid(54), mid(30)), speed: 55, run: 90, hold: false,
+      fx: 1, fy: 0, formation: f,
+    });
+    const members = onPlaces(g, f, count);
+    let turned = 0, was = Math.atan2(g.hy, g.hx);
+    for (let tick = 1; tick <= 3000 && !g.arrived; tick++) {
+      gr.tick = tick;
+      ff.maintain(tick);
+      updateMarches(marches, () => gr, members, M, DT, tick);
+      const now = Math.atan2(g.hy, g.hx);
+      turned += Math.abs(now - was);
+      was = now;
+    }
+    return { turned, arrived: g.arrived };
+  };
+
+  it('the ranks face along the route as a whole and do not swing with every bend of it', () => {
+    // Facing along each stretch of the route, the heading turns through some ten radians on the way
+    for (const count of [40, 120, 300]) {
+      const r = weave(count);
+      expect(r.arrived).toBe(true);
+      expect(r.turned).toBeLessThan(3);
+    }
   });
 });
 

@@ -169,3 +169,11 @@ The column is elastic along its length as well. Each rank moves on at its own pa
 - Beside a wall, the ends of a rank go by the room along the rank's own line, looked up on the grid, instead of the width measured across the route: a column rounding the end of a wall keeps to the wall, and a rank end no longer reaches into a wall the rank stands askew to. That room narrows and widens gradually along the trail like the widths across the route, and on the inside of a turn it counts no further than the centre of the turn. The probe still goes by the widths across the route, and so do ranks where the ground supplies its own `crossSection`.
 - A rank turns towards the direction of a narrow place only as far as that direction lies across the column there: fully while it is within about 63° of the line square to the heading, less beyond that, and not at all beyond about 81°. A direction carried along the trail to where the column heads another way could otherwise stand a rank along the route, end for end from the next.
 - March trajectories and checksums change with this version. Pin the same grid version on every peer in a lockstep match and replay recordings with the version that produced them.
+
+## Upgrading the march from 0.7 to 0.8
+
+The interface and the default rule values are unchanged.
+
+- Among small scattered obstacles the ranks no longer swing from side to side with every bend of the route a single unit would take. Where the route keeps close to a straight line further on than the point the probe walks for, the ranks face along that line and sidestep the difference (at most `slide`); real corners are turned as before.
+- With folded ranks, the front rank trots only as fast as every rank can follow closed up at its own pace. A column with a slow rank at the rear no longer runs through a long narrow place at the fast ranks' pace and then crawls while the slow rank catches up.
+- March trajectories and checksums change with this version. Pin the same grid version on every peer in a lockstep match and replay recordings with the version that produced them.

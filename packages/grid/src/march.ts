@@ -141,8 +141,9 @@ function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, 
     if (lookAhead(gr, g, M, f, gr.cellAt(x, y), x, y, false)) {
       const ax = AIM.x - x, ay = AIM.y - y, al = dmath.hypot(ax, ay);
       if (al > 1e-6) {
-        hx = ax / al;
-        hy = ay / al;
+        const ha = dmath.atan2(ay, ax), a = ha + faceAhead(gr, g, M, f, gr.cellAt(x, y), x, y, ha, 0, AIM.n, al);
+        hx = dmath.cos(a);
+        hy = dmath.sin(a);
       }
     }
   }
@@ -225,7 +226,18 @@ function placeFront(g: March, M: MarchRules): void {
   g.hy = TP.hy;
 }
 
-const AIM = { x: 0, y: 0 };
+/** How far along the route the probe looks. */
+function lookDist(g: March, M: MarchRules): number {
+  return Math.max(M.lookMin, g.width * M.lookK);
+}
+
+/** The most cells of the flow field a look of `look` walks: a route that winds is longer than it reaches. */
+function lookCells(look: number, T: number): number {
+  return Math.ceil(look / T) * 2 + 2;
+}
+
+/** Result of `lookAhead`: the point to walk for, and how many cells along the flow field it lies (infinite for the goal itself). */
+const AIM = { x: 0, y: 0, n: 0 };
 
 /** The width of the way at the probe as far as it is known: the width across the route at the newest trail point where that is less than the column's. The probe keeps to what was measured across its route; the ranks behind use the room along their own lines. */
 function wayAt(g: March, M: MarchRules): number {
@@ -242,8 +254,8 @@ function wayAt(g: March, M: MarchRules): number {
  */
 function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell: number, x = g.px, y = g.py, laid = true): boolean {
   const mw = gr.w, T = gr.cellSize;
-  const look = Math.max(M.lookMin, g.width * M.lookK);
-  const max = Math.ceil(look / T) * 2 + 2;
+  const look = lookDist(g, M);
+  const max = lookCells(look, T);
   const side = (laid ? wayAt(g, M) : g.width) / 4;
   let c = cell, ok = false, wide = false;
   // A real passage can overlap a blocked cell with no flow direction. Rejoin the field through a visible
@@ -254,6 +266,7 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
     if (c !== cell) {
       AIM.x = (c % mw + 0.5) * T;
       AIM.y = (((c / mw) | 0) + 0.5) * T;
+      AIM.n = 0;
       ok = true;
     }
   }
@@ -264,6 +277,7 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
       if (dir === DIR_HERE && !gr.lineBlocked(x, y, g.destX, g.destY)) {
         AIM.x = g.destX;
         AIM.y = g.destY;
+        AIM.n = Infinity;
         ok = true;
       }
       break;
@@ -302,10 +316,74 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
     }
     AIM.x = px;
     AIM.y = py;
+    AIM.n = k + 1;
     inPassage = centered && (px - x) ** 2 + (py - y) ** 2 > T * T;
     ok = true;
   }
   return ok;
+}
+
+/** The route may stray this share of the column's width from the straight line the ranks face along. */
+const FACE_TOL = 0.25;
+
+/**
+ * The direction the ranks face, as an angle from the heading `ha`, for a probe at (x, y) that walks at `wa` from the
+ * heading for the point in sight. The route a single unit takes winds round every small obstacle, and among them
+ * the point in sight is only a few cells away: ranks facing it would swing the whole column from side to side. So
+ * where the route keeps within `FACE_TOL` of the column's width of a straight line for
+ * further than the point in sight (as far as the look-ahead distance, in sight or not), the ranks face along that
+ * line instead and sidestep the rest: no further off the walk than they sidestep (`slide`), and only where that
+ * turns the heading less than facing the point in sight would, so the column never turns ahead of its walk.
+ * @param near How many cells along the flow field the point in sight lies (`AIM.n`; 0 when there is none).
+ * @param aimDist While forming up, the distance to the point in sight: no heading is set yet, and the line counts
+ *   only when that point is nearer than the route may stray. Negative on the march.
+ */
+function faceAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell: number, x: number, y: number, ha: number, wa: number, near: number, aimDist = -1): number {
+  const mw = gr.w, T = gr.cellSize;
+  const look = lookDist(g, M);
+  const max = lookCells(look, T);
+  // Never under a cell: the flow field's own staircase is not a bend
+  const tol = Math.max(T, g.width * FACE_TOL);
+  // The directions still open, as angles from `ref` (the direction of the first cell further off than `tol`): every
+  // cell passed leaves only those that pass within `tol` of it
+  let c = cell, ref = 0, face = 0, n = 0, has = false, lo = -Math.PI, hi = Math.PI;
+  for (let k = 0; k < max; k++) {
+    const dir = f.dirs[c];
+    let px = g.destX, py = g.destY;
+    if (dir !== DIR_HERE) {
+      if (dir > 7) break;
+      c += DIRX[dir] + DIRY[dir] * mw;
+      px = (c % mw + 0.5) * T;
+      py = (((c / mw) | 0) + 0.5) * T;
+    }
+    const dx = px - x, dy = py - y, d2 = dx * dx + dy * dy;
+    if (d2 > look * look) break;
+    if (d2 > tol * tol) {
+      let a = dmath.atan2(dy, dx);
+      if (!has) ref = a;
+      a = turnTo(a - ref);
+      if (a < lo || a > hi) break;
+      const w = dmath.atan2(tol, Math.sqrt(d2 - tol * tol));
+      if (a - w > lo) lo = a - w;
+      if (a + w < hi) hi = a + w;
+      face = a;
+      has = true;
+      n = k + 1;
+    }
+    if (dir === DIR_HERE) break;
+  }
+  if (!has || n <= near || aimDist > tol) return wa;
+  let fa = turnTo(ref + face - ha);
+  if (aimDist >= 0 || Math.abs(fa) < Math.abs(wa)) {
+    fa -= wa;
+    return wa + (fa > M.slide ? M.slide : fa < -M.slide ? -M.slide : fa);
+  }
+  return wa;
+}
+
+/** The angle `a` (within a turn either way of a full one) as a turn of at most half a turn. */
+function turnTo(a: number): number {
+  return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a;
 }
 
 function probeStepBlocked(gr: MarchGround, g: March, cell: number, nc: number, nx: number, ny: number): boolean {
@@ -341,7 +419,7 @@ function probeMove(gr: MarchGround, g: March, M: MarchRules, dist: number, vref:
     // Where to: the furthest point in sight along the route; straight for the goal when it is near
     let tx = g.destX, ty = g.destY;
     let f = g.field;
-    let fdx = 0, fdy = 0;
+    let fdx = 0, fdy = 0, near = 0;
     if (f) {
       if (f.dead) f = g.field = gr.field(g.destCell);
       f.lastUse = gr.tick;
@@ -353,6 +431,7 @@ function probeMove(gr: MarchGround, g: March, M: MarchRules, dist: number, vref:
         if (lookAhead(gr, g, M, f, cell)) {
           tx = AIM.x;
           ty = AIM.y;
+          near = AIM.n;
         } else {
           tx = g.px + fdx * T;
           ty = g.py + fdy * T;
@@ -360,12 +439,14 @@ function probeMove(gr: MarchGround, g: March, M: MarchRules, dist: number, vref:
       } else if (dir === DIR_NONE && gr.probeBlocked && lookAhead(gr, g, M, f, cell)) {
         tx = AIM.x;
         ty = AIM.y;
+        near = AIM.n;
       } else if (dir !== DIR_HERE && f.pending) return; // The route is not known here yet: wait
     }
     const ha = dmath.atan2(g.phy, g.phx);
-    let da = dmath.atan2(ty - g.py, tx - g.px) - ha;
-    if (da > Math.PI) da -= Math.PI * 2;
-    else if (da < -Math.PI) da += Math.PI * 2;
+    // The walk is for the point aimed at
+    const wa = turnTo(dmath.atan2(ty - g.py, tx - g.px) - ha);
+    // The heading is for the route further on, as far as it runs straight
+    const da = f && dd >= g.width ? faceAhead(gr, g, M, f, cell, g.px, g.py, ha, wa, near) : wa;
     // Squeezed ranks can turn as tightly as the passage allows.
     const way = wayAt(g, M);
     const radius = dd < g.width ? M.scale : Math.max(M.turnR, way / 2);
@@ -376,7 +457,7 @@ function probeMove(gr: MarchGround, g: March, M: MarchRules, dist: number, vref:
     g.phy = dmath.sin(na);
     // The direction walked: while the heading still turns, a little off it, so the ranks sidestep onto the route
     let ma = na;
-    const rest = da - (na - ha);
+    const rest = wa - (na - ha);
     if (rest > M.slide) ma += M.slide;
     else if (rest < -M.slide) ma -= M.slide;
     else ma += rest;
@@ -433,31 +514,31 @@ function advance(gr: MarchGround, g: March, M: MarchRules, nx: number, ny: numbe
 
 /**
  * The front rank's top speed (before ground, weather and waiting): the group's marching speed, or its full speed once
- * most members act on their own. With ranks folded, the column trots through at the folded ranks' own paces (`trot` of
- * each one's full speed, the more folded a rank the more it counts), no faster than the front rank's own.
+ * most members act on their own. With ranks folded, the column trots: the front rank as fast as every rank can
+ * follow closed up at its own pace (`trot` of its full speed), a rank stretched further than the front rank moving
+ * that much faster than it.
  * On a bend the front rank's outermost place must keep within `trot` of the rank's full speed. And the further the
  * column has strung out behind (ranks that could not keep up with the rank ahead of them), the slower the front rank
  * goes, so the ranks behind close up again: in proportion, down to a halt once the gaps add up to `slack` times the
  * column's depth; and once the probe is at the goal, slow enough to arrive there with the ranks closed up.
  */
 function paceTop(g: March, M: MarchRules): number {
-  let fold = 1, weight = 0, paces = 0, gaps = 0;
+  const f0 = g.rowLen[0] / g.rowD[0];
+  let fold = 1, gaps = 0, pace = Infinity;
   for (let r = 0; r < g.rows; r++) {
     const fr = g.rowLen[r] / g.rowD[r];
-    if (fr > 1) {
-      const w = smooth(fr - 1);
-      weight += w;
-      paces += w * rankPace(g, M, r);
-    }
+    // Closed up, a rank moves as much faster than the front rank as it is stretched further: the front rank's speed
+    // at which this one moves at its own pace
+    const p = rankPace(g, M, r) * f0 / fr;
     if (fr > fold) fold = fr;
+    if (p < pace) pace = p;
     gaps += g.rowGap[r];
   }
   let top = g.free > 0.5 ? g.run : g.speed;
-  if (weight > 0) {
-    // The folded ranks' own paces, each counting by how far it is folded; no faster than the front rank's own
-    const first = rankPace(g, M, 0), pace = paces / weight < first ? paces / weight : first;
-    if (pace > top) top += (pace - top) * smooth(fold - 1);
-  }
+  // Faster than that, the rank would only fall behind, and the front rank wait for it later. This only ever raises
+  // the pace above the march. A front rank out of a narrow place does not slow to the pace of the ranks still
+  // folded in it: they fall behind, and the slowing for a strung-out column below holds the front rank for them
+  if (fold > 1 && pace > top) top += (pace - top) * smooth(fold - 1);
   // Not within one width of the goal: there the probe turned as sharply as it took to reach the goal, and the members
   // are about to leave for their own spots
   if (!(g.pDone && g.lead < g.width)) {

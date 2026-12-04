@@ -50,4 +50,16 @@ describe('a column of 549 crossing an oblique bridge a seventh of its width', ()
     expect(s.lagMean).toBeLessThan(5);
     expect(s.apartPeak).toBeLessThan(5);
   }, 60_000);
+
+  it('with a slow rank at the rear, the front rank does not run ahead in the narrow place and then stand waiting for it', () => {
+    // Three classes that trot at twice the pace of the last one, which hardly trots faster than the column marches
+    const classes = [{ row: 0, radius: 7.5, speed: 56 }, { row: 1, radius: 7, speed: 56 }, { row: 2, radius: 7, speed: 56 }, { row: 3, radius: 8.5, speed: 28 }];
+    const s = new BridgeGame(0, 0, 0, false, {}, classes).run(200).summary();
+    // At the fast ranks' pace all the way through, the front rank crawls for some eleven seconds afterwards
+    expect(s.crawlT).toBeLessThan(3);
+    expect(s.vMin).toBeGreaterThan(5);
+    // And the column is through no later for it
+    expect(s.marchT).toBeLessThan(112);
+    expect(s.done).toBeGreaterThan(0);
+  }, 60_000);
 });
