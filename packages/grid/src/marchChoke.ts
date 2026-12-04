@@ -126,6 +126,10 @@ export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: 
     CHOKE.has = 1;
     return;
   }
+  // A point on a solid cell measures nothing (a ray from it reads 0 both ways, which would pass for a narrow place of
+  // no width in whichever direction is tried first). It gets there where the ground's own queries let the probe
+  // through part of a cell that is solid on the grid; the points before and after it carry the width
+  if (solidCell(gr, Math.floor(x / gr.cellSize), Math.floor(y / gr.cellSize))) return;
   let best = g.width * M.narrow;
   for (let a = 0; a < AXES.length; a += 2) {
     const ux = AXES[a], uy = AXES[a + 1];
@@ -144,8 +148,7 @@ export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: 
     CHOKE.ay = dy;
     CHOKE.has = 1;
   }
-  // A point on a solid cell measures nothing either way (a ray from it would read 0 on both sides)
-  if (CHOKE.has || solidCell(gr, Math.floor(x / gr.cellSize), Math.floor(y / gr.cellSize))) return;
+  if (CHOKE.has) return;
   // Without a narrow place, whatever stands within the column's width square to the travel
   // still counts on its own side: no direction of a narrow place goes with it, so ranks stay square to their heading
   const dr = rayHit(gr, x, y, -ty, tx, g.width), dl = rayHit(gr, x, y, ty, -tx, g.width);

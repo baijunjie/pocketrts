@@ -13,7 +13,7 @@ import { nearestCell } from './cells.js';
 import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
 import type { FlowField } from './flowfield.js';
 import type { Formation } from './formation.js';
-import { FOLLOW, FOLLOW_APART, FOLLOW_SLOT, SLOT, marchFollow, marchRelease, marchSlot, rowsAt } from './marchSlots.js';
+import { FOLLOW, FOLLOW_APART, FOLLOW_SLOT, SLOT, frontWheel, marchFollow, marchRelease, marchSlot, rowsAt, rowsStep } from './marchSlots.js';
 import { TP, TRAIL, TRAIL_MAX, addPoint, cutAhead, layTrail, nearCell, routeCut, trailAt, widthAt } from './marchTrail.js';
 import {
   MEMBER_ENGAGED, MEMBER_FREE, MEMBER_OPPOSED, MEMBER_OUT, type March, type MarchGround, type MarchMembers, type MarchRules,
@@ -26,8 +26,13 @@ const TAIL_SLACK = 2;
 /** The members are tallied every this many steps (a power of two). */
 const TALLY = 8;
 
-/** Scratch results of `rowsAt` (for measuring each rank's speed). */
-let TB = new Float64Array(64), TL = new Float64Array(64), TE = new Float64Array(64), TW = new Float64Array(64);
+/**
+ * The least share of its pace the front rank keeps while it waits, near the goal, for the ranks behind to close up:
+ * it does not creep up to the goal for the sake of the last of a gap.
+ */
+const CLOSE_MIN = 0.4;
+/** Scratch: the furthest each rank may move along the trail this step, and the furthest its outermost place may. */
+let FAR = new Float64Array(64), OUT = new Float64Array(64);
 
 /** What `createMarch` needs to know about the order. */
 export interface MarchOrder {
@@ -63,13 +68,14 @@ export function createMarch(marches: March[], gr: MarchGround, M: MarchRules, or
   let g = marches.find(m => !m.alive);
   if (!g) {
     const e = new Float64Array(0);
-    g = { id: marches.length, trail: e, rowA: new Float32Array(0), rowW: e, rowD: e, rowSp: e, rowRad: e, rowRun: e, rowB: e, rowLen: e, rowE: e, rowK: e } as March;
+    g = { id: marches.length, trail: e, rowA: new Float32Array(0), rowW: e, rowD: e, rowSp: e, rowRad: e, rowRun: e, rowB: e, rowLen: e, rowE: e, rowV: e, rowGap: e } as March;
     marches.push(g);
   }
   const width = f.width, depth = f.depth, rows = f.rowW.length;
   const ahead = width / 2 / M.narrowIn + M.probePad;
-  // The trail must hold the column stretched to `stretchMax` times its depth, plus the probe's lead
-  const stretched = depth * M.stretchMax;
+  // The trail must hold the column stretched to `stretchMax` times its depth and strung out by `slack` times its
+  // depth, plus the probe's lead
+  const stretched = depth * (M.stretchMax + M.slack);
   const cap = Math.min(TRAIL_MAX, Math.ceil((stretched + ahead) / M.trailStep) + 8);
   if (g.trail.length < cap * TRAIL) g.trail = new Float64Array(cap * TRAIL);
   if (g.rowA.length < rows) {
@@ -82,13 +88,12 @@ export function createMarch(marches: March[], gr: MarchGround, M: MarchRules, or
     g.rowB = new Float64Array(rows);
     g.rowLen = new Float64Array(rows);
     g.rowE = new Float64Array(rows);
-    g.rowK = new Float64Array(rows);
+    g.rowV = new Float64Array(rows);
+    g.rowGap = new Float64Array(rows);
   }
-  if (TB.length < rows) {
-    TB = new Float64Array(rows);
-    TL = new Float64Array(rows);
-    TE = new Float64Array(rows);
-    TW = new Float64Array(rows);
+  if (FAR.length < rows) {
+    FAR = new Float64Array(rows);
+    OUT = new Float64Array(rows);
   }
   // Rounded to single precision first, like offsets a game keeps per member in a Float32Array: in the open each rank
   // then stands bit for bit where its members' own offsets put them
@@ -166,8 +171,9 @@ function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, 
   // The front rank one column depth on from where the probe set out; no further than the probe got
   if (along) g.lead = g.lead > along ? g.lead - along : 0;
   placeFront(g, M);
-  rowsAt(g, M, g.lead, g.rowB, g.rowLen, g.rowE);
-  g.rowK.fill(1);
+  g.rowGap.fill(0);
+  g.rowV.fill(0);
+  rowsAt(g, M, g.lead);
 }
 
 /**
@@ -206,7 +212,7 @@ export function rerouteMarch(gr: MarchGround, g: March, M: MarchRules, destX: nu
   cutAhead(g, M);
   probeMove(gr, g, M, g.ahead, g.speed);
   placeFront(g, M);
-  rowsAt(g, M, g.lead, g.rowB, g.rowLen, g.rowE);
+  rowsAt(g, M, g.lead);
   return true;
 }
 
@@ -427,34 +433,57 @@ function advance(gr: MarchGround, g: March, M: MarchRules, nx: number, ny: numbe
 
 /**
  * The front rank's top speed (before ground, weather and waiting): the group's marching speed, or its full speed once
- * most members act on their own. When the ranks ahead spread out, ranks still in a narrow place must move faster to
- * keep up: this measures how far each rank moves per unit the front rank moves (into `rowK`) and keeps every rank
- * within `trot` of its own full speed. With ranks folded, the whole column trots through, at the pace of the slowest
- * folded rank.
+ * most members act on their own. With ranks folded, the column trots through at the folded ranks' own paces (`trot` of
+ * each one's full speed, the more folded a rank the more it counts), no faster than the front rank's own.
+ * On a bend the front rank's outermost place must keep within `trot` of the rank's full speed. And the further the
+ * column has strung out behind (ranks that could not keep up with the rank ahead of them), the slower the front rank
+ * goes, so the ranks behind close up again: in proportion, down to a halt once the gaps add up to `slack` times the
+ * column's depth; and once the probe is at the goal, slow enough to arrive there with the ranks closed up.
  */
 function paceTop(g: March, M: MarchRules): number {
-  rowsAt(g, M, g.lead - M.scale, TB, TL, TE, TW);
-  let fold = 1, foldRun = Infinity;
+  let fold = 1, weight = 0, paces = 0, gaps = 0;
   for (let r = 0; r < g.rows; r++) {
-    g.rowK[r] = 1 + g.rowE[r] / M.scale - TE[r] / M.scale;
     const fr = g.rowLen[r] / g.rowD[r];
-    if (fr > 1 && g.rowRun[r] < foldRun) foldRun = g.rowRun[r];
+    if (fr > 1) {
+      const w = smooth(fr - 1);
+      weight += w;
+      paces += w * rankPace(g, M, r);
+    }
     if (fr > fold) fold = fr;
+    gaps += g.rowGap[r];
   }
   let top = g.free > 0.5 ? g.run : g.speed;
-  if (fold > 1 && foldRun * M.trot > top) top += (foldRun * M.trot - top) * smooth(fold - 1);
-  for (let r = 0; r < g.rows; r++) {
-    let kr = g.rowK[r];
-    // The outermost place must keep within the rank's speed. A rank on a bend
-    // with the front rank past it moves that much less along the trail (it closes up), so the two cancel; a front
-    // rank on a bend itself is what this slows down. Not within one width of the goal: there the probe turned as
-    // sharply as it took to reach the goal, and the members are about to leave for their own spots
-    if (!(g.pDone && g.lead < g.width)) kr *= TW[r];
-    if (kr <= 1) continue;
-    const rt = g.rowRun[r] * M.trot, lim = (rt > g.speed ? rt : g.speed) / kr;
-    if (lim < top) top = lim;
+  if (weight > 0) {
+    // The folded ranks' own paces, each counting by how far it is folded; no faster than the front rank's own
+    const first = rankPace(g, M, 0), pace = paces / weight < first ? paces / weight : first;
+    if (pace > top) top += (pace - top) * smooth(fold - 1);
+  }
+  // Not within one width of the goal: there the probe turned as sharply as it took to reach the goal, and the members
+  // are about to leave for their own spots
+  if (!(g.pDone && g.lead < g.width)) {
+    const wheel = frontWheel(g, M, g.lead);
+    if (wheel > 1) {
+      const lim = rankPace(g, M, 0) / wheel;
+      if (lim < top) top = lim;
+    }
+  }
+  const room = M.slack * g.depth;
+  if (gaps >= room) return 0;
+  top *= 1 - gaps / room;
+  // With the probe at the goal, the front rank takes as long to get there as a rank at its own pace takes to cover
+  // that and the gaps as well: it arrives with the ranks closed up (or nearly: see `CLOSE_MIN`), not ahead of ranks
+  // that would then have to find their own way
+  if (g.pDone && !g.tail && gaps > 0) {
+    const f = g.lead / (g.lead + gaps);
+    top *= f > CLOSE_MIN ? f : CLOSE_MIN;
   }
   return top;
+}
+
+/** The fastest rank r is asked to move: `trot` of the rank's full speed, or the marching speed where that is higher. */
+function rankPace(g: March, M: MarchRules, r: number): number {
+  const rt = g.rowRun[r] * M.trot;
+  return rt > g.speed ? rt : g.speed;
 }
 
 /** Whether the column must wind up when the front rank arrives: the nearest narrow place is still at the last rank's rear or behind it, so some ranks have not passed it. */
@@ -572,7 +601,12 @@ export function updateMarches(marches: March[], grounds: (layer: number) => Marc
     const mult = g.tail ? 1 : g.hold && g.engaged > M.holdEngaged ? 0 : k < 0 ? 0 : k > 1 ? 1 : k;
     const sp = paceTop(g, M) * frontGround(gr, g, M) * gr.speedScale * mult;
     g.v = sp;
-    if (sp <= 0) continue;
+    // Waiting for its members (or held): the ranks stand as they are. A front rank halted only because the column
+    // has strung out goes through the step all the same, so that the ranks behind close up
+    if (mult <= 0 || gr.speedScale <= 0) {
+      g.rowV.fill(0);
+      continue;
+    }
     const step = sp * dt;
     if (g.pDone && !g.tail && g.lead <= step + M.scale) {
       if (gr.probeBlocked?.(g.x, g.y, g.destX, g.destY)) {
@@ -599,6 +633,7 @@ export function updateMarches(marches: March[], grounds: (layer: number) => Marc
     const df = full > g.lead ? g.lead : full;
     g.lead -= df;
     if (df < full) g.v = df / (dt * wf);
+    const from = g.lead;
     // The probe walks as far as the front rank did, and a little more while it is short of its lead (it was held up,
     // or the route has only just been found)
     const want = g.ahead - g.lead;
@@ -612,10 +647,24 @@ export function updateMarches(marches: March[], grounds: (layer: number) => Marc
     placeFront(g, M);
     if (!g.tail && df > 0) {
       // A gate narrower than the trail sampling interval can close behind the probe.
-      if (gr.probeBlocked?.(oldX, oldY, g.x, g.y)) anchor(gr, g, M, oldX, oldY, true);
-      else if (routeCut(gr, g, M)) anchor(gr, g, M, g.x, g.y, true);
+      const shut = gr.probeBlocked?.(oldX, oldY, g.x, g.y);
+      if (shut || routeCut(gr, g, M)) {
+        // Formed up afresh, from where the front rank was when its own step is shut
+        anchor(gr, g, M, shut ? oldX : g.x, shut ? oldY : g.y, true);
+        continue;
+      }
     }
-    rowsAt(g, M, g.lead, g.rowB, g.rowLen, g.rowE);
+    // Each rank moves on at its own pace: the ranks are not rigidly coupled. Along the trail a rank keeps within
+    // `trot` of its full speed, which leaves its members room to catch up with their places; its outermost place on a
+    // bend may be asked for the full speed. Only the front rank's pace follows the ground under it: behind it, a
+    // rank whose members are slowed by theirs shows in the lag, which slows the whole column
+    const rate = gr.speedScale * mult * wf * dt;
+    for (let r = 0; r < g.rows; r++) {
+      FAR[r] = rankPace(g, M, r) * rate;
+      OUT[r] = (g.rowRun[r] > g.speed ? g.rowRun[r] : g.speed) * rate;
+    }
+    // The ranks' speeds leave the heading factor out, as the front rank's does
+    rowsStep(g, M, g.lead, g.lead - from, dt * wf, FAR, OUT);
   }
 }
 

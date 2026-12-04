@@ -83,23 +83,79 @@ function rowLength(g: March, M: MarchRules, r: number, edge: number): number {
 }
 
 /**
- * Where each rank stands with the front rank `b` behind the probe: from the front rank back, one after another, each
- * taking the stretch `rowLength` gives. Results go to `rb` (distance of the rank's middle behind the probe), `rl`
- * (length of its stretch), `re` (how much further back it is than unfolded) and, when given, `wh` (how much further
- * the rank's outermost place moves than its point on the trail, averaged over its stretch).
+ * Where each rank stands with the front rank `b` behind the probe, into the march (`rowB`, `rowLen`, `rowE`): from
+ * the front rank back, one after another, each taking the stretch `rowLength` gives, as far behind the rank ahead of
+ * it as it has fallen (`rowGap`).
  */
-export function rowsAt(g: March, M: MarchRules, b: number, rb: Float64Array, rl: Float64Array, re: Float64Array, wh?: Float64Array): void {
+export function rowsAt(g: March, M: MarchRules, b: number): void {
   let extra = 0;
   for (let r = 0; r < g.rows; r++) {
     const d = g.rowD[r];
+    extra += g.rowGap[r];
     // The rank's middle when unfolded
     const c = b - g.rowA[r] + extra;
     const len = rowLength(g, M, r, c - d / 2);
     const e = extra + (len - d) / 2;
-    rb[r] = b - g.rowA[r] + e;
-    rl[r] = len;
-    re[r] = e;
-    if (wh) wh[r] = WHEEL;
+    g.rowB[r] = b - g.rowA[r] + e;
+    g.rowLen[r] = len;
+    g.rowE[r] = e;
+    extra += len - d;
+  }
+}
+
+/** How much further the front rank's outermost place moves than its point on the trail, with the rank `b` behind the probe (its wheel factor, averaged over its stretch). */
+export function frontWheel(g: March, M: MarchRules, b: number): number {
+  rowLength(g, M, 0, b - g.rowA[0] - g.rowD[0] / 2);
+  return WHEEL;
+}
+
+/**
+ * Move the ranks on by one step, the front rank now `b` behind the probe, which walked `adv` this step; `dt` is what
+ * the distance a rank moved is divided by for its speed (the step's seconds, times any factor the speeds leave out).
+ * Each rank closes up behind the one ahead of it when it can get there this step: `far[r]` is the furthest its point
+ * on the trail may move, and `out[r]` the furthest its outermost place may (which on a bend moves further than the
+ * point on the trail). A rank that cannot get there (the ranks ahead spread out of a narrow place it is still in, or
+ * it is slower) moves as far as it may and falls behind (`rowGap`), and the ranks behind it follow it, not the ranks
+ * ahead. Later it closes the gap at the same pace. The ranks' places and speeds go to the march (`rowB`, `rowLen`,
+ * `rowE`, `rowV`).
+ */
+export function rowsStep(g: March, M: MarchRules, b: number, adv: number, dt: number, far: Float64Array, out: Float64Array): void {
+  const per = dt > 0 ? 1 / dt : 0;
+  let extra = 0;
+  for (let r = 0; r < g.rows; r++) {
+    const d = g.rowD[r];
+    // Where the rank stood, measured from where the probe is now
+    const wasB = g.rowB[r] + adv, wasEdge = wasB - g.rowLen[r] / 2;
+    // Closed up behind the rank ahead
+    const edge = b - g.rowA[r] + extra - d / 2;
+    let len = rowLength(g, M, r, edge), gap = 0;
+    const need = wasB - (edge + len / 2);
+    let can = far[r];
+    if (r > 0 && need > can) {
+      // On a bend its outermost place moves further than its point on the trail, and that is what must keep within
+      // its pace: where it stands, not where it would stand closed up. Not while it is folded: there the turning of
+      // its cross-section is the narrow place taking it in, which is over in a moment
+      const fold = g.rowLen[r] / d;
+      if (fold < 2) {
+        rowLength(g, M, r, wasEdge);
+        const lim = out[r] / (fold > 1 ? 1 + (WHEEL - 1) * (1 - smooth(fold - 1)) : WHEEL);
+        if (lim < can) can = lim;
+      }
+    }
+    if (r > 0 && need > can) {
+      // Its front edge goes the same share of its way as its middle may go of its own. Where the rank is also
+      // growing shorter (it is coming out of a narrow place) that still lets the middle move a little further
+      gap = wasEdge + (edge - wasEdge) * (can / need) - edge;
+      if (gap > 0) len = rowLength(g, M, r, edge + gap);
+      else gap = 0;
+    }
+    extra += gap;
+    const e = extra + (len - d) / 2;
+    g.rowB[r] = b - g.rowA[r] + e;
+    g.rowLen[r] = len;
+    g.rowE[r] = e;
+    g.rowGap[r] = gap;
+    g.rowV[r] = (wasB - g.rowB[r]) * per;
     extra += len - d;
   }
 }
@@ -113,7 +169,7 @@ export const SLOT = { x: 0, y: 0, hx: 0, hy: 0, cx: 0, cy: 0, b: 0, l: 0, half: 
 
 /**
  * The place right now of the member in rank r, place c of the rank, lateral offset l (positive to the right of the
- * facing); the result goes to `SLOT`. The rank's stretch of trail comes from `rowsAt` (kept in the march). Folding
+ * facing); the result goes to `SLOT`. The rank's stretch of trail is kept in the march. Folding
  * into short ranks: squeezed to half its width, every other member drops back half a stretch and then closes up
  * behind its neighbour; at a quarter, it folds again, and so on. Each fold first staggers members front to back and
  * only then closes them up sideways, so no two collide on the way. Sideways the rank closes up in proportion to the
@@ -152,7 +208,7 @@ export function marchSlot(g: March, M: MarchRules, r: number, c: number, l: numb
   // Half width there: half the column's width in the open, half the usable width where that is less
   const room = L + R < g.width ? L + R : g.width;
   SLOT.half = Math.max(room / 2, sp / 2);
-  SLOT.v = g.v * g.rowK[r];
+  SLOT.v = g.rowV[r];
 }
 
 /** Result of `marchFollow`: the point to head for this step. */

@@ -241,6 +241,14 @@ describe('chokeAt', () => {
     expect(at(plain(N, run(1)), mid(30), mid(29), 1, 0, 250).has).toBe(0);
   });
 
+  it('a point on a solid cell measures nothing', () => {
+    // Inside a wall, crossing it at an angle: rays from a solid cell read 0 both ways, which is not a narrow place
+    // of no width
+    const c = at(gate(30, [28, 29, 30]), mid(30), mid(15), 0.6, 0.8);
+    expect(c.has).toBe(0);
+    expect([c.L, c.R]).toEqual([206, 206]);
+  });
+
   it('a place as wide as the column is not narrow', () => {
     expect(at(gate(30, [26, 27, 28, 29, 30, 31, 32]), mid(30), mid(29), 1, 0).has).toBe(0);
     expect(at(gate(30, [26, 27, 28, 29, 30, 31, 32]), mid(30), mid(29), 1, 0, 400).has).toBe(1);
@@ -268,7 +276,7 @@ describe('createMarch', () => {
   it('creates the march\'s properties in a fixed order (games hash their state in property order)', () => {
     const g = new Game(plain(N), 40, mid(10), mid(30)).order(mid(50), mid(30));
     expect(Object.keys(g)).toEqual([
-      'id', 'trail', 'rowA', 'rowW', 'rowD', 'rowSp', 'rowRad', 'rowRun', 'rowB', 'rowLen', 'rowE', 'rowK',
+      'id', 'trail', 'rowA', 'rowW', 'rowD', 'rowSp', 'rowRad', 'rowRun', 'rowB', 'rowLen', 'rowE', 'rowV', 'rowGap',
       'alive', 'layer', 'destX', 'destY', 'destCell', 'speed', 'run', 'hold', 'engaged', 'free', 'cEngaged', 'cFree', 'cOpposed', 'fx', 'fy',
       'arrived', 'blocked', 'loose', 'opposedT', 'n', 'cnt', 'lagSum', 'lagApart', 'over', 'sx', 'sy', 'cap', 'width', 'depth', 'open', 'ahead',
       'rows', 'tail', 'tailT',
@@ -415,7 +423,7 @@ describe('a march through a gate', () => {
       }
     });
     h.typed(g.trail);
-    expect(h.digest()).toBe(1590735750);
+    expect(h.digest()).toBe(3840471784);
   });
 });
 
@@ -576,7 +584,7 @@ describe('a march along a wall', () => {
   it('keeps every place reachable beside a wall and through a thin-walled corridor', () => {
     const wall = along(M);
     expect(wall.cutOff).toBe(0);
-    expect(wall.trail).toBe(4210384553);
+    expect(wall.trail).toBe(1416514359);
     expect(along(M, [25, 31], 100).cutOff).toBe(0);
   });
 });
@@ -627,6 +635,18 @@ describe('the ground\'s speed factors and barred cells', () => {
     expect(pace({ headingScale: () => 1.2 })).toBeCloseTo(55, 6);
     // Ground that cannot be walked under the front rank falls back to the cell the probe walked through, then to 1
     expect(pace({ speedAt: () => 0 })).toBeCloseTo(55, 6);
+    // Asked once for the front rank's own cell and, that being no ground to walk on, once more for the trail's
+    let asked = 0;
+    expect(pace({ speedAt: () => (asked++ % 2 ? 0.5 : 0) })).toBeCloseTo(27.5, 6);
+  });
+
+  it('a rank\'s speed leaves the heading factor out, as the front rank\'s does', () => {
+    const game = new Game(plain(N), 40, mid(10), mid(30));
+    const base = game.ground;
+    game.gr = new Proxy(base, { get: (o, k) => (k === 'headingScale' ? () => 1.2 : Reflect.get(o, k)) });
+    const g = game.order(mid(50), mid(30));
+    game.run(300);
+    for (let r = 0; r < g.rows; r++) expect(g.rowV[r]).toBeCloseTo(g.v, 6);
   });
 
   it('in front of a barred cell the probe waits, the front rank closes up and the march counts as blocked', () => {

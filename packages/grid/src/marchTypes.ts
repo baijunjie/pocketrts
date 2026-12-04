@@ -63,8 +63,14 @@ export interface MarchRules {
   axisFull: number;
   /** Each fold of a rank first staggers members front to back, then closes them up sideways; each takes this share of a doubling of the stretch. Default 0.3. */
   foldEase: number;
-  /** No rank is asked for more than this share of its slowest member's full speed; a column with folded ranks moves up to that. Default 0.88. */
+  /** No rank's point on the trail is asked for more than this share of its slowest member's full speed; a column with folded ranks moves up to that. Default 0.88. */
   trot: number;
+  /**
+   * The column may string out by up to this many times its depth: a rank that cannot keep up with the one ahead of it
+   * (it is still in a narrow place, or slower) falls behind instead of holding the ranks ahead back, and the front
+   * rank's pace falls in proportion to how far the column has strung out, down to a halt at this much. Default 2.
+   */
+  slack: number;
   /** A new route keeps the column when the cosine between its first direction and the front rank's heading is at least this (0 = up to a right angle); otherwise the group forms up again. Default 0. */
   rerouteCos: number;
   /** After the front rank arrives, the column keeps leading ranks through a narrow place for at most this many seconds. Default 20. */
@@ -79,7 +85,7 @@ export const DEFAULT_MARCH_RULES: Readonly<MarchRules> = Object.freeze({
   scale: 1,
   lagFull: 30, lagStop: 110, lagCap: 400, pushAhead: Infinity, turn: 1.4, turnR: 40, slide: 0.6, lookK: 0.75, lookMin: 320, probePad: 48,
   holdEngaged: 0.15, trailStep: 12, overMin: 0.03, narrowIn: 0.55, narrowOut: 1, chokePad: 1, chokeMin: 32, narrow: 0.95,
-  stretchMax: 4, axisFrom: 0.5, axisFull: 0.3, foldEase: 0.3, trot: 0.88, rerouteCos: 0, tailMax: 20,
+  stretchMax: 4, axisFrom: 0.5, axisFull: 0.3, foldEase: 0.3, trot: 0.88, slack: 2, rerouteCos: 0, tailMax: 20,
   opposedLinger: 5, leadTime: 0.4,
 });
 
@@ -280,9 +286,10 @@ export interface March {
   rowSp: Float64Array;
   rowRad: Float64Array;
   rowRun: Float64Array;
-  /** Per rank, now: distance of its middle from the probe, length along the trail, how much further back it is than unfolded, and how far it moves per unit the front rank moves. */
+  /** Per rank, now: distance of its middle from the probe, length along the trail, how much further back it is than unfolded and closed up, its speed along the trail, and how far it has fallen behind the rank ahead of it. */
   rowB: Float64Array;
   rowLen: Float64Array;
   rowE: Float64Array;
-  rowK: Float64Array;
+  rowV: Float64Array;
+  rowGap: Float64Array;
 }
