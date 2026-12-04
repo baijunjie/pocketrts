@@ -31,6 +31,7 @@ export default {
   "mapAlt": "Dalam seni piksel, pasukan biru dan merah bertempur di padang rumput dekat sungai kecil dan jembatan kayu.",
   "showcase": "Koleksi game",
   "status": "Dalam uji coba",
+  "gameplayAlt": "Tangkapan layar pertempuran pasukan merah dan biru di luar benteng, dengan gajah perang pasukan biru di garis depan.",
   "gameIntroduction": "Pimpin pasukan lengkap sejak awal dalam game strategi waktu nyata di peramban dengan pertempuran yang melibatkan ribuan prajurit. Kamu tak perlu melatih pasukan atau menugaskan pengumpul sumber daya. Lawan komputer atau main di jaringan lokal dengan hingga 8 pemain. Pos punya tiga tingkat: perkemahan, kota, dan benteng. Rebut pos untuk mendapat bala bantuan berkala. Kuasai titik sumber daya agar sumber daya terkumpul otomatis. Pihak yang kehilangan semua posnya akan tersingkir. Pihak atau aliansi terakhir yang bertahan menang.",
   "startGame": "Mulai bermain",
   "visionTitle": "RTS yang ingin kami mainkan",

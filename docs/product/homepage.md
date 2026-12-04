@@ -71,7 +71,7 @@ Visitors can change their choice at any time in Analytics settings on any partic
 
 The hero pairs a pixel-art battle illustration and caption with the genre, headline, introduction and links to the game showcase and vision sections.
 
-- The **game showcase** features one game with its pixel-art icon. The card shows the game's playtesting status and introduces its gameplay and modes in the current language. The localized link to play opens the game in a new tab. The [homepage configuration](../../apps/homepage/shared/site.ts) supplies the game name and URL.
+- The **game showcase** features one game with a gameplay screenshot. The game's icon and English logo appear at the bottom left of the screenshot and load from the game's own site. The screenshot sits beside the game details on wide screens and above them at widths of 780 px or less. The card shows the game's playtesting status and introduces its gameplay and modes in the current language. The localized link to play opens the game in a new tab. The game entry in the [homepage configuration](../../apps/homepage/shared/site.ts) supplies the game name, play URL, icon URL and logo URL.
 - **Vision** ("The RTS we want to play"): three principles in this order, each with a title and a paragraph: easy to pick up, made for phones, better with friends.
 - The **FAQ** contains four questions, each expandable to show its answer.
 

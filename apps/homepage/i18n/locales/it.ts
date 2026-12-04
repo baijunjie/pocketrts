@@ -31,6 +31,7 @@ export default {
   "mapAlt": "Due eserciti, uno blu e uno rosso, si scontrano in un prato accanto a un ruscello e a un ponte di legno, in pixel art.",
   "showcase": "I nostri giochi",
   "status": "In fase di test",
+  "gameplayAlt": "Schermata di gioco con gli eserciti rosso e blu in battaglia fuori da una fortezza e gli elefanti da guerra blu in prima linea.",
   "gameIntroduction": "Comanda un intero esercito fin dall’inizio in questo gioco di strategia in tempo reale per browser, con battaglie tra migliaia di soldati. Non devi addestrare truppe né mandare unità a raccogliere risorse. Gioca contro il computer o in rete locale fino a 8 giocatori. Le postazioni hanno tre livelli: accampamento, cittadina e cittadella. Conquista le postazioni per ricevere rinforzi regolari. Nei punti di raccolta che controlli, le risorse vengono raccolte automaticamente. Uno schieramento viene eliminato quando perde tutte le proprie postazioni. Vince l’ultimo schieramento o l’ultima alleanza ancora in gioco.",
   "startGame": "Inizia a giocare",
   "visionTitle": "L’RTS che vorremmo giocare",

@@ -8,7 +8,11 @@ const { t } = useI18n()
     <div class="section-heading"><PhGameController :size="28" weight="duotone"/><h2 id="games-title">{{ t('showcase') }}</h2><span class="rule"/></div>
     <article class="game-card">
       <div class="game-art">
-        <img src="/art/pocket-war-icon.png" width="512" height="512" loading="lazy" alt="">
+        <img class="game-screenshot" src="/art/pocket-war-gameplay.webp" width="960" height="576" loading="lazy" :alt="t('gameplayAlt')">
+        <div class="game-art-brand" aria-hidden="true" dir="ltr">
+          <img class="game-art-icon" v-bind="site.game.icon" loading="lazy" alt="">
+          <img class="game-art-wordmark" v-bind="site.game.logo" loading="lazy" alt="">
+        </div>
       </div>
       <div class="game-info">
         <span class="status"><i/>{{ t('status') }}</span>

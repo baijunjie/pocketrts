@@ -31,6 +31,7 @@ export default {
   "mapAlt": "Dos ejércitos, uno azul y otro rojo, se enfrentan en un prado junto a un arroyo y un puente de madera, en pixel art.",
   "showcase": "Nuestros juegos",
   "status": "En fase de pruebas",
+  "gameplayAlt": "Captura del juego con los ejércitos rojo y azul luchando fuera de una fortaleza, con elefantes de guerra azules en primera línea.",
   "gameIntroduction": "Dirige un ejército completo desde el inicio en este juego de estrategia en tiempo real para navegador, con batallas de miles de soldados. No tienes que entrenar tropas ni enviar unidades a recolectar. Juega contra la computadora o en red local con hasta 8 jugadores. Hay tres niveles de enclaves: campamento, poblado y ciudadela. Captura enclaves para recibir refuerzos periódicos. Los puntos de recursos que controles proporcionan recursos automáticamente. Un bando queda eliminado al perder todos sus enclaves. Gana el último bando o alianza que quede en pie.",
   "startGame": "Jugar",
   "visionTitle": "El RTS que queremos jugar",

@@ -31,6 +31,7 @@ export default {
   "mapAlt": "Blaue und rote Truppen treffen in einer Pixelszene auf einer Wiese an einem Bach mit Holzbrücke aufeinander.",
   "showcase": "Unsere Spiele",
   "status": "Im Spieltest",
+  "gameplayAlt": "Spielszene mit roten und blauen Truppen im Kampf vor einer Festung. Blaue Kriegselefanten stehen an der Front.",
   "gameIntroduction": "Führe von Anfang an eine ganze Armee in einem Echtzeitstrategiespiel für den Browser, in dem Tausende Soldaten aufeinandertreffen. Du brauchst keine Einheiten auszubilden oder Arbeiter zum Sammeln loszuschicken. Spiele gegen den Computer oder im lokalen Netzwerk mit bis zu 8 Spielern. Stützpunkte haben drei Stufen: Lager, Stadt und Zitadelle. Erobere Stützpunkte, um regelmäßig Verstärkung zu erhalten. An eroberten Rohstoffpunkten werden Ressourcen automatisch gesammelt. Wer alle seine Stützpunkte verliert, scheidet aus. Die letzte verbliebene Seite oder Allianz gewinnt.",
   "startGame": "Spiel starten",
   "visionTitle": "So wollen wir RTS spielen",

@@ -6,7 +6,12 @@ export const site = {
   operator: 'BaiJunjie',
   copyrightYear: 2026,
   email: 'bjj19851010@gmail.com',
-  game: { name: 'Pocket War', url: 'https://war.pocketrts.com/' },
+  game: {
+    name: 'Pocket War',
+    url: 'https://war.pocketrts.com/',
+    icon: { src: 'https://war.pocketrts.com/icon-512.png', width: 512, height: 512 },
+    logo: { src: 'https://war.pocketrts.com/assets/pocket-war-logo.webp', width: 1280, height: 266 },
+  },
 }
 
 const localizedNames: Partial<Record<string, string>> = brand.localizedNames

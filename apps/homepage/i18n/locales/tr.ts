@@ -31,6 +31,7 @@ export default {
   "mapAlt": "Piksel çiziminde mavi ve kırmızı ordular bir dere ve ahşap köprünün yanındaki çayırda çarpışıyor.",
   "showcase": "Oyunlarımız",
   "status": "Oyun testi sürüyor",
+  "gameplayAlt": "Kale dışında çarpışan kırmızı ve mavi orduların oyun görüntüsü. Mavi ordunun savaş filleri ön safta.",
   "gameIntroduction": "Binlerce askerin çarpıştığı bu gerçek zamanlı strateji oyununda, tarayıcıdan ilk andan itibaren tam bir orduya komuta et. Birlik eğitmene veya kaynak toplamaya işçi göndermene gerek yok. Bilgisayara karşı veya yerel ağda 8 oyuncuya kadar oyna. Mevzilerin üç seviyesi vardır: ordugâh, kasaba ve iç kale. Düzenli takviye almak için mevzileri ele geçir. Kaynak noktalarını ele geçirdiğinde kaynaklar otomatik olarak toplanır. Tüm mevzilerini kaybeden taraf elenir. Son kalan taraf ya da ittifak kazanır.",
   "startGame": "Oyuna başla",
   "visionTitle": "Oynamak istediğimiz RTS",

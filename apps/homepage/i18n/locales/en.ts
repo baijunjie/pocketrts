@@ -22,6 +22,7 @@ export default {
   "browse": "Explore games", "readVision": "Our vision",
   "map": "Battle at the crossing", "mapAlt": "Blue and red armies clash in a meadow beside a stream and a wooden bridge, in pixel art.",
   "showcase": "Game showcase", "status": "Playtesting",
+  "gameplayAlt": "Gameplay screenshot of red and blue armies battling outside a fortress, with blue war elephants on the front line.",
   "gameIntroduction": "Command a full army from the start in a browser-based real-time strategy game with battles involving thousands of troops. There’s no need to train troops or assign gatherers. Play against the computer or with up to 8 players on a local network. Sites come in three levels: camps, towns, and citadels. Capture sites for regular reinforcements. Resources are gathered automatically at any resource site you hold. A side is eliminated when it loses all its sites. The last side or alliance standing wins.",
   "startGame": "Start game", "visionTitle": "The RTS we want to play",
   "easy": "Easy to pick up", "easyBody": "Simple controls leave room for interesting choices. Start with a handful of units and find your own way to command.",

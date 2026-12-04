@@ -31,6 +31,7 @@ export default {
   "mapAlt": "Em pixel art, os exércitos azul e vermelho se enfrentam em um campo ao lado de um riacho e uma ponte de madeira.",
   "showcase": "Nossos jogos",
   "status": "Em fase de testes",
+  "gameplayAlt": "Captura do jogo com os exércitos vermelho e azul em combate fora de uma fortaleza, com elefantes de guerra azuis na linha de frente.",
   "gameIntroduction": "Comande um exército completo desde o início neste jogo de estratégia em tempo real para navegador, com batalhas entre milhares de soldados. Você não precisa treinar tropas nem enviar unidades para coletar recursos. Jogue contra o computador ou em rede local com até 8 jogadores. Os postos têm três níveis: acampamento, vila e cidadela. Conquiste postos para receber reforços periódicos. Nos pontos de recursos que você controla, a coleta é automática. Uma força é eliminada ao perder todos os seus postos. A última força ou aliança que permanecer na batalha vence.",
   "startGame": "Iniciar jogo",
   "visionTitle": "O RTS que queremos jogar",
