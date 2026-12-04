@@ -6,20 +6,28 @@
  * where no narrow place is found, what stands beside the route is still recorded, side by side, so that ranks keep
  * clear of it.
  */
+import { dmath } from '@pocketrts/determinism';
 import type { March, MarchGround, MarchRules } from './marchTypes.js';
 
 /** The four directions a cross-section is looked for in (east–west, the two diagonals, north–south), two numbers each. */
 const AXES = [1, 0, Math.SQRT1_2, Math.SQRT1_2, 0, 1, -Math.SQRT1_2, Math.SQRT1_2];
+/** How far off, as a share of the distance, a line in between may reach a wall and still be taken for the same straight wall. */
+const SIDE_TOL = 0.15;
 /** A direction whose cosine with the direction of travel exceeds this is not used: it runs along the route, not across it. */
 const AXIS_PAR = 0.8;
 
-/** Result of `chokeAt`: usable width on each side (R on the right of travel), the cross-section's direction (pointing right of travel), and whether a narrow place was found (1 or 0). */
-export const CHOKE = { L: 0, R: 0, ax: 0, ay: 0, has: 0 };
+/**
+ * Result of `chokeAt`: usable width on each side (R on the right of travel), the cross-section's direction (pointing
+ * right of travel), whether a narrow place was found (1 or 0), and for a narrow place how many times as much room each
+ * side has along the line square to the column's heading as across the narrow place (1 where nothing stands that way).
+ */
+export const CHOKE = { L: 0, R: 0, ax: 0, ay: 0, has: 0, fL: 1, fR: 1 };
 
 /** Set `CHOKE` to "no narrow place": both sides as wide as where nothing was measured. */
 export function chokeClear(g: March): void {
   CHOKE.L = CHOKE.R = g.open;
   CHOKE.ax = CHOKE.ay = CHOKE.has = 0;
+  CHOKE.fL = CHOKE.fR = 1;
 }
 
 /** Nobody can stand in cell (cx, cy): solid, or off the map. */
@@ -103,13 +111,15 @@ function wallRuns(gr: MarchGround, g: March, M: MarchRules, x: number, y: number
 }
 
 /**
- * Measure the narrow place at trail point (x, y), travelling in direction (tx, ty); the result goes to `CHOKE`. Among
- * four fixed directions, take the shortest line not parallel to the travel that hits a large obstacle both ways as
- * the cross-section: it follows the opening (parallel to the wall), not the heading of the column. Without such a line,
- * each side still records its own clearance. The widths are less the clearance `chokePad`,
- * and at a narrow place add up to less than `narrow` times the column's width.
+ * Measure the narrow place at trail point (x, y), travelling in direction (tx, ty) with the column heading (hx, hy)
+ * there; the result goes to `CHOKE`. Among four fixed directions, take the shortest line not parallel to the travel
+ * that hits a large obstacle both ways as the cross-section: it follows the opening (parallel to the wall), not the
+ * heading of the column; its widths add up to less than `narrow` times the column's width. The widths are those
+ * across the narrow place, less the clearance `chokePad`; `fL` and `fR` tell how they compare with the room square to
+ * the heading, for ranks that do not fully turn to the narrow place. Without such a line, each side still records its
+ * own clearance, square to the heading.
  */
-export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, tx: number, ty: number): void {
+export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, tx: number, ty: number, hx: number, hy: number): void {
   chokeClear(g);
   const section = gr.crossSection?.(x, y, tx, ty);
   if (section) {
@@ -148,10 +158,41 @@ export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: 
     CHOKE.ay = dy;
     CHOKE.has = 1;
   }
-  if (CHOKE.has) return;
-  // Without a narrow place, whatever stands within the column's width square to the travel
-  // still counts on its own side: no direction of a narrow place goes with it, so ranks stay square to their heading
-  const dr = rayHit(gr, x, y, -ty, tx, g.width), dl = rayHit(gr, x, y, ty, -tx, g.width);
-  if (dr >= 0) CHOKE.R = Math.max(0, dr - M.chokePad);
-  if (dl >= 0) CHOKE.L = Math.max(0, dl - M.chokePad);
+  // What stands within the column's width square to the heading, on each side: the line the ranks stand on unless a
+  // narrow place turns them. Rounding a corner the probe walks off its heading, and a clearance measured square to
+  // the travel would be laid off along a line that reaches the wall further out, leaving a strip beside the wall empty
+  const dr = rayHit(gr, x, y, -hy, hx, g.width), dl = rayHit(gr, x, y, hy, -hx, g.width);
+  if (!CHOKE.has) {
+    // No direction of a narrow place goes with the widths, so the ranks stay square to their heading
+    if (dr >= 0) CHOKE.R = Math.max(0, dr - M.chokePad);
+    if (dl >= 0) CHOKE.L = Math.max(0, dl - M.chokePad);
+    return;
+  }
+  // Ranks that do not fully turn to the narrow place stand between its direction and square to their heading, where
+  // the room is not what it is across. Only on a side where something stands square to the heading: a line that
+  // slips through the opening says nothing of the room in it
+  if (dr >= 0 && CHOKE.R > 0) CHOKE.fR = sideShare(gr, g, M, x, y, CHOKE.ax, CHOKE.ay, -hy, hx, CHOKE.R, dr);
+  if (dl >= 0 && CHOKE.L > 0) CHOKE.fL = sideShare(gr, g, M, x, y, -CHOKE.ax, -CHOKE.ay, hy, -hx, CHOKE.L, dl);
+}
+
+/**
+ * How many times as much room one side of a narrow place has square to the heading, along (sx, sy) where something
+ * stands `ds` away, as across it, along (ax, ay) where the width across is `across`. More room that way only counts
+ * beside one straight wall, where the lines in between reach it at distances that follow from the two: checked on
+ * three lines in between (a quarter, half and three quarters of the way), each to within `SIDE_TOL` of the distance
+ * and half a cell. Otherwise the further line has passed an obstacle the nearer one hit (a rock, a wall end), and
+ * ranks given the room in between would have places behind it.
+ */
+function sideShare(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, ax: number, ay: number, sx: number, sy: number, across: number, ds: number): number {
+  const f = Math.max(0, ds - M.chokePad) / across;
+  if (f <= 1) return f;
+  const da = across + M.chokePad;
+  for (let k = 0.25; k < 1; k += 0.25) {
+    const mx = sx + (ax - sx) * k, my = sy + (ay - sy) * k, len = dmath.hypot(mx, my);
+    if (len < 1e-6) return 1;
+    const want = len / (k / da + (1 - k) / ds);
+    const dm = rayHit(gr, x, y, mx / len, my / len, g.width);
+    if (dm < 0 || Math.abs(dm - want) > Math.min(gr.cellSize / 2, want * SIDE_TOL)) return 1;
+  }
+  return f;
 }

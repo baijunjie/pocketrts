@@ -227,9 +227,9 @@ function placeFront(g: March, M: MarchRules): void {
 
 const AIM = { x: 0, y: 0 };
 
-/** The width of the way at the probe as far as it is known: the usable width at the newest trail point where that is less than the column's. */
+/** The width of the way at the probe as far as it is known: the width across the route at the newest trail point where that is less than the column's. */
 function wayAt(g: March, M: MarchRules): number {
-  return Math.min(g.width, widthAt(g, M, 0));
+  return Math.min(g.width, widthAt(g, M, 0, true));
 }
 
 /**
