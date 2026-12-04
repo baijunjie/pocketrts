@@ -7,6 +7,7 @@ import {
   type Formation, type FormationOptions, type FormationUnit, type March, type MarchGround, type MarchMembers, type MarchRules,
 } from '../src/index.js';
 import { CHOKE, chokeAt, onSolid, roomAlong } from '../src/marchChoke.js';
+import { SLOT_AHEAD, marchSlotAhead } from '../src/marchSlots.js';
 import { TRAIL } from '../src/marchTrail.js';
 import { plain, type TestGrid } from './helpers.js';
 
@@ -424,7 +425,7 @@ describe('a march through a gate', () => {
       }
     });
     h.typed(g.trail);
-    expect(h.digest()).toBe(494527083);
+    expect(h.digest()).toBe(1741764593);
   });
 });
 
@@ -492,6 +493,100 @@ describe('steerMember', () => {
     g.opposedT = 0;
     expect(steer(6)).toBe(STEER_KEEP);
     expect(STEER.vx).toBeLessThan(0);
+  });
+  it('on its place a member moves as the place does: along the facing on a straight stretch, slower on the inside of a wheel than on the outside', () => {
+    // Where member i would go standing exactly on its place
+    const onPlace = (game: Game, i: number): number => {
+      marchSlot(game.g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
+      return steerMember(game.ground, game.g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i], SLOT.x, SLOT.y, game.spotX[i], game.spotY[i], 90, 90, false);
+    };
+    const straight = new Game(plain(N), 40, mid(10), mid(30));
+    straight.order(mid(50), mid(30));
+    straight.run(200);
+    expect(onPlace(straight, 3)).toBe(STEER_KEEP);
+    expect(STEER.vx).toBeCloseTo(straight.g.rowV[straight.f.row[3]], 6);
+    expect(STEER.vy).toBeCloseTo(0, 6);
+    marchSlotAhead(straight.g, straight.M, straight.f.row[3], straight.f.col[3], straight.f.fl[3], 10);
+    expect([SLOT_AHEAD.x - SLOT.x, SLOT_AHEAD.y - SLOT.y]).toEqual([expect.closeTo(10, 6), expect.closeTo(0, 6)]);
+
+    // Round the end of a wall: at some moment the front rank wheels, its inside end all but standing while its
+    // outside end sweeps round faster than the rank's point on the trail moves
+    const wall: number[][] = [];
+    for (let x = 1; x <= 30; x++) wall.push([x, 30]);
+    const game = new Game(plain(N, wall), 60, mid(10), mid(22));
+    const g = game.order(mid(10), mid(40));
+    const front: number[] = [];
+    for (let i = 0; i < 60; i++) if (game.f.row[i] === 0) front.push(i);
+    let wheeled = false;
+    game.run(2500, () => {
+      if (g.arrived || g.rowV[0] < 10) return;
+      let slow = Infinity, fast = 0;
+      for (const i of front) {
+        if (onPlace(game, i) !== STEER_KEEP) return;
+        const v = Math.hypot(STEER.vx, STEER.vy);
+        slow = Math.min(slow, v);
+        fast = Math.max(fast, v);
+      }
+      wheeled ||= slow < g.rowV[0] * 0.5 && fast > g.rowV[0] * 1.2;
+    });
+    expect(wheeled).toBe(true);
+  });
+
+  it('a member passing its own spot leaves for it, when the spot is near and in sight', () => {
+    const wall: number[][] = [];
+    for (let x = 5; x <= 40; x++) wall.push([x, 34]);
+    for (const [grid, walled] of [[plain(N), false], [plain(N, wall), true]] as const) {
+      const game = new Game(grid, 40, mid(10), mid(30));
+      const g = game.order(mid(50), mid(30));
+      game.run(120);
+      // The member nearest the wall's side of the column
+      let i = 0;
+      for (let k = 1; k < 40; k++) if (game.f.fl[k] > game.f.fl[i]) i = k;
+      marchSlot(g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
+      const x = SLOT.x, y = SLOT.y;
+      const steer = (dx: number, dy: number): number => steerMember(game.ground, g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i], x, y, x + dx, y + dy, 90, 90, false);
+      // Still ahead: it keeps its place, however near
+      expect(steer(20, 40)).toBe(STEER_KEEP);
+      // Further off than the column is wide: it keeps its place
+      expect(steer(-20, -(g.width + 10))).toBe(STEER_KEEP);
+      // Abeam or behind, near: it leaves, unless the wall hides the spot
+      expect(steer(-20, g.width * 0.9)).toBe(walled ? STEER_KEEP : STEER_LEAVE);
+      expect(steer(0, -40)).toBe(STEER_LEAVE);
+    }
+  });
+  it('a member on a wheel keeps its place while the place still comes round to the spot', () => {
+    const wall: number[][] = [];
+    for (let x = 1; x <= 30; x++) wall.push([x, 30]);
+    const game = new Game(plain(N, wall), 60, mid(10), mid(22));
+    const g = game.order(mid(10), mid(40));
+    const front: number[] = [];
+    for (let i = 0; i < 60; i++) if (game.f.row[i] === 0) front.push(i);
+    let found = false;
+    game.run(2500, () => {
+      if (found || g.arrived || g.rowV[0] < 10) return;
+      for (const i of front) {
+        const at = (dx: number, dy: number): number => {
+          marchSlot(g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
+          return steerMember(game.ground, g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i], SLOT.x, SLOT.y, SLOT.x + dx, SLOT.y + dy, 90, 90, false);
+        };
+        marchSlot(g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
+        const x = SLOT.x, y = SLOT.y, hx = SLOT.hx, hy = SLOT.hy;
+        for (let d = CELL; d < g.width * 2 && !found; d += CELL / 2) {
+          // A point the place reaches after the turn that is behind the member now, near and in sight
+          marchSlotAhead(g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i], d);
+          const dx = SLOT_AHEAD.x - x, dy = SLOT_AHEAD.y - y, fwd = dx * hx + dy * hy, side = dy * hx - dx * hy;
+          if (fwd > -CELL / 4 || Math.hypot(dx, dy) > g.width * 0.9 || game.ground.lineBlocked(x, y, x + dx, y + dy)) continue;
+          // The same point mirrored to the other side of the facing, where the place never comes
+          const mx = fwd * hx + side * hy, my = fwd * hy - side * hx;
+          if (game.ground.lineBlocked(x, y, x + mx, y + my)) continue;
+          expect(at(dx, dy)).toBe(STEER_KEEP);
+          expect(at(mx, my)).toBe(STEER_LEAVE);
+          found = true;
+        }
+        if (found) break;
+      }
+    });
+    expect(found).toBe(true);
   });
 });
 
@@ -1106,14 +1201,38 @@ describe('wheeling round a bend', () => {
       if (ticks < 150) return;
       shortest = Math.min(shortest, (g.rowB[last] - g.rowB[0]) / open);
       for (let i = 0; i < 60; i++) {
+        // A member that has left for its spot keeps no place
+        if (game.grp[i] < 0) continue;
         marchSlot(g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
         worst = Math.max(worst, Math.hypot(SLOT.x - game.ux[i], SLOT.y - game.uy[i]));
       }
     });
     expect(g.arrived).toBe(true);
     expect(shortest).toBeLessThan(0.8);
-    expect(worst).toBeLessThan(CELL);
+    expect(worst).toBeLessThan(CELL / 2);
     expect(ticks).toBeLessThan(1800);
+  });
+});
+
+describe('arriving across the facing of the formation at the goal', () => {
+  it('members leave for their spots as they pass them, before the front rank arrives, and everybody gets there', () => {
+    // Round the end of the wall and back along it: the column arrives heading west, the formation at the goal faces south
+    const wall: number[][] = [];
+    for (let x = 1; x <= 30; x++) wall.push([x, 30]);
+    const game = new Game(plain(N, wall), 60, mid(10), mid(22));
+    const g = game.order(mid(10), mid(40));
+    let early = 0, inWall = 0;
+    game.run(2500, () => {
+      if (g.arrived) return;
+      early = Math.max(early, game.grp.reduce((n, v) => n + (v < 0 ? 1 : 0), 0));
+      // Members keeping their places whose body reaches into the wall
+      for (let i = 0; i < 60; i++) if (game.grp[i] >= 0 && game.ux[i] < 31 * CELL + 5.5 && game.uy[i] > 30 * CELL - 5.5 && game.uy[i] < 31 * CELL + 5.5) inWall++;
+    });
+    expect(g.arrived).toBe(true);
+    expect(early).toBeGreaterThan(10);
+    // Aiming along the chord of the place's path cuts the corner of the wall end and reaches into it more often
+    expect(inWall).toBeLessThan(75);
+    for (let i = 0; i < 60; i++) expect(Math.hypot(game.ux[i] - game.spotX[i], game.uy[i] - game.spotY[i])).toBeLessThan(1);
   });
 });
 

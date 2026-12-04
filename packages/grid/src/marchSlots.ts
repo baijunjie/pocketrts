@@ -178,6 +178,23 @@ export const SLOT = { x: 0, y: 0, hx: 0, hy: 0, cx: 0, cy: 0, b: 0, l: 0, half: 
  * place is the rank's point on the trail moved sideways by l.
  */
 export function marchSlot(g: March, M: MarchRules, r: number, c: number, l: number): void {
+  slotAt(SLOT, g, M, r, c, l, 0);
+}
+
+/** Result of `marchSlotAhead`; fields as in `SLOT`. */
+export const SLOT_AHEAD = { x: 0, y: 0, hx: 0, hy: 0, cx: 0, cy: 0, b: 0, l: 0, half: 1, v: 0 };
+
+/**
+ * The place of the same member as `marchSlot` once its rank is `ahead` further along the trail, into `SLOT_AHEAD`,
+ * the rank keeping the fold and the length it has now. On a straight stretch that is the place moved `ahead` along
+ * the facing. On a bend it is not: a place on the inside of the wheel hardly moves and one on the outside moves
+ * further than the rank's point on the trail, and beside an obstacle the place moves over with the usable width.
+ */
+export function marchSlotAhead(g: March, M: MarchRules, r: number, c: number, l: number, ahead: number): void {
+  slotAt(SLOT_AHEAD, g, M, r, c, l, ahead);
+}
+
+function slotAt(S: typeof SLOT, g: March, M: MarchRules, r: number, c: number, l: number, ahead: number): void {
   const rw = g.rowW[r], sp = g.rowSp[r], len = g.rowLen[r];
   // The stretch shortens on bends, so only the usable width at the rank's middle determines folding.
   const fw = (widthAt(g, M, g.rowB[r]) - g.rowRad[r] * 2) / rw;
@@ -189,7 +206,7 @@ export function marchSlot(g: March, M: MarchRules, r: number, c: number, l: numb
     ph += (bit - 0.5) * smooth((m / p2 - 1) / E) / (2 * p2);
     dc += (0.5 - bit) * p2 * smooth((m / p2 - 1 - E) / E);
   }
-  const b = g.rowB[r] + ph * len;
+  const b = g.rowB[r] + ph * len - ahead;
   trailAt(g, M, b);
   // The rank also keeps its own largest radius clear of obstacles on each side
   const rad = g.rowRad[r], L = TP.L > rad ? TP.L - rad : 0, R = TP.R > rad ? TP.R - rad : 0;
@@ -197,18 +214,18 @@ export function marchSlot(g: March, M: MarchRules, r: number, c: number, l: numb
   const lo = half - L, hi = R - half;
   const sh = lo > hi ? (R - L) / 2 : lo > 0 ? lo : hi < 0 ? hi : 0;
   const ll = (l + dc * sp) * k, lat = sh + ll;
-  SLOT.x = TP.x + TP.lx * lat;
-  SLOT.y = TP.y + TP.ly * lat;
-  SLOT.hx = TP.ly;
-  SLOT.hy = -TP.lx;
-  SLOT.cx = TP.x + TP.lx * sh;
-  SLOT.cy = TP.y + TP.ly * sh;
-  SLOT.b = b;
-  SLOT.l = ll;
+  S.x = TP.x + TP.lx * lat;
+  S.y = TP.y + TP.ly * lat;
+  S.hx = TP.ly;
+  S.hy = -TP.lx;
+  S.cx = TP.x + TP.lx * sh;
+  S.cy = TP.y + TP.ly * sh;
+  S.b = b;
+  S.l = ll;
   // Half width there: half the column's width in the open, half the usable width where that is less
   const room = L + R < g.width ? L + R : g.width;
-  SLOT.half = Math.max(room / 2, sp / 2);
-  SLOT.v = g.rowV[r];
+  S.half = Math.max(room / 2, sp / 2);
+  S.v = g.rowV[r];
 }
 
 /** Result of `marchFollow`: the point to head for this step. */

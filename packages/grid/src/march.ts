@@ -13,7 +13,7 @@ import { nearestCell } from './cells.js';
 import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
 import type { FlowField } from './flowfield.js';
 import type { Formation } from './formation.js';
-import { FOLLOW, FOLLOW_APART, FOLLOW_SLOT, SLOT, frontWheel, marchFollow, marchRelease, marchSlot, rowsAt, rowsStep } from './marchSlots.js';
+import { FOLLOW, FOLLOW_APART, FOLLOW_SLOT, SLOT, SLOT_AHEAD, frontWheel, marchFollow, marchRelease, marchSlot, marchSlotAhead, rowsAt, rowsStep } from './marchSlots.js';
 import { TP, TRAIL, TRAIL_MAX, addPoint, cutAhead, layTrail, nearCell, routeCut, trailAt, widthAt } from './marchTrail.js';
 import {
   MEMBER_ENGAGED, MEMBER_FREE, MEMBER_OPPOSED, MEMBER_OUT, type March, type MarchGround, type MarchMembers, type MarchRules,
@@ -749,6 +749,9 @@ export function updateMarches(marches: March[], grounds: (layer: number) => Marc
   }
 }
 
+/** How far along the trail `steerMember` looks for a point of the member's place nearer to its spot than the member is, in halves of the distance to the spot. */
+const PASS_LOOK = 4;
+
 /**
  * Result of `steerMember`. With `STEER_KEEP`: the velocity to move at; `set` is false when the member is on its
  * place and the answer is "as you were" (the velocity is then zero, and a game that had the member moving for a
@@ -784,6 +787,22 @@ export function steerMember(gr: MarchGround, g: March, M: MarchRules, row: numbe
   marchSlot(g, M, row, col, lateral);
   // Winding up: the rank has passed the goal, or no narrow place lies ahead and the spot is in sight
   if (g.tail && marchRelease(gr, g, ux, uy, destX, destY)) return STEER_LEAVE;
+  // Passing its own spot: the spot is no longer ahead of the member along its rank's direction of travel, it is near
+  // and in plain sight, and no point its place reaches further along the trail is nearer to the spot than the member
+  // is now (round a bend the spot is behind the member for a moment and ahead of it again after the turn). Keeping its
+  // place from here on would take it past the spot and back again, so it leaves for the spot now, and the column goes
+  // on without it. A narrow place ahead of its place does not hold it: nothing lies between it and the spot
+  const tx = destX - ux, ty = destY - uy, td2 = tx * tx + ty * ty;
+  if (tx * SLOT.hx + ty * SLOT.hy <= 0 && td2 < g.width * g.width && !gr.lineBlocked(ux, uy, destX, destY)) {
+    const half = Math.sqrt(td2) / 2;
+    let nearer = false;
+    for (let k = 1; k <= PASS_LOOK && !nearer; k++) {
+      marchSlotAhead(g, M, row, col, lateral, k * half);
+      const ax = destX - SLOT_AHEAD.x, ay = destY - SLOT_AHEAD.y;
+      nearer = ax * ax + ay * ay < td2;
+    }
+    if (!nearer) return STEER_LEAVE;
+  }
   if (g.opposedT > 0 && (SLOT.x - ux) * SLOT.hx + (SLOT.y - uy) * SLOT.hy < -M.pushAhead) return STEER_PUSH;
   const mode = marchFollow(gr, ux, uy);
   if (mode !== FOLLOW_SLOT) STEER.apart = true;
@@ -793,8 +812,20 @@ export function steerMember(gr: MarchGround, g: March, M: MarchRules, row: numbe
     STEER.speed = run;
     return STEER_APART;
   }
-  // Aim a little ahead of the point to follow: on its place the member moves at its rank's pace, behind it runs
-  const ex = FOLLOW.x + SLOT.hx * SLOT.v * M.leadTime - ux, ey = FOLLOW.y + SLOT.hy * SLOT.v * M.leadTime - uy;
+  // Aim a little ahead of the point to follow, at where the place will be by then: on its place the member moves as
+  // the place does, behind it runs. The place does not move as the rank's point on the trail does: on a bend the
+  // inside of the rank hardly moves and the outside sweeps round, and aiming along the facing would have the member
+  // stand off the inside of the bend and trail behind on the outside. The place's movement is taken over a short
+  // stretch of trail and scaled up to the lead: taken over the whole lead it would be the chord of the place's path,
+  // which cuts across the corner where the place goes round the end of a wall
+  let ex = FOLLOW.x - ux, ey = FOLLOW.y - uy;
+  const lead = SLOT.v * M.leadTime;
+  if (lead !== 0) {
+    const short = lead > M.trailStep ? M.trailStep : lead < -M.trailStep ? -M.trailStep : lead;
+    marchSlotAhead(g, M, row, col, lateral, short);
+    ex += (SLOT_AHEAD.x - SLOT.x) * (lead / short);
+    ey += (SLOT_AHEAD.y - SLOT.y) * (lead / short);
+  }
   const ed = Math.sqrt(ex * ex + ey * ey);
   if (ed > 0.5 * M.scale) {
     let v = ed / M.leadTime;
