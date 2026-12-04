@@ -6,7 +6,8 @@ import {
   rerouteMarch, STEER, STEER_APART, STEER_IDLE, STEER_KEEP, STEER_LEAVE, STEER_PUSH, steerMember, updateMarches,
   type Formation, type FormationOptions, type FormationUnit, type March, type MarchGround, type MarchMembers, type MarchRules,
 } from '../src/index.js';
-import { CHOKE, chokeAt } from '../src/marchChoke.js';
+import { CHOKE, chokeAt, onSolid, roomAlong } from '../src/marchChoke.js';
+import { TRAIL } from '../src/marchTrail.js';
 import { plain, type TestGrid } from './helpers.js';
 
 const CELL = 32, N = 60, DT = 1 / 30;
@@ -198,17 +199,17 @@ describe('chokeAt', () => {
     const section = { axisX: 0.6, axisY: 0.8, negative: 10, positive: 40 };
     gr.crossSection = x => x >= mid(30) ? section : undefined;
     chokeAt(gr, g, M, mid(30), mid(29), 0.8, -0.6);
-    expect(CHOKE).toEqual({ L: 9, R: 39, ax: 0.6, ay: 0.8, has: 1 });
+    expect(CHOKE).toEqual({ L: 9, R: 39, ax: 0.6, ay: 0.8, has: 1, own: 1 });
     chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6);
-    expect(CHOKE).toEqual({ L: 39, R: 9, ax: -0.6, ay: -0.8, has: 1 });
+    expect(CHOKE).toEqual({ L: 39, R: 9, ax: -0.6, ay: -0.8, has: 1, own: 1 });
     section.negative = Infinity;
     chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6);
     expect([CHOKE.L, CHOKE.R, CHOKE.has]).toEqual([39, 206, 0]);
     section.positive = Infinity;
     chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6);
-    expect(CHOKE).toEqual({ L: g.open, R: g.open, ax: 0, ay: 0, has: 0 });
+    expect(CHOKE).toEqual({ L: g.open, R: g.open, ax: 0, ay: 0, has: 0, own: 1 });
     chokeAt(gr, g, M, mid(10), mid(29), 1, 0);
-    expect(CHOKE).toEqual({ L: g.open, R: g.open, ax: 0, ay: 0, has: 0 });
+    expect(CHOKE).toEqual({ L: g.open, R: g.open, ax: 0, ay: 0, has: 0, own: 0 });
   });
 
   it('an obstacle on one side counts on that side, and thin walls on both sides narrow the way', () => {
@@ -220,7 +221,7 @@ describe('chokeAt', () => {
     expect(c.L).toBeCloseTo(1.5 * CELL - M.chokePad, 6);
     expect(c.R).toBe(206);
     // On a solid cell nothing is measured
-    expect({ ...at(plain(N, oneSide), mid(30), mid(27), 1, 0, 200) }).toEqual({ L: 206, R: 206, ax: 0, ay: 0, has: 0 });
+    expect({ ...at(plain(N, oneSide), mid(30), mid(27), 1, 0, 200) }).toEqual({ L: 206, R: 206, ax: 0, ay: 0, has: 0, own: 0 });
     // One-cell walls three cells apart, and a column 400 wide: the opening sets the width
     const thin = oneSide.concat(oneSide.map(([x]) => [x, 31]));
     const d = at(plain(N, thin), mid(30), mid(29), 1, 0, 400);
@@ -233,7 +234,7 @@ describe('chokeAt', () => {
     const walls: number[][] = [];
     for (let x = 1; x < N - 1; x++) walls.push([x, 26], [x, 32]);
     const d = at(plain(N, walls), mid(30), mid(29), 1, 0, 250);
-    expect({ ...d }).toEqual({ L: 80 - M.chokePad, R: 80 - M.chokePad, ax: 0, ay: 1, has: 1 });
+    expect({ ...d }).toEqual({ L: 80 - M.chokePad, R: 80 - M.chokePad, ax: 0, ay: 1, has: 1, own: 0 });
     // Walls that end near the point still count; a stretch shorter than half the column's width is a boulder
     const run = (len: number): number[][] => Array.from({ length: len }, (_, k) => [[30 + k, 26], [30 + k, 32]]).flat();
     expect(at(plain(N, run(5)), mid(30), mid(29), 1, 0, 250).has).toBe(1);
@@ -423,7 +424,7 @@ describe('a march through a gate', () => {
       }
     });
     h.typed(g.trail);
-    expect(h.digest()).toBe(3840471784);
+    expect(h.digest()).toBe(1222536348);
   });
 });
 
@@ -584,8 +585,115 @@ describe('a march along a wall', () => {
   it('keeps every place reachable beside a wall and through a thin-walled corridor', () => {
     const wall = along(M);
     expect(wall.cutOff).toBe(0);
-    expect(wall.trail).toBe(1416514359);
+    expect(wall.trail).toBe(3168006360);
     expect(along(M, [25, 31], 100).cutOff).toBe(0);
+  });
+});
+
+describe('the room beside a wall', () => {
+  const ground = (grid: TestGrid): GridGround => new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: new FlowFields(N, N, [grid]) });
+  const march = (width: number): March => ({ width, open: width + 6 }) as March;
+
+  it('measures the room along any line to the first solid cell, less the clearance, and is open beyond the column width', () => {
+    const wall: number[][] = [];
+    for (let y = 10; y <= 40; y++) wall.push([30, y]);
+    const gr = ground(plain(N, wall)), g = march(200);
+    // Two and a half cells east of the point, square on
+    expect(roomAlong(gr, g, M, mid(27), mid(20), 1, 0)).toBeCloseTo(2.5 * CELL - M.chokePad, 6);
+    // The same wall along a diagonal is further away by √2
+    expect(roomAlong(gr, g, M, mid(27), mid(20), Math.SQRT1_2, Math.SQRT1_2)).toBeCloseTo(2.5 * CELL * Math.SQRT2 - M.chokePad, 6);
+    // Away from the wall nothing stands within the column's width
+    expect(roomAlong(gr, g, M, mid(27), mid(20), -1, 0)).toBe(g.open);
+    // A line that passes the end of the wall is open too
+    expect(roomAlong(gr, g, M, mid(27), mid(42), 1, 0)).toBe(g.open);
+    expect(roomAlong(gr, march(60), M, mid(27), mid(20), 1, 0)).toBe(66);
+    expect([onSolid(gr, mid(30), mid(20)), onSolid(gr, mid(29), mid(20)), onSolid(gr, -1, mid(20))]).toEqual([true, false, true]);
+  });
+
+  /**
+   * A march round the end of a wall with members always exactly on their places. Over the whole march and every
+   * recorded trail point under the column: `inWall` counts rank ends standing in a solid cell, `jump` is the largest
+   * change of a usable width between neighbouring points, and `gap` is the mean distance a rank end stops short of a
+   * wall that stands within the column's width along its line. On the inside of a turn, `past` is the furthest a
+   * usable width reaches beyond both the trail's turning radius and the width across the route, and `held` counts
+   * the points where the room along the cross-section does reach beyond both. `turn` is the smallest cosine between
+   * the cross-sections of neighbouring points. The wall runs down to row `end`.
+   */
+  const round = (count: number, end = 30): { inWall: number; jump: number; gap: number; past: number; held: number; turn: number } => {
+    const wall: number[][] = [];
+    for (let y = 1; y <= end; y++) wall.push([30, y], [31, y]);
+    const grid = plain(N, wall);
+    const ff = new FlowFields(N, N, [grid]);
+    const gr = new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: ff });
+    const f = lineFormation(Array<FormationUnit>(count).fill(soldier), mid(42), mid(14), 0, -1);
+    const marches: March[] = [];
+    const g = createMarch(marches, gr, M, {
+      layer: 0, x: mid(18), y: mid(14), destX: mid(42), destY: mid(14), destCell: gr.cellAt(mid(42), mid(14)), speed: 55, run: 90, hold: false,
+      fx: 0, fy: -1, formation: f,
+    });
+    const members: MarchMembers = {
+      n: count, alive: () => true, march: () => 0, leave: () => {}, x: i => (marchSlot(g, M, f.row[i], f.col[i], f.fl[i]), SLOT.x),
+      y: i => (marchSlot(g, M, f.row[i], f.col[i], f.fl[i]), SLOT.y), row: i => f.row[i], col: i => f.col[i], lateral: i => f.fl[i],
+      apart: () => false, state: () => 0,
+    };
+    const solid = (x: number, y: number): boolean => grid.block[grid.cell(Math.floor(x / CELL), Math.floor(y / CELL))] === 1;
+    const reach = (x: number, y: number, dx: number, dy: number): number => {
+      for (let d = 0; d <= g.width; d += 0.5) if (solid(x + dx * d, y + dy * d)) return d;
+      return -1;
+    };
+    let inWall = 0, jump = 0, gap = 0, n = 0, past = 0, held = 0, turn = 1;
+    for (let tick = 1; tick <= 3000 && !g.arrived; tick++) {
+      gr.tick = tick;
+      ff.maintain(tick);
+      updateMarches(marches, () => gr, members, M, DT, tick);
+      if (tick % 10) continue;
+      // Straight from the trail's buffer: heading at 2, widths across the route at 4, room at 14, usable widths at 16
+      const t = g.trail, at = (k: number): number => ((g.head + k) % g.cap) * TRAIL;
+      for (let k = 1; k < g.cap - 1; k++) {
+        const o = at(k), a = at(k + 1), b = at(k - 1);
+        const c = t[a + 2] * t[b + 3] - t[a + 3] * t[b + 2];
+        if (Math.abs(c) < 1e-6) continue;
+        const side = c > 0 ? 1 : 0, most = Math.max((2 * M.trailStep) / Math.abs(c), t[o + 4 + side]);
+        past = Math.max(past, t[o + 16 + side] - most);
+        if (t[o + 14 + side] > most + 1) held++;
+      }
+      let pl = -1, pr = -1, plx = 0, ply = 0;
+      for (let b = g.rec; b < g.lead + 300; b += M.trailStep) {
+        trailAt(g, M, b);
+        const { x, y, L, R, lx, ly } = TP;
+        if (pl >= 0) {
+          jump = Math.max(jump, Math.abs(L - pl), Math.abs(R - pr));
+          turn = Math.min(turn, lx * plx + ly * ply);
+        }
+        [pl, pr, plx, ply] = [L, R, lx, ly];
+        if (solid(x, y)) continue;
+        for (const [w, sx, sy] of [[L, -lx, -ly], [R, lx, ly]]) {
+          const d = reach(x, y, sx, sy);
+          if (d < 0) continue;
+          if (w > d) inWall++;
+          gap += Math.max(0, d - w);
+          n++;
+        }
+      }
+    }
+    expect(g.arrived).toBe(true);
+    return { inWall, jump, gap: gap / n, past, held, turn };
+  };
+
+  it('ranks rounding the end of a wall fill the room along their own line, without a jump, without standing in it and without reaching past the centre of the turn', () => {
+    const r = round(40);
+    expect(r.inWall).toBe(0);
+    expect(r.jump).toBeLessThanOrEqual(M.narrowOut * M.trailStep + 1e-6);
+    // The widths across the route, measured square to the travel, leave about 11 here
+    expect(r.gap).toBeLessThan(8);
+    // The wall end is turned round tighter than the room beside it is wide
+    expect(r.held).toBeGreaterThan(0);
+    expect(r.past).toBeLessThanOrEqual(1e-9);
+  });
+  it('a wide column through a gap at the end of a wall never has a rank end for end from the next', () => {
+    // 200 abreast through three cells: narrow places follow each other in different directions while the column
+    // turns, and one carried back along the trail meets headings it runs along
+    expect(round(200, 55).turn).toBeGreaterThan(0);
   });
 });
 

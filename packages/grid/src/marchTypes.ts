@@ -32,7 +32,7 @@ export interface MarchRules {
   pushAhead: number;
   /** The most the probe's heading (the direction the ranks face) turns per second. Default 1.4. */
   turn: number;
-  /** The column's turning radius is half its usable width, and at least this; unlimited within one width of the goal. Default 40. */
+  /** The column's turning radius is half the width across its route, and at least this; unlimited within one width of the goal. Default 40. */
   turnR: number;
   /** While the heading still turns, the probe may walk at most this far off it, so the ranks sidestep onto the route. Default 0.6. */
   slide: number;
@@ -54,11 +54,11 @@ export interface MarchRules {
   chokePad: number;
   /** The obstacle on each side of a narrow place must run at least this far along the cross-section. Default 32. */
   chokeMin: number;
-  /** A place counts as narrow when its usable widths add up to less than this share of the column's width. Default 0.95. */
+  /** A place counts as narrow when the widths across the route on its two sides add up to less than this share of the column's width. Default 0.95. */
   narrow: number;
   /** The most a rank stretches along the trail in a narrow place; narrower still, its members close up sideways. Default 4. */
   stretchMax: number;
-  /** A rank's cross-section starts turning from square to the column towards the direction of the narrow place when the usable width drops below `axisFrom` of the column's width, and follows it fully at `axisFull`. Defaults 0.5, 0.3. */
+  /** A rank's cross-section starts turning from square to the column towards the direction of the narrow place when the width across the route drops below `axisFrom` of the column's width, and follows it fully at `axisFull`. Defaults 0.5, 0.3. */
   axisFrom: number;
   axisFull: number;
   /** Each fold of a rank first staggers members front to back, then closes them up sideways; each takes this share of a doubling of the stretch. Default 0.3. */

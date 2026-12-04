@@ -209,7 +209,7 @@ export function rerouteMarch(gr: MarchGround, g: March, M: MarchRules, destX: nu
     return false;
   }
   Object.assign(g, { field, hold, fx, fy });
-  cutAhead(g, M);
+  cutAhead(gr, g, M);
   probeMove(gr, g, M, g.ahead, g.speed);
   placeFront(g, M);
   rowsAt(g, M, g.lead);
@@ -227,18 +227,18 @@ function placeFront(g: March, M: MarchRules): void {
 
 const AIM = { x: 0, y: 0 };
 
-/** The width of the way at the probe as far as it is known: the usable width at the newest trail point where that is less than the column's. */
+/** The width of the way at the probe as far as it is known: the width across the route at the newest trail point where that is less than the column's. The probe keeps to what was measured across its route; the ranks behind use the room along their own lines. */
 function wayAt(g: March, M: MarchRules): number {
-  return Math.min(g.width, widthAt(g, M, 0));
+  return Math.min(g.width, widthAt(g, M, 0, true));
 }
 
 /**
  * Count cells along the flow field from under the probe and take the furthest one a straight walk reaches (no
  * further than the look-ahead distance), into `AIM`. A flow field has eight directions; walked as it is, the route
- * is a polyline, and a rank following it would wheel at every kink. The furthest cell
- * with a straight walk clear for a quarter of the usable width to each side is taken when there is one, so the
- * straightened route keeps its distance from the corners it goes round.
- * @param laid False while forming up, before the trail is laid out: no usable width is known yet.
+ * is a polyline, and a rank following it would wheel at every kink. The furthest cell with a straight walk clear for
+ * a quarter of the width across the route to each side is taken when there is one, so the straightened route keeps
+ * its distance from the corners it goes round.
+ * @param laid False while forming up, before the trail is laid out: no width across the route is known yet.
  */
 function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell: number, x = g.px, y = g.py, laid = true): boolean {
   const mw = gr.w, T = gr.cellSize;

@@ -1,26 +1,35 @@
 /**
  * Column march: the trail. Where the probe has walked is recorded as a point every `trailStep`, in a ring buffer
- * (`head` is the newest point, `rec` away from the probe). Each point carries the usable width on each side and the
- * direction of the cross-section there. The ranks stand along the trail, each at a distance behind the probe
- * measured along it.
+ * (`head` is the newest point, `rec` away from the probe). The ranks stand along the trail, each at a distance behind
+ * the probe measured along it. Each point carries two kinds of width:
  *
- * Width envelope: the width measured at a point narrows gradually ahead of a narrow place (`narrowIn` per unit of
- * travel) and widens gradually behind it (`narrowOut`); wherever a narrowing reaches, the direction of the narrow
- * place it comes from goes with it.
+ * - The width across the route on each side, as measured there, with the direction of the narrow place. Its envelope
+ *   narrows gradually ahead of a narrow place (`narrowIn` per unit of travel) and widens gradually behind it
+ *   (`narrowOut`); wherever a narrowing reaches, the direction of the narrow place it comes from goes with it. The
+ *   probe goes by these widths, and they set the direction of the cross-section.
+ * - The usable width on each side: the room along the cross-section itself, with an envelope of its own at the same
+ *   rates. The ranks go by these.
  */
 import { dmath, smooth } from '@pocketrts/determinism';
-import { CHOKE, chokeAt, chokeClear } from './marchChoke.js';
+import { CHOKE, chokeAt, chokeClear, onSolid, roomAlong } from './marchChoke.js';
 import type { March, MarchGround, MarchRules } from './marchTypes.js';
 
 /**
- * Numbers per trail point: position, heading, usable width left and right (after the envelope), direction of the
- * narrow place and where it comes from (0 none, 1 measured here, 2 carried over from a narrow place ahead or behind),
- * direction of the cross-section, the cell the probe stood in and found passable when it recorded the point (−1 none:
- * laid out when forming up, or coasting while winding up), and the widths measured at the point itself (for redoing
- * the envelope on a new route).
+ * Numbers per trail point: position, heading, width left and right across the route (after the envelope), direction
+ * of the narrow place and where it comes from (0 none, 1 measured here, 2 carried over from a narrow place ahead or
+ * behind), direction of the cross-section, the cell the probe stood in and found passable when it recorded the point
+ * (−1 none: laid out when forming up, or coasting while winding up), the widths measured at the point itself (for
+ * redoing the envelope on a new route), the room left and right along the cross-section, the usable width left and
+ * right (that room after its own envelope), and whether the ground gave the cross-section there itself.
  */
-export const TRAIL = 14;
+export const TRAIL = 19;
 const T_L = 4, T_R = 5, T_AX = 6, T_AY = 7, T_HAS = 8, T_LX = 9, T_LY = 10, T_CELL = 11, T_RL = 12, T_RR = 13;
+const T_QL = 14, T_QR = 15, T_UL = 16, T_UR = 17, T_OWN = 18;
+/**
+ * A narrow place's direction is followed fully when its cosine with the line square to the heading is at least
+ * `AXIS_ON`, and not at all below `AXIS_OFF`.
+ */
+const AXIS_ON = 0.45, AXIS_OFF = 0.15;
 /** The most trail points kept: enough for the whole column at its longest. */
 export const TRAIL_MAX = 2048;
 
@@ -50,8 +59,8 @@ export function trailAt(g: March, M: MarchRules, b: number): void {
     }
     TP.hx = g.phx;
     TP.hy = g.phy;
-    TP.L = t[o + T_L];
-    TP.R = t[o + T_R];
+    TP.L = t[o + T_UL];
+    TP.R = t[o + T_UR];
     if (t[o + T_HAS]) {
       TP.lx = t[o + T_LX];
       TP.ly = t[o + T_LY];
@@ -69,8 +78,8 @@ export function trailAt(g: March, M: MarchRules, b: number): void {
     TP.hy = t[o + 3];
     TP.x = t[o] - TP.hx * over;
     TP.y = t[o + 1] - TP.hy * over;
-    TP.L = t[o + T_L];
-    TP.R = t[o + T_R];
+    TP.L = t[o + T_UL];
+    TP.R = t[o + T_UR];
     TP.lx = t[o + T_LX];
     TP.ly = t[o + T_LY];
     return;
@@ -81,28 +90,31 @@ export function trailAt(g: March, M: MarchRules, b: number): void {
   TP.y = t[o + 1] + (t[o2 + 1] - t[o + 1]) * f;
   TP.hx = t[o + 2] + (t[o2 + 2] - t[o + 2]) * f;
   TP.hy = t[o + 3] + (t[o2 + 3] - t[o + 3]) * f;
-  TP.L = t[o + T_L] + (t[o2 + T_L] - t[o + T_L]) * f;
-  TP.R = t[o + T_R] + (t[o2 + T_R] - t[o + T_R]) * f;
+  TP.L = t[o + T_UL] + (t[o2 + T_UL] - t[o + T_UL]) * f;
+  TP.R = t[o + T_UR] + (t[o2 + T_UR] - t[o + T_UR]) * f;
   TP.lx = t[o + T_LX] + (t[o2 + T_LX] - t[o + T_LX]) * f;
   TP.ly = t[o + T_LY] + (t[o2 + T_LY] - t[o + T_LY]) * f;
 }
 
-/** The usable width (left plus right) of the trail `b` behind the probe. */
-export function widthAt(g: March, M: MarchRules, b: number): number {
-  const t = g.trail;
+/**
+ * The usable width (left plus right) of the trail `b` behind the probe, along the cross-section there; with `across`,
+ * the width across the route instead (what was measured across it, after the envelope).
+ */
+export function widthAt(g: March, M: MarchRules, b: number, across = false): number {
+  const t = g.trail, L = across ? T_L : T_UL, R = across ? T_R : T_UR;
   if (b < g.rec) {
     const o = g.head * TRAIL;
-    return t[o + T_L] + t[o + T_R];
+    return t[o + L] + t[o + R];
   }
   const q = (b - g.rec) / M.trailStep, k = q | 0;
   if (k >= g.cap - 1) {
     const o = pt(g, g.cap - 1);
-    return t[o + T_L] + t[o + T_R];
+    return t[o + L] + t[o + R];
   }
   const f = q - k;
   const o = pt(g, k), o2 = pt(g, k + 1);
-  const w0 = t[o + T_L] + t[o + T_R];
-  return w0 + (t[o2 + T_L] + t[o2 + T_R] - w0) * f;
+  const w0 = t[o + L] + t[o + R];
+  return w0 + (t[o2 + L] + t[o2 + R] - w0) * f;
 }
 
 /** Lay the whole trail out straight behind (x, y) against heading (hx, hy), as wide as where nothing was measured (when forming up; (x, y) is point 0). */
@@ -114,8 +126,8 @@ export function layTrail(g: March, M: MarchRules, x: number, y: number, hx: numb
     t[o + 1] = y - hy * st * k;
     t[o + 2] = hx;
     t[o + 3] = hy;
-    t[o + T_L] = t[o + T_R] = t[o + T_RL] = t[o + T_RR] = open;
-    t[o + T_AX] = t[o + T_AY] = t[o + T_HAS] = 0;
+    t[o + T_L] = t[o + T_R] = t[o + T_RL] = t[o + T_RR] = t[o + T_QL] = t[o + T_QR] = t[o + T_UL] = t[o + T_UR] = open;
+    t[o + T_AX] = t[o + T_AY] = t[o + T_HAS] = t[o + T_OWN] = 0;
     t[o + T_LX] = -hy;
     t[o + T_LY] = hx;
     t[o + T_CELL] = -1;
@@ -150,28 +162,88 @@ export function addPoint(gr: MarchGround, g: March, M: MarchRules, x: number, y:
     chokeAt(gr, g, M, x, y, tx, ty);
   } else chokeClear(g);
   if (CHOKE.L + CHOKE.R < g.width * M.narrow) g.narrowB = g.rec;
-  envelope(g, M, o, prev);
+  envelope(gr, g, M, o, prev);
+  usable(g, M);
 }
 
 /**
- * The cross-section's direction at trail point o: square to the heading in the open; it starts turning towards the
- * direction of the narrow place when the usable width drops below `axisFrom` of the column's width, and follows it
- * fully at `axisFull`.
+ * The cross-section at trail point o: its direction, and the room each way along it. Square to the heading in the
+ * open; it starts turning towards the direction of the narrow place when the width across the route drops below
+ * `axisFrom` of the column's width, and follows it fully at `axisFull`, as far as that direction lies across the
+ * column there (`AXIS_ON`, `AXIS_OFF`). The room is looked up on the grid along that very line, where the ranks will
+ * stand: the widths across the route are measured square to the travel or across a narrow place, which is not where
+ * a rank stands while the column turns. Where the grid does not tell (a point not walked by the probe, a point on a
+ * solid cell, a point where the ground gave the cross-section itself), the room is the width across the route.
  */
-function crossAt(g: March, M: MarchRules, o: number): void {
+function crossAt(gr: MarchGround, g: March, M: MarchRules, o: number): void {
   const t = g.trail, hlx = -t[o + 3], hly = t[o + 2];
-  if (!t[o + T_HAS]) {
-    t[o + T_LX] = hlx;
-    t[o + T_LY] = hly;
-    return;
+  let lx = hlx, ly = hly;
+  if (t[o + T_HAS]) {
+    // On the same side as the line square to the heading, so the transition never flips
+    const ax = t[o + T_AX], ay = t[o + T_AY], d = ax * hlx + ay * hly, sg = d >= 0 ? 1 : -1;
+    const narrow = smooth((M.axisFrom - (t[o + T_L] + t[o + T_R]) / g.width) / (M.axisFrom - M.axisFull));
+    // A narrow place's direction may run nearly along this point's heading (carried here from a narrow place further
+    // on, measured while the heading lags the travel, or given by the ground): the nearer it is to the heading the
+    // less it is followed, and near enough not at all. Otherwise a rank would stand along the route, and end for end
+    // from the next rank where the direction passes the heading
+    const across = smooth((d * sg - AXIS_OFF) / (AXIS_ON - AXIS_OFF));
+    const k = narrow * across;
+    const x = hlx + (ax * sg - hlx) * k, y = hly + (ay * sg - hly) * k;
+    const l = dmath.hypot(x, y) || 1;
+    lx = x / l;
+    ly = y / l;
   }
-  const k = smooth((M.axisFrom - (t[o + T_L] + t[o + T_R]) / g.width) / (M.axisFrom - M.axisFull));
-  // On the same side as the line square to the heading, so the transition never flips
-  const ax = t[o + T_AX], ay = t[o + T_AY], sg = ax * hlx + ay * hly >= 0 ? 1 : -1;
-  const x = hlx + (ax * sg - hlx) * k, y = hly + (ay * sg - hly) * k;
-  const l = dmath.hypot(x, y) || 1;
-  t[o + T_LX] = x / l;
-  t[o + T_LY] = y / l;
+  t[o + T_LX] = lx;
+  t[o + T_LY] = ly;
+  if (t[o + T_CELL] < 0 || t[o + T_OWN] || onSolid(gr, t[o], t[o + 1])) {
+    t[o + T_QL] = t[o + T_L];
+    t[o + T_QR] = t[o + T_R];
+  } else {
+    t[o + T_QL] = roomAlong(gr, g, M, t[o], t[o + 1], -lx, -ly);
+    t[o + T_QR] = roomAlong(gr, g, M, t[o], t[o + 1], lx, ly);
+  }
+}
+
+/**
+ * The usable widths of the whole trail: the room along each cross-section, narrowing gradually ahead of a place with
+ * less room (`narrowIn` per unit of travel) and widening gradually behind it (`narrowOut`), so that the ranks' ends
+ * do not jump where a cross-section sweeps past the end of a wall. On the inside of a turn the room counts no further
+ * than the centre of the turn (the trail's turning radius there), unless the width across the route is more: a rank
+ * end beyond the centre would walk backwards while the column wheels.
+ */
+function usable(g: March, M: MarchRules): void {
+  const t = g.trail, cap = g.cap, si = M.narrowIn * M.trailStep, so = M.narrowOut * M.trailStep;
+  for (let n = 0; n < cap; n++) {
+    const o = pt(g, n), a = pt(g, n < cap - 1 ? n + 1 : n), b = pt(g, n > 0 ? n - 1 : n);
+    let ql = t[o + T_QL], qr = t[o + T_QR];
+    // Turning: positive towards the right. The sine stands in for the angle between the two headings, and a turn of
+    // a right angle or more between them counts as one
+    const c = t[a + 2] * t[b + 3] - t[a + 3] * t[b + 2];
+    const sin = t[a + 2] * t[b + 2] + t[a + 3] * t[b + 3] > 0 ? Math.abs(c) : 1;
+    if (sin > 1e-6) {
+      const r = ((n > 0 && n < cap - 1 ? 2 : 1) * M.trailStep) / sin;
+      if (c > 0) qr = Math.min(qr, Math.max(r, t[o + T_R]));
+      else ql = Math.min(ql, Math.max(r, t[o + T_L]));
+    }
+    t[o + T_UL] = ql;
+    t[o + T_UR] = qr;
+  }
+  for (let n = 1; n < cap; n++) lower(t, pt(g, n), pt(g, n - 1), si, T_UL, T_UR);
+  for (let k = cap - 2; k >= 0; k--) lower(t, pt(g, k), pt(g, k + 1), so, T_UL, T_UR);
+}
+
+/** Keep the two widths at offsets `iL` and `iR` of trail point o within those of its neighbour `src` plus `slope`. Returns whether either was lowered. */
+function lower(t: Float64Array, o: number, src: number, slope: number, iL: number, iR: number): boolean {
+  let hit = false;
+  if (t[src + iL] + slope < t[o + iL]) {
+    t[o + iL] = t[src + iL] + slope;
+    hit = true;
+  }
+  if (t[src + iR] + slope < t[o + iR]) {
+    t[o + iR] = t[src + iR] + slope;
+    hit = true;
+  }
+  return hit;
 }
 
 /**
@@ -179,15 +251,7 @@ function crossAt(g: March, M: MarchRules, o: number): void {
  * no narrow-place direction of its own, it takes over `src`'s. Returns whether anything was lowered.
  */
 function pull(t: Float64Array, o: number, src: number, slope: number): boolean {
-  let hit = false;
-  if (t[src + T_L] + slope < t[o + T_L]) {
-    t[o + T_L] = t[src + T_L] + slope;
-    hit = true;
-  }
-  if (t[src + T_R] + slope < t[o + T_R]) {
-    t[o + T_R] = t[src + T_R] + slope;
-    hit = true;
-  }
+  const hit = lower(t, o, src, slope, T_L, T_R);
   if (hit && t[src + T_HAS] && !t[o + T_HAS]) {
     t[o + T_AX] = t[src + T_AX];
     t[o + T_AY] = t[src + T_AY];
@@ -201,22 +265,23 @@ function pull(t: Float64Array, o: number, src: number, slope: number): boolean {
  * is first limited by the point behind it (`prev`) at the widening rate, then its narrowing is passed back along the
  * trail until nothing gets narrower.
  */
-function envelope(g: March, M: MarchRules, o: number, prev: number): void {
+function envelope(gr: MarchGround, g: March, M: MarchRules, o: number, prev: number): void {
   const t = g.trail, st = M.trailStep;
   t[o + T_RL] = t[o + T_L] = CHOKE.L;
   t[o + T_RR] = t[o + T_R] = CHOKE.R;
   t[o + T_HAS] = CHOKE.has;
+  t[o + T_OWN] = CHOKE.own;
   if (CHOKE.has) {
     t[o + T_AX] = CHOKE.ax;
     t[o + T_AY] = CHOKE.ay;
   }
   pull(t, o, prev, M.narrowOut * st);
-  crossAt(g, M, o);
+  crossAt(gr, g, M, o);
   const si = M.narrowIn * st;
   for (let n = 1, j = o; n < g.cap; n++) {
     const k = pt(g, n);
     if (!pull(t, k, j, si)) break;
-    crossAt(g, M, k);
+    crossAt(gr, g, M, k);
     j = k;
   }
 }
@@ -227,7 +292,7 @@ function envelope(g: March, M: MarchRules, o: number, prev: number): void {
  * heading. The points kept get their envelope redone from the widths measured at each (the narrowing first passed
  * backwards, then limited forwards at the widening rate), narrow-place directions carried along as before.
  */
-export function cutAhead(g: March, M: MarchRules): void {
+export function cutAhead(gr: MarchGround, g: March, M: MarchRules): void {
   const st = M.trailStep, t = g.trail, cap = g.cap;
   const k0 = g.lead <= g.rec ? 0 : Math.min(cap - 1, Math.ceil((g.lead - g.rec) / st - 1e-9));
   const oldTail = pt(g, cap - 1);
@@ -258,7 +323,8 @@ export function cutAhead(g: March, M: MarchRules): void {
   const si = M.narrowIn * st, so = M.narrowOut * st;
   for (let n = 1; n < cap; n++) pull(t, pt(g, n), pt(g, n - 1), si);
   for (let k = cap - 2; k >= 0; k--) pull(t, pt(g, k), pt(g, k + 1), so);
-  for (let k = 0; k < cap; k++) crossAt(g, M, pt(g, k));
+  for (let k = 0; k < cap; k++) crossAt(gr, g, M, pt(g, k));
+  usable(g, M);
 }
 
 /** The cell the probe walked through, as recorded at the trail point nearest the front rank; `fallback` when there is none. */

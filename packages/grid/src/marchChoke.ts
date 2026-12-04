@@ -1,10 +1,9 @@
 /**
  * Column march: measuring a narrow place. At a point of the trail, find the shortest cross-section with a large
- * obstacle on both sides, each blocking its whole wing, and give the usable width on each side and the direction of
- * the cross-section. A place with an obstacle on one side only, or one that leaves the wing tip free (the wings can
- * pass round it), is not a narrow place. A long wall blocks its wing however thin it is, and
- * where no narrow place is found, what stands beside the route is still recorded, side by side, so that ranks keep
- * clear of it.
+ * obstacle on both sides, each blocking its whole wing, and give the width across the route on each side and the
+ * direction of the cross-section. A place with an obstacle on one side only, or one that leaves the wing tip free
+ * (the wings can pass round it), is not a narrow place. A long wall blocks its wing however thin it is, and where no
+ * narrow place is found, what stands beside the route is still recorded, side by side, so that ranks keep clear of it.
  */
 import type { March, MarchGround, MarchRules } from './marchTypes.js';
 
@@ -13,13 +12,17 @@ const AXES = [1, 0, Math.SQRT1_2, Math.SQRT1_2, 0, 1, -Math.SQRT1_2, Math.SQRT1_
 /** A direction whose cosine with the direction of travel exceeds this is not used: it runs along the route, not across it. */
 const AXIS_PAR = 0.8;
 
-/** Result of `chokeAt`: usable width on each side (R on the right of travel), the cross-section's direction (pointing right of travel), and whether a narrow place was found (1 or 0). */
-export const CHOKE = { L: 0, R: 0, ax: 0, ay: 0, has: 0 };
+/**
+ * Result of `chokeAt`: width across the route on each side (R on the right of travel), the cross-section's direction
+ * (pointing right of travel), whether a narrow place was found (1 or 0), and whether the ground gave the
+ * cross-section itself (1 or 0).
+ */
+export const CHOKE = { L: 0, R: 0, ax: 0, ay: 0, has: 0, own: 0 };
 
 /** Set `CHOKE` to "no narrow place": both sides as wide as where nothing was measured. */
 export function chokeClear(g: March): void {
   CHOKE.L = CHOKE.R = g.open;
-  CHOKE.ax = CHOKE.ay = CHOKE.has = 0;
+  CHOKE.ax = CHOKE.ay = CHOKE.has = CHOKE.own = 0;
 }
 
 /** Nobody can stand in cell (cx, cy): solid, or off the map. */
@@ -113,6 +116,7 @@ export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: 
   chokeClear(g);
   const section = gr.crossSection?.(x, y, tx, ty);
   if (section) {
+    CHOKE.own = 1;
     const { axisX, axisY, positive, negative } = section;
     const forward = -ty * axisX + tx * axisY >= 0;
     const r = forward ? positive : negative, l = forward ? negative : positive;
@@ -129,7 +133,7 @@ export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: 
   // A point on a solid cell measures nothing (a ray from it reads 0 both ways, which would pass for a narrow place of
   // no width in whichever direction is tried first). It gets there where the ground's own queries let the probe
   // through part of a cell that is solid on the grid; the points before and after it carry the width
-  if (solidCell(gr, Math.floor(x / gr.cellSize), Math.floor(y / gr.cellSize))) return;
+  if (onSolid(gr, x, y)) return;
   let best = g.width * M.narrow;
   for (let a = 0; a < AXES.length; a += 2) {
     const ux = AXES[a], uy = AXES[a + 1];
@@ -154,4 +158,18 @@ export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: 
   const dr = rayHit(gr, x, y, -ty, tx, g.width), dl = rayHit(gr, x, y, ty, -tx, g.width);
   if (dr >= 0) CHOKE.R = Math.max(0, dr - M.chokePad);
   if (dl >= 0) CHOKE.L = Math.max(0, dl - M.chokePad);
+}
+
+/**
+ * The room from (x, y) along the unit vector (dx, dy): to the first solid cell within the column's width, less the
+ * clearance `chokePad`; as wide as where nothing was measured when nothing stands that way.
+ */
+export function roomAlong(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, dx: number, dy: number): number {
+  const d = rayHit(gr, x, y, dx, dy, g.width);
+  return d < 0 ? g.open : Math.max(0, d - M.chokePad);
+}
+
+/** Whether (x, y) is on a solid cell of the grid (or off the map). */
+export function onSolid(gr: MarchGround, x: number, y: number): boolean {
+  return solidCell(gr, Math.floor(x / gr.cellSize), Math.floor(y / gr.cellSize));
 }
