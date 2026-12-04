@@ -7,7 +7,6 @@ import {
   type Formation, type FormationOptions, type FormationUnit, type March, type MarchGround, type MarchMembers, type MarchRules,
 } from '../src/index.js';
 import { CHOKE, chokeAt } from '../src/marchChoke.js';
-import { roomAlong } from '../src/marchTrail.js';
 import { plain, type TestGrid } from './helpers.js';
 
 const CELL = 32, N = 60, DT = 1 / 30;
@@ -177,78 +176,11 @@ class Game {
 describe('chokeAt', () => {
   /** As `createMarch` sets it up for members of radius 6. */
   const march = (width: number): March => ({ width, open: width + 6 }) as March;
-  /** Measured at (x, y) travelling along (tx, ty), the column heading (hx, hy) there (the travel, unless given). */
-  const at = (grid: TestGrid, x: number, y: number, tx: number, ty: number, width = 200, hx = tx, hy = ty): typeof CHOKE => {
+  const at = (grid: TestGrid, x: number, y: number, tx: number, ty: number, width = 200): typeof CHOKE => {
     const gr = new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: new FlowFields(N, N, [grid]) });
-    chokeAt(gr, march(width), M, x, y, tx, ty, hx, hy);
+    chokeAt(gr, march(width), M, x, y, tx, ty);
     return CHOKE;
   };
-
-  it('beside a wall the clearance is measured square to the heading, where the ranks stand, not square to the travel', () => {
-    // A wall east of a column heading north whose probe walks off to the north-east, as it does rounding a corner
-    const wall = gate(30, []);
-    const c = at(wall, mid(27), mid(15), 0.6, -0.8, 200, 0, -1);
-    expect(c.has).toBe(0);
-    // Two and a half cells to the wall's face, less the clearance; square to the travel it would be a quarter more
-    expect(c.R).toBeCloseTo(2.5 * CELL - M.chokePad, 6);
-    expect(c.L).toBe(200 + 6);
-  });
-
-  it('a gate crossed with the heading off the travel stays a narrow place, measured across the opening', () => {
-    // Square to the heading both lines slip through the opening: they say nothing of the room in it
-    const c = at(gate(30, [28, 29, 30]), mid(30), mid(29), 1, 0, 200, 0.8, -0.6);
-    expect(c.has).toBe(1);
-    expect(c.R).toBeCloseTo(1.5 * CELL - M.chokePad, 6);
-    expect(c.L).toBeCloseTo(1.5 * CELL - M.chokePad, 6);
-    expect(c.ax).toBeCloseTo(0, 6);
-    expect(c.ay).toBeCloseTo(1, 6);
-    expect(c.fL).toBe(1);
-    expect(c.fR).toBe(1);
-  });
-
-  it('in a narrow place the widths are those across it, with how the room square to the heading compares on each side', () => {
-    // A corridor two cells wide running north, the point a quarter cell east of its middle, the heading off to the
-    // north-east: square to the heading the walls are a quarter further away than across the corridor
-    const cells: number[][] = [];
-    for (let y = 1; y < N - 1; y++) cells.push([28, y], [31, y]);
-    const c = at(plain(N, cells), 30 * CELL + 8, mid(15), 0, -1, 175, 0.6, -0.8);
-    expect(c.has).toBe(1);
-    const ar = CELL - 8 - M.chokePad, al = CELL + 8 - M.chokePad;
-    expect(c.R).toBeCloseTo(ar, 6);
-    expect(c.L).toBeCloseTo(al, 6);
-    expect(c.fR).toBeCloseTo(((CELL - 8) / 0.8 - M.chokePad) / ar, 6);
-    expect(c.fL).toBeCloseTo(((CELL + 8) / 0.8 - M.chokePad) / al, 6);
-  });
-
-  it('more room square to the heading counts only beside one straight wall, not past the end of it', () => {
-    // The corridor of the test above, but its east wall ends just south of the point and another wall stands three
-    // cells further east: square to the heading the line passes the wall end and reaches the far wall
-    const cells: number[][] = [];
-    for (let y = 1; y < N - 1; y++) {
-      cells.push([28, y], [34, y]);
-      if (y <= 15) cells.push([31, y]);
-    }
-    const c = at(plain(N, cells), 30 * CELL + 8, mid(15), 0, -1, 175, 0.6, -0.8);
-    expect(c.has).toBe(1);
-    expect(c.R).toBeCloseTo(CELL - 8 - M.chokePad, 6);
-    expect(c.fR).toBe(1);
-    expect(c.fL).toBeGreaterThan(1.2);
-  });
-
-  it('something standing closer square to the heading than the narrow place is wide gives that side less room that way', () => {
-    // A corridor seven cells wide between thin walls, a rock in it on the line square to the heading
-    const cells: number[][] = [[29, 30]];
-    for (let y = 1; y < N - 1; y++) cells.push([23, y], [31, y]);
-    const hy = -Math.sqrt(0.75);
-    const c = at(plain(N, cells), mid(27), mid(29), 0, -1, 500, 0.5, hy);
-    expect(c.has).toBe(1);
-    const a = 3.5 * CELL - M.chokePad;
-    expect(c.R).toBeCloseTo(a, 6);
-    expect(c.L).toBeCloseTo(a, 6);
-    // The rock's west face is a cell and a half east of the point
-    expect(c.fR).toBeCloseTo((1.5 * CELL / -hy - M.chokePad) / a, 6);
-    expect(c.fL).toBeCloseTo((3.5 * CELL / -hy - M.chokePad) / a, 6);
-  });
 
   it('measures a gate across the route: the widths to each jamb less the clearance, the cross-section along the wall', () => {
     const c = at(gate(30, [28, 29, 30]), mid(30), mid(29), 1, 0);
@@ -265,18 +197,18 @@ describe('chokeAt', () => {
     const gr = game.gr, g = march(200);
     const section = { axisX: 0.6, axisY: 0.8, negative: 10, positive: 40 };
     gr.crossSection = x => x >= mid(30) ? section : undefined;
-    chokeAt(gr, g, M, mid(30), mid(29), 0.8, -0.6, 0.8, -0.6);
-    expect(CHOKE).toEqual({ L: 9, R: 39, ax: 0.6, ay: 0.8, has: 1, fL: 1, fR: 1 });
-    chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6, -0.8, 0.6);
-    expect(CHOKE).toEqual({ L: 39, R: 9, ax: -0.6, ay: -0.8, has: 1, fL: 1, fR: 1 });
+    chokeAt(gr, g, M, mid(30), mid(29), 0.8, -0.6);
+    expect(CHOKE).toEqual({ L: 9, R: 39, ax: 0.6, ay: 0.8, has: 1 });
+    chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6);
+    expect(CHOKE).toEqual({ L: 39, R: 9, ax: -0.6, ay: -0.8, has: 1 });
     section.negative = Infinity;
-    chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6, -0.8, 0.6);
+    chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6);
     expect([CHOKE.L, CHOKE.R, CHOKE.has]).toEqual([39, 206, 0]);
     section.positive = Infinity;
-    chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6, -0.8, 0.6);
-    expect(CHOKE).toEqual({ L: g.open, R: g.open, ax: 0, ay: 0, has: 0, fL: 1, fR: 1 });
-    chokeAt(gr, g, M, mid(10), mid(29), 1, 0, 1, 0);
-    expect(CHOKE).toEqual({ L: g.open, R: g.open, ax: 0, ay: 0, has: 0, fL: 1, fR: 1 });
+    chokeAt(gr, g, M, mid(30), mid(29), -0.8, 0.6);
+    expect(CHOKE).toEqual({ L: g.open, R: g.open, ax: 0, ay: 0, has: 0 });
+    chokeAt(gr, g, M, mid(10), mid(29), 1, 0);
+    expect(CHOKE).toEqual({ L: g.open, R: g.open, ax: 0, ay: 0, has: 0 });
   });
 
   it('an obstacle on one side counts on that side, and thin walls on both sides narrow the way', () => {
@@ -288,7 +220,7 @@ describe('chokeAt', () => {
     expect(c.L).toBeCloseTo(1.5 * CELL - M.chokePad, 6);
     expect(c.R).toBe(206);
     // On a solid cell nothing is measured
-    expect({ ...at(plain(N, oneSide), mid(30), mid(27), 1, 0, 200) }).toEqual({ L: 206, R: 206, ax: 0, ay: 0, has: 0, fL: 1, fR: 1 });
+    expect({ ...at(plain(N, oneSide), mid(30), mid(27), 1, 0, 200) }).toEqual({ L: 206, R: 206, ax: 0, ay: 0, has: 0 });
     // One-cell walls three cells apart, and a column 400 wide: the opening sets the width
     const thin = oneSide.concat(oneSide.map(([x]) => [x, 31]));
     const d = at(plain(N, thin), mid(30), mid(29), 1, 0, 400);
@@ -301,7 +233,7 @@ describe('chokeAt', () => {
     const walls: number[][] = [];
     for (let x = 1; x < N - 1; x++) walls.push([x, 26], [x, 32]);
     const d = at(plain(N, walls), mid(30), mid(29), 1, 0, 250);
-    expect({ ...d }).toEqual({ L: 80 - M.chokePad, R: 80 - M.chokePad, ax: 0, ay: 1, has: 1, fL: 1, fR: 1 });
+    expect({ ...d }).toEqual({ L: 80 - M.chokePad, R: 80 - M.chokePad, ax: 0, ay: 1, has: 1 });
     // Walls that end near the point still count; a stretch shorter than half the column's width is a boulder
     const run = (len: number): number[][] => Array.from({ length: len }, (_, k) => [[30 + k, 26], [30 + k, 32]]).flat();
     expect(at(plain(N, run(5)), mid(30), mid(29), 1, 0, 250).has).toBe(1);
@@ -491,7 +423,7 @@ describe('a march through a gate', () => {
       }
     });
     h.typed(g.trail);
-    expect(h.digest()).toBe(1907150561);
+    expect(h.digest()).toBe(3840471784);
   });
 });
 
@@ -607,41 +539,6 @@ describe('the tally', () => {
   });
 });
 
-describe('roomAlong', () => {
-  // A wall running north, 100 east of the point; the narrow place lies east-west, the column heads 40 degrees east of
-  // north, so square to its heading the wall is 100 / cos 40 away
-  const c = Math.cos(40 * Math.PI / 180), sn = Math.sin(40 * Math.PI / 180), raw = 100, f = 1 / c;
-  /** Length of the mix of the two directions, and the wall's distance along it. */
-  const mix = (k: number): { len: number; wall: number } => {
-    const x = c + (1 - c) * k, y = sn * (1 - k), len = Math.hypot(x, y);
-    return { len, wall: raw * len / x };
-  };
-
-  it('gives the room along the turned line beside a straight wall, never past it', () => {
-    for (const k of [0, 0.25, 0.5, 0.75, 1]) {
-      const { len, wall } = mix(k);
-      expect(roomAlong(raw, raw, f, k, len)).toBeCloseTo(wall, 9);
-    }
-    expect(roomAlong(raw, raw, f, 0, 1)).toBeCloseTo(raw / c, 9);
-    expect(roomAlong(raw, raw, f, 1, 1)).toBeCloseTo(raw, 9);
-  });
-
-  it('is held back by the envelope as much as the width across is, and falls back to it where the line follows the narrow place', () => {
-    const { len, wall } = mix(0.5);
-    expect(roomAlong(raw, 60, f, 0.5, len)).toBeCloseTo(wall - 40, 9);
-    expect(roomAlong(raw, 20, f, 1, 1)).toBe(20);
-    // Less room square to the heading (a rock that way): never more than the envelope leaves
-    expect(roomAlong(raw, 60, 0.3, 0, 1)).toBeCloseTo(30, 9);
-    expect(roomAlong(raw, 20, 0.3, 0, 1)).toBe(20);
-    expect(roomAlong(raw, 60, 0, 0.5, 0.9)).toBe(0);
-    expect(roomAlong(raw, 60, 0, 1, 1)).toBe(60);
-  });
-
-  it('keeps the envelope width where nothing is known square to the heading', () => {
-    expect(roomAlong(raw, 70, 1, 0.4, 0.8)).toBe(70);
-  });
-});
-
 describe('a march along a wall', () => {
   /**
    * A march along a wall: the share of places, over the whole march, that are in the wall or cut off from their
@@ -687,7 +584,7 @@ describe('a march along a wall', () => {
   it('keeps every place reachable beside a wall and through a thin-walled corridor', () => {
     const wall = along(M);
     expect(wall.cutOff).toBe(0);
-    expect(wall.trail).toBe(1764547959);
+    expect(wall.trail).toBe(1416514359);
     expect(along(M, [25, 31], 100).cutOff).toBe(0);
   });
 });

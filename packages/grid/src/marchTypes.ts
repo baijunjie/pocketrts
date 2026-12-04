@@ -47,18 +47,18 @@ export interface MarchRules {
   trailStep: number;
   /** With more than this share of places (and more than one) in or behind obstacles, the column counts as draped over an obstacle: the front rank then does not wait for members finding their own way. Default 0.03. */
   overMin: number;
-  /** The width across the route on each side shrinks at most `narrowIn` per unit of travel towards a narrow place and grows at most `narrowOut` per unit past it. Defaults 0.55, 1. */
+  /** The usable width on each side shrinks at most `narrowIn` per unit of travel towards a narrow place and grows at most `narrowOut` per unit past it. Defaults 0.55, 1. */
   narrowIn: number;
   narrowOut: number;
   /** Clearance kept from the obstacles of a narrow place, on each side; each rank also keeps its largest member radius. Default 1. */
   chokePad: number;
   /** The obstacle on each side of a narrow place must run at least this far along the cross-section. Default 32. */
   chokeMin: number;
-  /** A place counts as narrow when the widths measured across it add up to less than this share of the column's width. Default 0.95. */
+  /** A place counts as narrow when its usable widths add up to less than this share of the column's width. Default 0.95. */
   narrow: number;
   /** The most a rank stretches along the trail in a narrow place; narrower still, its members close up sideways. Default 4. */
   stretchMax: number;
-  /** A rank's cross-section starts turning from square to the column towards the direction of the narrow place when the width across the route drops below `axisFrom` of the column's width, and follows it fully at `axisFull`. Defaults 0.5, 0.3. */
+  /** A rank's cross-section starts turning from square to the column towards the direction of the narrow place when the usable width drops below `axisFrom` of the column's width, and follows it fully at `axisFull`. Defaults 0.5, 0.3. */
   axisFrom: number;
   axisFull: number;
   /** Each fold of a rank first staggers members front to back, then closes them up sideways; each takes this share of a doubling of the stretch. Default 0.3. */

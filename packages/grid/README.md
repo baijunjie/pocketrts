@@ -166,5 +166,4 @@ The column is elastic along its length as well. Each rank moves on at its own pa
 - `slack` is a new rule, 2 by default. Lower it to keep the column tighter at the price of a slower front rank after a narrow place.
 - In the march state, `rowK` is gone. `rowV` holds each rank's speed along the trail and `rowGap` how far it has fallen behind the rank ahead of it. Games that hash or serialize a march by its properties get them in the new order.
 - A trail point on a cell that is solid on the grid, reached through the map's own world-space queries, no longer counts as a narrow place of no width.
-- Beside a wall, the room on each side is measured along the line the ranks stand on. Rounding a corner, a column no longer leaves a strip beside the wall end empty.
 - March trajectories and checksums change with this version. Pin the same grid version on every peer in a lockstep match and replay recordings with the version that produced them.
