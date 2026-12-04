@@ -6,7 +6,7 @@ import {
   rerouteMarch, STEER, STEER_APART, STEER_IDLE, STEER_KEEP, STEER_LEAVE, STEER_PUSH, steerMember, updateMarches,
   type Formation, type FormationOptions, type FormationUnit, type March, type MarchGround, type MarchMembers, type MarchRules,
 } from '../src/index.js';
-import { CHOKE, chokeAt, onSolid, roomAlong } from '../src/marchChoke.js';
+import { CHOKE, END, chokeAt, endAt, onSolid } from '../src/marchChoke.js';
 import { SLOT_AHEAD, marchSlotAhead } from '../src/marchSlots.js';
 import { TRAIL } from '../src/marchTrail.js';
 import { plain, type TestGrid } from './helpers.js';
@@ -425,7 +425,7 @@ describe('a march through a gate', () => {
       }
     });
     h.typed(g.trail);
-    expect(h.digest()).toBe(1741764593);
+    expect(h.digest()).toBe(615638128);
   });
 });
 
@@ -680,7 +680,7 @@ describe('a march along a wall', () => {
   it('keeps every place reachable beside a wall and through a thin-walled corridor', () => {
     const wall = along(M);
     expect(wall.cutOff).toBe(0);
-    expect(wall.trail).toBe(3168006360);
+    expect(wall.trail).toBe(1931322295);
     expect(along(M, [25, 31], 100).cutOff).toBe(0);
   });
 });
@@ -702,16 +702,53 @@ describe('the room beside a wall', () => {
     const wall: number[][] = [];
     for (let y = 10; y <= 40; y++) wall.push([30, y]);
     const gr = ground(plain(N, wall)), g = march(200);
+    // The room along a line with no wall end near it, either way round
+    const room = (m: March, x: number, y: number, dx: number, dy: number): number => {
+      endAt(gr, m, M, x, y, dx, dy, 1);
+      const right = END.room;
+      endAt(gr, m, M, x, y, dx, dy, -1);
+      expect([END.room, END.x, END.y]).toEqual([right, dx, dy]);
+      return right;
+    };
     // Two and a half cells east of the point, square on
-    expect(roomAlong(gr, g, M, mid(27), mid(20), 1, 0)).toBeCloseTo(2.5 * CELL - M.chokePad, 6);
+    expect(room(g, mid(27), mid(20), 1, 0)).toBeCloseTo(2.5 * CELL - M.chokePad, 6);
     // The same wall along a diagonal is further away by √2
-    expect(roomAlong(gr, g, M, mid(27), mid(20), Math.SQRT1_2, Math.SQRT1_2)).toBeCloseTo(2.5 * CELL * Math.SQRT2 - M.chokePad, 6);
+    expect(room(g, mid(27), mid(20), Math.SQRT1_2, Math.SQRT1_2)).toBeCloseTo(2.5 * CELL * Math.SQRT2 - M.chokePad, 6);
     // Away from the wall nothing stands within the column's width
-    expect(roomAlong(gr, g, M, mid(27), mid(20), -1, 0)).toBe(g.open);
-    // A line that passes the end of the wall is open too
-    expect(roomAlong(gr, g, M, mid(27), mid(42), 1, 0)).toBe(g.open);
-    expect(roomAlong(gr, march(60), M, mid(27), mid(20), 1, 0)).toBe(66);
+    expect(room(g, mid(27), mid(20), -1, 0)).toBe(g.open);
+    expect(room(march(60), mid(27), mid(20), 1, 0)).toBe(66);
     expect([onSolid(gr, mid(30), mid(20)), onSolid(gr, mid(29), mid(20)), onSolid(gr, -1, mid(20))]).toEqual([true, false, true]);
+  });
+
+  it('keeps the end of a rank on the end of a wall it has just passed, and on nothing smaller', () => {
+    const wall: number[][] = [];
+    for (let y = 10; y <= 40; y++) wall.push([30, y]);
+    const gr = ground(plain(N, wall)), g = march(200);
+    // Heading east below the wall's end, just past it: the line to the left (north) runs up the wall's far face
+    const x = 31.3 * CELL, y = 42.5 * CELL;
+    endAt(gr, g, M, x, y, 0, -1, -1);
+    // The left half is turned back onto that face, and ends on it within a few cells of the wall's end
+    expect(END.x).toBeLessThan(0);
+    expect(END.room).toBeLessThan(3 * CELL);
+    expect(Math.abs(x + END.x * (END.room + M.chokePad) - 31 * CELL)).toBeLessThan(1);
+    expect(y + END.y * END.room).toBeLessThan(41 * CELL);
+    // The right half, with nothing behind it, is the plain line
+    endAt(gr, g, M, x, y, 0, 1, 1);
+    expect([END.x, END.y, END.room]).toEqual([0, 1, g.open]);
+    // Mirrored, heading west with the wall on the right, it is the right half that turns back, the other way round
+    endAt(gr, g, M, 29.7 * CELL, y, 0, -1, 1);
+    expect(END.x).toBeGreaterThan(0);
+    expect(Math.abs(29.7 * CELL + END.x * (END.room + M.chokePad) - 30 * CELL)).toBeLessThan(1);
+    // Further past the end the wall no longer holds the rank
+    endAt(gr, g, M, 34 * CELL, y, 0, -1, -1);
+    expect([END.x, END.y, END.room]).toEqual([0, -1, g.open]);
+    // A rock, which the rank passes on both sides, holds nothing
+    const rock = ground(plain(N, [[30, 39], [30, 40]]));
+    endAt(rock, g, M, x, y, 0, -1, -1);
+    expect([END.x, END.y, END.room]).toEqual([0, -1, g.open]);
+    // Nor does a wall straight behind the point, where the trail comes out of it
+    endAt(gr, g, M, 31.2 * CELL, mid(25), 0, -1, -1);
+    expect([END.x, END.y, END.room]).toEqual([0, -1, g.open]);
   });
 
   /**
@@ -721,7 +758,7 @@ describe('the room beside a wall', () => {
    * wall that stands within the column's width along its line. On the inside of a turn, `past` is the furthest a
    * usable width reaches beyond both the trail's turning radius and the width across the route, and `held` counts
    * the points where the room along the cross-section does reach beyond both. `turn` is the smallest cosine between
-   * the cross-sections of neighbouring points. The wall runs down to row `end`.
+   * the cross-sections of neighbouring points, on either side of the trail. The wall runs down to row `end`.
    */
   const round = (count: number, end = 30): { inWall: number; jump: number; gap: number; past: number; held: number; turn: number } => {
     const wall: number[][] = [];
@@ -757,17 +794,17 @@ describe('the room beside a wall', () => {
         past = Math.max(past, t[o + 16 + side] - most);
         if (t[o + 14 + side] > most + 1) held++;
       }
-      let pl = -1, pr = -1, plx = 0, ply = 0;
-      for (let b = g.rec; b < g.lead + 300; b += M.trailStep) {
+      let pl = -1, pr = -1, plx = 0, ply = 0, pmx = 0, pmy = 0;
+      for (let b = Math.min(g.lead, g.rec); b < g.lead + 300; b += M.trailStep) {
         trailAt(g, M, b);
-        const { x, y, L, R, lx, ly } = TP;
+        const { x, y, L, R, lx, ly, llx, lly } = TP;
         if (pl >= 0) {
           jump = Math.max(jump, Math.abs(L - pl), Math.abs(R - pr));
-          turn = Math.min(turn, lx * plx + ly * ply);
+          turn = Math.min(turn, lx * plx + ly * ply, llx * pmx + lly * pmy);
         }
-        [pl, pr, plx, ply] = [L, R, lx, ly];
+        [pl, pr, plx, ply, pmx, pmy] = [L, R, lx, ly, llx, lly];
         if (solid(x, y)) continue;
-        for (const [w, sx, sy] of [[L, -lx, -ly], [R, lx, ly]]) {
+        for (const [w, sx, sy] of [[L, -llx, -lly], [R, lx, ly]]) {
           const d = reach(x, y, sx, sy);
           if (d < 0) continue;
           if (w > d) inWall++;
@@ -785,8 +822,11 @@ describe('the room beside a wall', () => {
     expect(r.inWall).toBe(0);
     expect(r.jump).toBeLessThanOrEqual(M.narrowOut * M.trailStep + 1e-6);
     // The widths across the route, measured square to the travel, leave about 11 here
-    expect(r.gap).toBeLessThan(8);
+    expect(r.gap).toBeLessThan(7.5);
     expect(r.past).toBeLessThanOrEqual(1e-9);
+    // Neither half of a rank swings more than this from one trail point to the next, the half that stays on the wall
+    // end included
+    expect(r.turn).toBeGreaterThan(Math.cos(0.4));
     // Twice as wide, the column turns round the wall end tighter than the room beside it is wide
     const wide = round(80);
     expect(wide.held).toBeGreaterThan(0);
@@ -1119,7 +1159,7 @@ describe('the result objects', () => {
   it('have the documented fields, and each call overwrites the last', () => {
     expect(Object.keys(SLOT)).toEqual(['x', 'y', 'hx', 'hy', 'cx', 'cy', 'b', 'l', 'half', 'v']);
     expect(Object.keys(STEER)).toEqual(['vx', 'vy', 'set', 'speed', 'apart']);
-    expect(Object.keys(TP)).toEqual(['x', 'y', 'hx', 'hy', 'L', 'R', 'lx', 'ly']);
+    expect(Object.keys(TP)).toEqual(['x', 'y', 'hx', 'hy', 'L', 'R', 'lx', 'ly', 'llx', 'lly']);
     expect([FOLLOW_SLOT, FOLLOW_SQUEEZE, FOLLOW_APART]).toEqual([0, 1, 2]);
     const game = new Game(plain(N), 40, mid(10), mid(30));
     const g = game.order(mid(50), mid(30));

@@ -220,9 +220,9 @@ function draw(): void {
         marchTrailAt(g, sim.RULES, b);
         const half = (g.width * Math.min(1, (TP.L + TP.R) / g.width)) / 2;
         const lo = half - TP.L, hi = TP.R - half;
-        // The cross-section (lx, ly) points to the right of travel
+        // The cross-section points to the right of travel, each side of the trail along its own direction
         const d = side ? (lo > hi ? (TP.R - TP.L) / 2 : lo > 0 ? lo : hi < 0 ? hi : 0) + side * half : 0;
-        ctx.lineTo(TP.x + TP.lx * d, TP.y + TP.ly * d);
+        ctx.lineTo(TP.x + (d < 0 ? TP.llx : TP.lx) * d, TP.y + (d < 0 ? TP.lly : TP.ly) * d);
       }
       const width = side ? Math.max(1, 1.25 * css) : Math.max(2, 2 * css);
       ctx.strokeStyle = p.bg;

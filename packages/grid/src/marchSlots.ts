@@ -13,23 +13,28 @@ const ROW_STEP = 4;
 /**
  * How much further the outermost place of rank r moves than the rank's point on the trail, with the rank `b` behind
  * the probe: 1 where the cross-section keeps its direction; where it turns (on a bend, or towards the direction of a
- * narrow place), 1 plus its turn per unit of trail times the distance of the rank's furthest place from the trail.
+ * narrow place), 1 plus, for the side where that is more, the turn per unit of trail of that side's half of the
+ * cross-section times how far the rank reaches on that side.
  * The half width and the shift follow `marchSlot`'s, though not necessarily to the last bit: this only estimates a
  * pace.
  */
 function wheelAt(g: March, M: MarchRules, r: number, b: number): number {
   const d = M.trailStep;
   trailAt(g, M, b - d);
-  const ax = TP.lx, ay = TP.ly;
+  const ax = TP.lx, ay = TP.ly, bx = TP.llx, by = TP.lly;
   trailAt(g, M, b + d);
-  let turn = ax * TP.ly - ay * TP.lx;
-  if (turn < 0) turn = -turn;
+  let turnR = ax * TP.ly - ay * TP.lx, turnL = bx * TP.lly - by * TP.llx;
+  if (turnR < 0) turnR = -turnR;
+  if (turnL < 0) turnL = -turnL;
   trailAt(g, M, b);
   // The rank's half width and how far it has moved over, as `marchSlot` places it
   const rad = g.rowRad[r], L = TP.L > rad ? TP.L - rad : 0, R = TP.R > rad ? TP.R - rad : 0;
   const rw = g.rowW[r], half = (L + R < rw ? L + R : rw) / 2;
   const lo = half - L, hi = R - half, sh = lo > hi ? (R - L) / 2 : lo > 0 ? lo : hi < 0 ? hi : 0;
-  return 1 + turn / (2 * d) * ((sh < 0 ? -sh : sh) + half);
+  // Each side's end turns with its own half of the cross-section, as far out as the rank reaches on that side
+  const outR = (sh + half) * turnR, outL = (half - sh) * turnL;
+  const out = outR > outL ? outR : outL;
+  return 1 + out / (2 * d);
 }
 
 /** Set by `rowLength`: the rank's wheel factor (`wheelAt`), averaged over the stretch it takes; exactly 1 where no piece of it has a factor above 1. */
@@ -214,12 +219,14 @@ function slotAt(S: typeof SLOT, g: March, M: MarchRules, r: number, c: number, l
   const lo = half - L, hi = R - half;
   const sh = lo > hi ? (R - L) / 2 : lo > 0 ? lo : hi < 0 ? hi : 0;
   const ll = (l + dc * sp) * k, lat = sh + ll;
-  S.x = TP.x + TP.lx * lat;
-  S.y = TP.y + TP.ly * lat;
-  S.hx = TP.ly;
-  S.hy = -TP.lx;
-  S.cx = TP.x + TP.lx * sh;
-  S.cy = TP.y + TP.ly * sh;
+  // Each side of the trail has its own half of the cross-section
+  const ux = lat < 0 ? TP.llx : TP.lx, uy = lat < 0 ? TP.lly : TP.ly;
+  S.x = TP.x + ux * lat;
+  S.y = TP.y + uy * lat;
+  S.hx = uy;
+  S.hy = -ux;
+  S.cx = TP.x + (sh < 0 ? TP.llx : TP.lx) * sh;
+  S.cy = TP.y + (sh < 0 ? TP.lly : TP.ly) * sh;
   S.b = b;
   S.l = ll;
   // Half width there: half the column's width in the open, half the usable width where that is less

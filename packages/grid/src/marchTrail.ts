@@ -11,20 +11,22 @@
  *   rates. The ranks go by these.
  */
 import { dmath, smooth } from '@pocketrts/determinism';
-import { CHOKE, chokeAt, chokeClear, onSolid, roomAlong } from './marchChoke.js';
+import { CHOKE, END, chokeAt, chokeClear, endAt, onSolid } from './marchChoke.js';
 import type { March, MarchGround, MarchRules } from './marchTypes.js';
 
 /**
  * Numbers per trail point: position, heading, width left and right across the route (after the envelope), direction
  * of the narrow place and where it comes from (0 none, 1 measured here, 2 carried over from a narrow place ahead or
- * behind), direction of the cross-section, the cell the probe stood in and found passable when it recorded the point
- * (−1 none: laid out when forming up, or coasting while winding up), the widths measured at the point itself (for
- * redoing the envelope on a new route), the room left and right along the cross-section, the usable width left and
- * right (that room after its own envelope), and whether the ground gave the cross-section there itself.
+ * behind), direction of the cross-section on the right of the trail, the cell the probe stood in and found passable
+ * when it recorded the point (−1 none: laid out when forming up, or coasting while winding up), the widths measured
+ * at the point itself (for redoing the envelope on a new route), the room left and right along the cross-section, the
+ * usable width left and right (that room after its own envelope), whether the ground gave the cross-section there
+ * itself, and the direction of the cross-section on the left of the trail (both directions point right of travel, and
+ * they differ where one half of a rank stays on the end of a wall).
  */
-export const TRAIL = 19;
+export const TRAIL = 21;
 const T_L = 4, T_R = 5, T_AX = 6, T_AY = 7, T_HAS = 8, T_LX = 9, T_LY = 10, T_CELL = 11, T_RL = 12, T_RR = 13;
-const T_QL = 14, T_QR = 15, T_UL = 16, T_UR = 17, T_OWN = 18;
+const T_QL = 14, T_QR = 15, T_UL = 16, T_UR = 17, T_OWN = 18, T_LLX = 19, T_LLY = 20;
 /**
  * A narrow place's direction is followed fully when its cosine with the line square to the heading is at least
  * `AXIS_ON`, and not at all below `AXIS_OFF`.
@@ -38,8 +40,13 @@ function pt(g: March, k: number): number {
   return ((g.head + k) % g.cap) * TRAIL;
 }
 
-/** Result of `trailAt`: a point of the trail, its heading, usable width left and right, and the direction of the cross-section (pointing right of travel). */
-export const TP = { x: 0, y: 0, hx: 0, hy: 0, L: 0, R: 0, lx: 0, ly: 0 };
+/**
+ * Result of `trailAt`: a point of the trail, its heading, usable width left and right, and the direction of the
+ * cross-section on the right of the trail (`lx`, `ly`) and on the left (`llx`, `lly`), both pointing right of travel.
+ * A place `d` to the right of the trail (negative: to the left) is at the point plus `d` times the direction of its
+ * side.
+ */
+export const TP = { x: 0, y: 0, hx: 0, hy: 0, L: 0, R: 0, lx: 0, ly: 0, llx: 0, lly: 0 };
 
 /**
  * The point of the trail `b` behind the probe, into `TP`. A negative `b` is ahead of the probe, along its heading;
@@ -64,9 +71,19 @@ export function trailAt(g: March, M: MarchRules, b: number): void {
     if (t[o + T_HAS]) {
       TP.lx = t[o + T_LX];
       TP.ly = t[o + T_LY];
+      TP.llx = t[o + T_LLX];
+      TP.lly = t[o + T_LLY];
     } else {
-      TP.lx = -g.phy;
-      TP.ly = g.phx;
+      // Square to the probe's heading, each half turned from that as the newest point's half is turned from the line
+      // square to its own heading: the front rank's ends stay on a wall end too, and do not jump where the trail begins
+      const qx = -t[o + 3], qy = t[o + 2], px = -g.phy, py = g.phx;
+      let c = qx * t[o + T_LX] + qy * t[o + T_LY], s = qx * t[o + T_LY] - qy * t[o + T_LX];
+      TP.lx = px * c - py * s;
+      TP.ly = px * s + py * c;
+      c = qx * t[o + T_LLX] + qy * t[o + T_LLY];
+      s = qx * t[o + T_LLY] - qy * t[o + T_LLX];
+      TP.llx = px * c - py * s;
+      TP.lly = px * s + py * c;
     }
     return;
   }
@@ -82,6 +99,8 @@ export function trailAt(g: March, M: MarchRules, b: number): void {
     TP.R = t[o + T_UR];
     TP.lx = t[o + T_LX];
     TP.ly = t[o + T_LY];
+    TP.llx = t[o + T_LLX];
+    TP.lly = t[o + T_LLY];
     return;
   }
   const f = q - k;
@@ -94,6 +113,8 @@ export function trailAt(g: March, M: MarchRules, b: number): void {
   TP.R = t[o + T_UR] + (t[o2 + T_UR] - t[o + T_UR]) * f;
   TP.lx = t[o + T_LX] + (t[o2 + T_LX] - t[o + T_LX]) * f;
   TP.ly = t[o + T_LY] + (t[o2 + T_LY] - t[o + T_LY]) * f;
+  TP.llx = t[o + T_LLX] + (t[o2 + T_LLX] - t[o + T_LLX]) * f;
+  TP.lly = t[o + T_LLY] + (t[o2 + T_LLY] - t[o + T_LLY]) * f;
 }
 
 /**
@@ -128,8 +149,8 @@ export function layTrail(g: March, M: MarchRules, x: number, y: number, hx: numb
     t[o + 3] = hy;
     t[o + T_L] = t[o + T_R] = t[o + T_RL] = t[o + T_RR] = t[o + T_QL] = t[o + T_QR] = t[o + T_UL] = t[o + T_UR] = open;
     t[o + T_AX] = t[o + T_AY] = t[o + T_HAS] = t[o + T_OWN] = 0;
-    t[o + T_LX] = -hy;
-    t[o + T_LY] = hx;
+    t[o + T_LX] = t[o + T_LLX] = -hy;
+    t[o + T_LY] = t[o + T_LLY] = hx;
     t[o + T_CELL] = -1;
   }
 }
@@ -170,10 +191,11 @@ export function addPoint(gr: MarchGround, g: March, M: MarchRules, x: number, y:
  * The cross-section at trail point o: its direction, and the room each way along it. Square to the heading in the
  * open; it starts turning towards the direction of the narrow place when the width across the route drops below
  * `axisFrom` of the column's width, and follows it fully at `axisFull`, as far as that direction lies across the
- * column there (`AXIS_ON`, `AXIS_OFF`). The room is looked up on the grid along that very line, where the ranks will
- * stand: the widths across the route are measured square to the travel or across a narrow place, which is not where
- * a rank stands while the column turns. Where the grid does not tell (a point not walked by the probe, a point on a
- * solid cell, a point where the ground gave the cross-section itself), the room is the width across the route.
+ * column there (`AXIS_ON`, `AXIS_OFF`). The room is looked up on the grid along that line, each half of it turned
+ * back where it has just passed the end of a wall (`endAt`), which is where the ranks will stand: the widths across
+ * the route are measured square to the travel or across a narrow place, which is not where a rank stands while the
+ * column turns. Where the grid does not tell (a point not walked by the probe, a point on a solid cell, a point where
+ * the ground gave the cross-section itself), the room is the width across the route.
  */
 function crossAt(gr: MarchGround, g: March, M: MarchRules, o: number): void {
   const t = g.trail, hlx = -t[o + 3], hly = t[o + 2];
@@ -193,15 +215,21 @@ function crossAt(gr: MarchGround, g: March, M: MarchRules, o: number): void {
     lx = x / l;
     ly = y / l;
   }
-  t[o + T_LX] = lx;
-  t[o + T_LY] = ly;
+  t[o + T_LX] = t[o + T_LLX] = lx;
+  t[o + T_LY] = t[o + T_LLY] = ly;
   if (t[o + T_CELL] < 0 || t[o + T_OWN] || onSolid(gr, t[o], t[o + 1])) {
     t[o + T_QL] = t[o + T_L];
     t[o + T_QR] = t[o + T_R];
-  } else {
-    t[o + T_QL] = roomAlong(gr, g, M, t[o], t[o + 1], -lx, -ly);
-    t[o + T_QR] = roomAlong(gr, g, M, t[o], t[o + 1], lx, ly);
+    return;
   }
+  endAt(gr, g, M, t[o], t[o + 1], -lx, -ly, -1);
+  t[o + T_LLX] = -END.x;
+  t[o + T_LLY] = -END.y;
+  t[o + T_QL] = END.room;
+  endAt(gr, g, M, t[o], t[o + 1], lx, ly, 1);
+  t[o + T_LX] = END.x;
+  t[o + T_LY] = END.y;
+  t[o + T_QR] = END.room;
 }
 
 /**
