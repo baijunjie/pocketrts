@@ -2,8 +2,7 @@
 
 :root { --line: #c5cfc5 }
 main { margin-top: clamp(14px, 2vw, 28px) }
-.muted { color: #4d6254 }
-button, select, input:not([type='radio'], [type='checkbox'], [type='range']), textarea {
+button, select, input:not([type='radio'], [type='checkbox']), textarea {
   border: 1px solid #aebdb2; border-radius: 6px; background: #fffefa; color: inherit;
 }
 button { background: #344f3b; color: white; font-weight: 650; cursor: pointer }
@@ -24,6 +23,7 @@ fieldset {
   flex-wrap: wrap;
   gap: 0.25rem 0.9rem;
   align-items: center;
+  align-content: flex-start;
   min-width: 0;
 }
 legend {
@@ -34,12 +34,9 @@ legend {
 label {
   white-space: nowrap;
 }
-/* Labels that hold a select or slider may wrap, so narrow phones get no sideways scroll */
+/* Labels that hold a select may wrap, so narrow phones get no sideways scroll */
 label.wide {
   white-space: normal;
-}
-.nowrap {
-  white-space: nowrap;
 }
 input,
 select,
@@ -65,13 +62,6 @@ button {
   border-radius: 50%;
   margin-right: 0.35em;
 }
-#message {
-  margin: 0.4rem 0 0;
-  min-height: 1.4em;
-}
-#stats {
-  margin: 0.2rem 0 0;
-}
 canvas {
   display: block;
   box-sizing: border-box;
@@ -86,11 +76,4 @@ details {
 }
 code {
   font-size: 0.9em;
-}
-
-#crossing-controls:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
 }

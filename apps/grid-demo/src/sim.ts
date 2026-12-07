@@ -8,27 +8,13 @@
  */
 import {
   BucketGrid, cornerFree, createMarch, DIR_HERE, DIR_NONE, DIRX, DIRY, FlowFields, formationShape, GridGround, lineFormation,
-  lineReach, LocalPathfinder, MARCH_SLOT as SLOT, marchRules, nearestCell, rerouteMarch, stampDisc, STEER, STEER_APART, STEER_KEEP, STEER_LEAVE,
-  steerMember, updateMarches, type FlowField, type FormationShape, type FormationUnit, type March,
+  lineReach, LocalPathfinder, MARCH_SLOT as SLOT, marchRules, nearestCell, rerouteMarch, STEER, STEER_APART, STEER_KEEP, STEER_LEAVE,
+  steerMember, updateMarches, type FlowField, type FormationShape, type March,
   type MarchMembers, type MarchRules,
 } from '@pocketrts/grid';
-import { CrossingGround, setCrossingAngle, cx, cy, dx as crossingDX, dy as crossingDY, type CrossingMode } from './crossing.js';
 import { RNG } from '@pocketrts/determinism';
-import { block, CELL, cellAt, center, cost, flat, H, mud, paintMap, refreshMap, SPAWN, W } from './map.js';
-
-export interface UnitClass extends FormationUnit {
-  name: string;
-  /** Field-of-view radius in cells. */
-  sight: number;
-  color: string;
-}
-export const CLASSES: UnitClass[] = [
-  { name: 'Cavalry', row: 0, radius: 6, speed: 150, sight: 7, color: '#ef4444' },
-  { name: 'Infantry', row: 1, radius: 4.5, speed: 102, sight: 5, color: '#3b82f6' },
-  { name: 'Archers', row: 2, radius: 4.5, speed: 90, sight: 6, color: '#22c55e' },
-  { name: 'Siege engines', row: 3, radius: 8, speed: 78, sight: 4, color: '#a855f7' },
-];
-const ARMY = [24, 70, 40, 8];
+import { ARMY as army, type UnitClass } from './armies.js';
+import { block, CELL, cellAt, center, cost, flat, H, MAPS, mud, paintMap, refreshMap, SPAWN, W } from './map.js';
 
 /** Seconds per step. Speeds are world units per second, as the march system wants them. */
 export const DT = 1 / 30;
@@ -78,19 +64,18 @@ const stuck = (_a: number, b: number): boolean => block[b] !== 0;
 // ---- Units ----
 export let ff: FlowFields;
 export let tick = 0;
-export const N = ARMY.reduce((a, b) => a + b, 0);
+export { army };
+export const N = army.counts.reduce((a, b) => a + b, 0);
 export const ux = new Float32Array(N), uy = new Float32Array(N);
 /** Each unit's velocity, how briskly it answers (a factor on `ACCEL` and on the rhythm of its sway), and where it is in its sway. */
 const uvx = new Float32Array(N), uvy = new Float32Array(N), brisk = new Float32Array(N), swayAt = new Float32Array(N);
 const alive = new Uint8Array(N).fill(1);
 export const ucls = new Uint8Array(N);
-const units = Array.from({ length: N }, () => CLASSES[0]);
+const units: UnitClass[] = army.classes.flatMap((c, k) => Array.from({ length: army.counts[k] }, () => c));
+units.forEach((c, i) => (ucls[i] = army.classes.indexOf(c)));
 /** Each unit's spot at the goal. */
 export const spotX = new Float32Array(N), spotY = new Float32Array(N);
 const buckets = new BucketGrid(Math.ceil((W * CELL) / 32), Math.ceil((H * CELL) / 32), 32, N);
-/** Cells each unit's field of view reveals (rebuilt every step). */
-export const vis = new Uint8Array(W * H);
-const stamped = new Uint8Array(W * H);
 
 /** What a unit is doing: nothing, marching in the column, walking to its spot on its own, or standing on its spot. */
 const IDLE = 0, MARCH = 1, ARRIVE = 2, HOME = 3;
@@ -105,7 +90,6 @@ const marches: March[] = [];
 export let march: March | null = null;
 /** The map as the march system sees it. */
 let ground: GridGround;
-let crossingMode: CrossingMode | undefined;
 /** Per unit: the march it is in (index into `marches`, -1 = none), its rank, place in the rank, its offsets across and along the formation, and whether it is off its place this step. */
 const grp = new Int16Array(N).fill(-1), rowOf = new Int16Array(N), colOf = new Int16Array(N);
 const lat = new Float32Array(N), fwd = new Float32Array(N), apart = new Uint8Array(N);
@@ -149,12 +133,15 @@ let spotsDirty = false;
 
 const pathfinder = new LocalPathfinder(2000);
 
-/** New flow-field cache with this per-step search budget; a column on the march takes its route from it (`retake`). */
-export function setBudget(budget: number): void {
+/** Flow fields search this many cells per step: the whole map, so a field is ready the step it is asked for. */
+const BUDGET = 22000;
+
+/** New flow-field cache; a column on the march takes its route from it (`retake`). */
+function newFields(): void {
   // Layer 0 is the ground the army walks; layer 1 is the same map at one cost everywhere, for measuring ways
-  ff = new FlowFields(W, H, [{ cost, ...rules }, { cost: flat, ...rules }], { budget });
+  ff = new FlowFields(W, H, [{ cost, ...rules }, { cost: flat, ...rules }], { budget: BUDGET });
   const options = { w: W, h: H, cellSize: CELL, block, fields: ff, speed: (c: number) => (mud[c] ? MUD_SPEED : 1) };
-  ground = crossingMode && crossingMode !== 'cells' ? new CrossingGround(options, crossingMode) : new GridGround(options);
+  ground = new GridGround(options);
   ground.tick = tick;
   field = goalCell >= 0 ? ff.get(goalCell, 0, tick, () => Int32Array.of(goalCell)) : null;
   retake(true);
@@ -188,17 +175,6 @@ function noWay(x: number, y: number): boolean {
 
 function placeArmy(): void {
   const rng = new RNG(2024);
-  let i = 0;
-  for (let k = 0; k < CLASSES.length; k++) {
-    for (let j = 0; j < ARMY[k]; j++, i++) {
-      ucls[i] = k;
-      units[i] = CLASSES[k];
-      let c: number;
-      do c = rng.int(SPAWN[0], SPAWN[2]) + rng.int(SPAWN[1], SPAWN[3]) * W; while (block[c]);
-      ux[i] = spotX[i] = (c % W) * CELL + rng.range(2, CELL - 2);
-      uy[i] = spotY[i] = ((c / W) | 0) * CELL + rng.range(2, CELL - 2);
-    }
-  }
   for (let k = 0; k < N; k++) {
     brisk[k] = rng.range(0.7, 1.3);
     swayAt[k] = rng.range(0, Math.PI * 2);
@@ -215,35 +191,53 @@ function placeArmy(): void {
   planned = spotsDirty = stranded = false;
 }
 
-/** Start over on a preset map, with the army at its starting place. */
-export function loadMap(id: string, budget: number, comparison: CrossingMode = 'section', reverse = false, angle = -20): void {
-  crossingMode = id === 'crossing' ? comparison : undefined;
-  if (crossingMode) {
-    setCrossingAngle(angle);
-    tick = 0;
-    hasWay.fill(0);
-    wayAt.fill(-REPATH);
+/**
+ * Set every unit's spot to a formation about (x, y), facing (fx, fy), moved as little as it takes to keep even the
+ * widest rank inside the outer wall, with room for each member's body. A spot that still falls in a wall (the
+ * formation is too large for the open ground there) moves to the nearest open cell.
+ */
+function stand(x: number, y: number, fx: number, fy: number): void {
+  const formation = lineFormation(units, x, y, fx, fy, null, formationShape(shape, army.scale));
+  const fitAxis = (positions: Float32Array, size: number, out: Float32Array): void => {
+    let lo = -Infinity, hi = Infinity;
+    for (let i = 0; i < N; i++) {
+      lo = Math.max(lo, CELL + units[i].radius - positions[i]);
+      hi = Math.min(hi, (size - 1) * CELL - units[i].radius - positions[i]);
+    }
+    const shift = Math.max(lo, Math.min(hi, 0));
+    for (let i = 0; i < N; i++) out[i] = positions[i] + shift;
+  };
+  fitAxis(formation.sx, W, spotX);
+  fitAxis(formation.sy, H, spotY);
+  for (let i = 0; i < N; i++) {
+    if (block[cellAt(spotX[i], spotY[i])]) [spotX[i], spotY[i]] = center(nearestCell(W, H, cellAt(spotX[i], spotY[i]), 12, open));
   }
+}
+
+/** Where the army was placed by the last `loadMap`. */
+let standX = 0, standY = 0;
+
+/** Start over on a preset map, with the army standing in formation at its starting place, facing east, and no order. */
+export function loadMap(id: string): void {
   paintMap(id);
   placeArmy();
-  setBudget(budget);
-  if (crossingMode) {
-    const dx = reverse ? -crossingDX : crossingDX, dy = reverse ? -crossingDY : crossingDY;
-    const formation = lineFormation(units, (cx - 16 * dx) * CELL, (cy - 16 * dy) * CELL, dx, dy, null, formationShape(shape));
-    // Keep even the widest initial rank inside the outer wall, with room for each member's body.
-    const fitAxis = (positions: Float32Array, size: number, out: Float32Array): void => {
-      let lo = -Infinity, hi = Infinity;
-      for (let i = 0; i < N; i++) {
-        lo = Math.max(lo, CELL + units[i].radius - positions[i]);
-        hi = Math.min(hi, (size - 1) * CELL - units[i].radius - positions[i]);
-      }
-      const shift = Math.max(lo, Math.min(hi, 0));
-      for (let i = 0; i < N; i++) out[i] = positions[i] + shift;
-    };
-    fitAxis(formation.sx, W, ux);
-    fitAxis(formation.sy, H, uy);
-    order((cx + 16 * dx) * CELL, (cy + 16 * dy) * CELL, dx, dy);
-  }
+  newFields();
+  const [x, y] = MAPS.find(m => m.id === id)?.start ?? [(SPAWN[0] + SPAWN[2] + 1) / 2, (SPAWN[1] + SPAWN[3] + 1) / 2];
+  standX = x * CELL;
+  standY = y * CELL;
+  standAtStart();
+}
+
+/**
+ * Put every unit on its spot in the formation at the place `loadMap` chose, at rest. Units that would stand on the
+ * same open cell (their spots were in a wall) are pushed apart in the first steps.
+ */
+function standAtStart(): void {
+  stand(standX, standY, 1, 0);
+  ux.set(spotX);
+  uy.set(spotY);
+  uvx.fill(0);
+  uvy.fill(0);
 }
 
 /**
@@ -300,7 +294,7 @@ export function order(x: number, y: number, fx: number, fy: number): void {
       rawY[i] = gy + fx * lat[i] + fy * fwd[i];
     }
   } else {
-    const f = lineFormation(units, gx, gy, fx, fy, Array.from(units, (_, i) => ({ x: ux[i], y: uy[i] })), formationShape(shape));
+    const f = lineFormation(units, gx, gy, fx, fy, Array.from(units, (_, i) => ({ x: ux[i], y: uy[i] })), formationShape(shape, army.scale));
     rawX.set(f.sx);
     rawY.set(f.sy);
     goalWidth = f.width;
@@ -329,11 +323,17 @@ export function order(x: number, y: number, fx: number, fy: number): void {
   }
 }
 
-/** Change the army's formation. An army with an order forms up afresh in the new formation and carries the order out in it. */
+/**
+ * Change the army's formation. An army with an order forms up afresh in the new formation and carries the order out in
+ * it; one still standing where it was placed takes up the new formation there.
+ */
 export function setFormation(s: FormationShape): void {
   if (s === shape) return;
   shape = s;
-  if (goalCell < 0) return;
+  if (goalCell < 0) {
+    standAtStart();
+    return;
+  }
   if (march) march.alive = false;
   order(orderX, orderY, faceX, faceY);
 }
@@ -342,7 +342,7 @@ export function setFormation(s: FormationShape): void {
 const nearGoal = new Uint8Array(W * H);
 /** While spots are fitted: per cell the last spot set in it (-1 = none), and per spot the one set before it in the same cell. */
 const spotHead = new Int32Array(W * H), spotNext = new Int32Array(N);
-const MAX_RADIUS = Math.max(...CLASSES.map(c => c.radius));
+const MAX_RADIUS = Math.max(...army.classes.map(c => c.radius));
 
 /** While spots are fitted: the directions of the shortest way to the goal from every cell. */
 let ways: Uint8Array = new Uint8Array(0);
@@ -378,10 +378,8 @@ function reachable(c: number): boolean {
 }
 
 /** Whether a spot at (x, y) is on the map and on the goal's side of the walls. */
-const bodyFits = (i: number, x: number, y: number): boolean =>
-  !(ground instanceof CrossingGround) || ground.lineReach(x, y, x, y, units[i].radius) === 1;
-const fits = (i: number, x: number, y: number): boolean =>
-  x >= 0 && y >= 0 && x < W * CELL && y < H * CELL && bodyFits(i, x, y) && reachable(cellAt(x, y));
+const fits = (x: number, y: number): boolean =>
+  x >= 0 && y >= 0 && x < W * CELL && y < H * CELL && reachable(cellAt(x, y));
 
 /**
  * Set every unit's spot from the goal formation. A formation laid across a wall would send part of the army into or
@@ -406,7 +404,7 @@ function fitSpots(): void {
     if (score >= least) break;
     // Along the facing and across it, the goal stays within the block of ranks
     if (Math.abs(sx * goalFx + sy * goalFy) * CELL > goalDepth / 2 || Math.abs(sy * goalFx - sx * goalFy) * CELL > goalWidth / 2) continue;
-    for (let i = 0; i < N && score < least; i++) if (!fits(i, rawX[i] + sx * CELL, rawY[i] + sy * CELL)) score += MISFIT;
+    for (let i = 0; i < N && score < least; i++) if (!fits(rawX[i] + sx * CELL, rawY[i] + sy * CELL)) score += MISFIT;
     if (score < least) {
       least = score;
       ox = sx * CELL;
@@ -424,7 +422,7 @@ function fitSpots(): void {
   for (let i = 0; i < N; i++) {
     spotX[i] = rawX[i] + ox;
     spotY[i] = rawY[i] + oy;
-    if (fits(i, spotX[i], spotY[i])) put(i);
+    if (fits(spotX[i], spotY[i])) put(i);
     else moved.push(i);
   }
   // Nearest the goal first, so the moved spots fill up from the goal outwards
@@ -455,7 +453,7 @@ function fitSpots(): void {
     for (let k = 0; k < SPIRAL.length && !found; k += 2) {
       const a = SPIRAL[k], b = SPIRAL[k + 1];
       const cx = spotX[i] + (b * goalFx - a * goalFy) * reach, cy = spotY[i] + (b * goalFy + a * goalFx) * reach;
-      if (!fits(i, cx, cy) || !free(i, cx, cy)) continue;
+      if (!fits(cx, cy) || !free(i, cx, cy)) continue;
       x = cx;
       y = cy;
       found = true;
@@ -468,7 +466,7 @@ function fitSpots(): void {
       while (first < fill.length && taken[fill[first]]) first++;
       for (let k = first; k < fill.length && !found; k++) {
         const c = fill[k], [cx, cy] = center(c);
-        if (taken[c] || !bodyFits(i, cx, cy) || !free(i, cx, cy)) continue;
+        if (taken[c] || !free(i, cx, cy)) continue;
         taken[c] = 1;
         x = cx;
         y = cy;
@@ -516,7 +514,6 @@ function canEnter(a: number, b: number): boolean {
 }
 
 function canMove(i: number, x: number, y: number): boolean {
-  if (ground instanceof CrossingGround) return ground.lineReach(ux[i], uy[i], x, y, units[i].radius) === 1;
   return canEnter(cellAt(ux[i], uy[i]), cellAt(x, y));
 }
 
@@ -529,27 +526,12 @@ function tryMove(i: number, nx: number, ny: number): void {
   if (canMove(i, nx, ny)) {
     ux[i] = nx;
     uy[i] = ny;
-  } else if (ground instanceof CrossingGround) {
-    // Slide along the deck edge or the bank, whichever direction the body can still move.
-    const x = ux[i], y = uy[i];
-    const along = (nx - x) * crossingDX + (ny - y) * crossingDY;
-    const across = -(nx - x) * crossingDY + (ny - y) * crossingDX;
-    const lx = Math.fround(x + along * crossingDX), ly = Math.fround(y + along * crossingDY);
-    const sx = Math.fround(x - across * crossingDY), sy = Math.fround(y + across * crossingDX);
-    if (canMove(i, lx, ly)) {
-      ux[i] = lx;
-      uy[i] = ly;
-    } else if (canMove(i, sx, sy)) {
-      ux[i] = sx;
-      uy[i] = sy;
-    }
   } else if (canMove(i, nx, uy[i])) ux[i] = nx;
   else if (canMove(i, ux[i], ny)) uy[i] = ny;
 }
 
 /** Whether unit i can walk straight to (x, y). */
-const sees = (i: number, x: number, y: number): boolean => ground instanceof CrossingGround
-  ? ground.lineReach(ux[i], uy[i], x, y, units[i].radius) === 1 : lineReach(ux[i], uy[i], x, y, CELL, W, stuck) === 1;
+const sees = (i: number, x: number, y: number): boolean => lineReach(ux[i], uy[i], x, y, CELL, W, stuck) === 1;
 
 /** Unit i's speed on the ground it stands on, and the same when it keeps to the column's pace. */
 const speedOf = (i: number): number => units[i].speed * (mud[cellAt(ux[i], uy[i])] ? MUD_SPEED : 1);
@@ -587,7 +569,7 @@ function walk(i: number, x: number, y: number, sp: number): void {
   const top = sp / DT, v = Math.min(top, d / EASE + CREEP);
   // Along one axis: eased into the point's coordinate on it, so a slide does not carry the unit past the point
   const vx = Math.sign(dx) * Math.min(top, Math.abs(dx) / EASE + CREEP), vy = Math.sign(dy) * Math.min(top, Math.abs(dy) / EASE + CREEP);
-  if (ground instanceof CrossingGround || canMove(i, ux[i] + (dx / d) * v * DT, uy[i] + (dy / d) * v * DT)) drive(i, (dx / d) * v, (dy / d) * v);
+  if (canMove(i, ux[i] + (dx / d) * v * DT, uy[i] + (dy / d) * v * DT)) drive(i, (dx / d) * v, (dy / d) * v);
   else if (dx && canMove(i, ux[i] + vx * DT, uy[i])) drive(i, vx, 0);
   else if (dy && canMove(i, ux[i], uy[i] + vy * DT)) drive(i, 0, vy);
   else drive(i, 0, 0);
@@ -603,12 +585,10 @@ function seek(i: number, sp: number, tx = spotX[i], ty = spotY[i]): void {
     return;
   }
   const cell = cellAt(ux[i], uy[i]);
-  const from = ground instanceof CrossingGround && block[cell]
-    ? nearestCell(W, H, cell, 1, c => open(c) && sees(i, ...center(c))) : cell;
   if (tick - wayAt[i] >= REPATH || (hasWay[i] && Math.hypot(wayX[i] - ux[i], wayY[i] - uy[i]) < 2)) {
     wayAt[i] = tick;
     hasWay[i] = 0;
-    if (pathfinder.find(W, H, from, cellAt(tx, ty), DETOUR, stepRules)) {
+    if (pathfinder.find(W, H, cell, cellAt(tx, ty), DETOUR, stepRules)) {
       // The path runs from the spot back to the unit: head for the furthest cell in plain sight
       for (let k = 0; k < pathfinder.length && !hasWay[i]; k++) {
         const [x, y] = center(pathfinder.path[k]);
@@ -624,9 +604,8 @@ function seek(i: number, sp: number, tx = spotX[i], ty = spotY[i]): void {
     walk(i, wayX[i], wayY[i], sp);
     return;
   }
-  const dir = field ? field.dirs[from] : DIR_NONE;
-  if (cell !== from) walk(i, ...center(from), sp);
-  else if (dir !== DIR_NONE && dir !== DIR_HERE) walk(i, ...center(from + DIRX[dir] + DIRY[dir] * W), sp);
+  const dir = field ? field.dirs[cell] : DIR_NONE;
+  if (dir !== DIR_NONE && dir !== DIR_HERE) walk(i, ...center(cell + DIRX[dir] + DIRY[dir] * W), sp);
   else drive(i, 0, 0);
 }
 
@@ -783,14 +762,4 @@ export function step(): void {
     spotX[i] = ux[i];
     spotY[i] = uy[i];
   }
-  vis.fill(0);
-  stamped.fill(0);
-  for (let i = 0; i < N; i++) stampDisc(vis, stamped, W, H, (ux[i] / CELL) | 0, (uy[i] / CELL) | 0, units[i].sight);
-}
-
-// ---- Local A* ----
-/** The path from cell `start` to cell `goal` within `limit` cells (start first), or null. */
-export function localPath(start: number, goal: number, limit: number): number[] | null {
-  if (!pathfinder.find(W, H, start, goal, limit, stepRules)) return null;
-  return Array.from(pathfinder.path.subarray(0, pathfinder.length)).reverse();
 }

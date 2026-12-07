@@ -1,9 +1,7 @@
 /**
- * The demo map: a grid of walls and mud, the movement costs and wall-distance field derived from them, and the preset
- * maps. No DOM here.
+ * The demo map: a grid of walls and mud, the movement costs derived from them, and the preset maps. No DOM here.
  */
 import { chamferDistance, ringChain, stepCells } from '@pocketrts/grid';
-import { onBankOrDeck } from './crossing.js';
 import { RNG } from '@pocketrts/determinism';
 
 export const W = 72, H = 44, CELL = 16;
@@ -21,8 +19,6 @@ export const cost = new Uint16Array(W * H);
 export const flat = new Uint16Array(W * H);
 export const block = new Uint8Array(W * H);
 export const mud = new Uint8Array(W * H);
-/** Distance from each cell to the nearest wall, in cells. */
-export let dist: Float32Array = new Float32Array(W * H);
 
 /** The cells every preset keeps open, where the army starts: x0, y0, x1, y1. */
 export const SPAWN = [3, 3, 18, 26] as const;
@@ -41,9 +37,9 @@ export function setCell(x: number, y: number, kind: CellKind): void {
   mud[c] = k === 'mud' ? 1 : 0;
 }
 
-/** Recompute the distance field and the costs from walls and mud. */
+/** Recompute the costs from walls and mud. */
 export function refreshMap(): void {
-  dist = chamferDistance(block, W, H);
+  const dist = chamferDistance(block, W, H);
   for (let c = 0; c < W * H; c++) {
     flat[c] = block[c] ? 0 : COST_PLAIN;
     cost[c] = block[c] ? 0 : (mud[c] ? COST_MUD : COST_PLAIN) + (COST_NEAR[Math.round(dist[c]) - 1] ?? 0);
@@ -67,6 +63,8 @@ export interface MapPreset {
   id: string;
   name: string;
   paint(): void;
+  /** Where the army stands in formation, facing east, when the map is loaded, in cells; else the middle of the starting place. */
+  start?: readonly [number, number];
 }
 
 export const MAPS: readonly MapPreset[] = [
@@ -147,12 +145,43 @@ export const MAPS: readonly MapPreset[] = [
     },
   },
   {
-    id: 'crossing',
-    name: 'Diagonal crossing',
+    id: 'gates',
+    name: 'Several gates',
+    start: [13, 22],
     paint() {
-      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
-        if (!onBankOrDeck(x, y) || !onBankOrDeck(x + 1, y) || !onBankOrDeck(x, y + 1) || !onBankOrDeck(x + 1, y + 1)) setCell(x, y, 'wall');
-      }
+      // One wall with more gates than a column has use for, two and three cells wide and unevenly spaced: a column
+      // wider than a gate folds through the one on its route
+      rect(35, 1, 36, 42, 'wall');
+      for (const [y0, y1] of [[3, 4], [8, 10], [14, 15], [19, 21], [24, 26], [30, 31], [35, 37], [40, 41]]) rect(35, y0, 36, y1, 'plain');
+    },
+  },
+  {
+    id: 'streets',
+    name: 'Parallel streets',
+    start: [13, 20],
+    paint() {
+      // A block with four streets through it onto the same ground: a short one where the block is thin, a wide and a
+      // narrow one straight through, and one that dips south on its way, twice as long. The ground on either side
+      // is deep enough for the army to stand in column
+      rect(28, 15, 42, 42, 'wall');
+      rect(32, 1, 38, 14, 'wall');
+      rect(32, 7, 38, 9, 'plain');
+      rect(28, 18, 42, 21, 'plain');
+      rect(28, 27, 42, 28, 'plain');
+      rect(28, 33, 32, 35, 'plain');
+      rect(30, 33, 32, 41, 'plain');
+      rect(30, 39, 40, 41, 'plain');
+      rect(38, 33, 40, 41, 'plain');
+      rect(38, 33, 42, 35, 'plain');
+    },
+  },
+  {
+    id: 'pillars',
+    name: 'Pillars in the way',
+    start: [13, 22],
+    paint() {
+      // Pillars in open ground, one of them right on the route: a rank's wings pass a small one on either side
+      for (const [x, y] of [[31, 15], [31, 28], [35, 21], [39, 13], [39, 26], [43, 18], [43, 31]]) rect(x, y, x + 1, y + 1, 'wall');
     },
   },
   { id: 'open', name: 'Open field', paint() {} },
