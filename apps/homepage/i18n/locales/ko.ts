@@ -30,6 +30,7 @@ export default {
   "map": "강가의 전투",
   "mapAlt": "개울과 나무다리 옆 초원에서 파란 군대와 빨간 군대가 맞붙는 모습을 담은 픽셀 아트.",
   "showcase": "게임 소개",
+  "officialWebsite": "공식 웹사이트",
   "gamesLoading": "게임 목록을 불러오는 중…",
   "gamesUnavailable": "현재 게임 목록을 표시할 수 없습니다.",
   "visionTitle": "우리가 즐기고 싶은 RTS",

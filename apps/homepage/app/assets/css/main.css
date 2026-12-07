@@ -59,7 +59,7 @@ h1 em { font-style: normal; color: var(--lime) }
 :lang(zh) h1, :lang(ja) h1 { letter-spacing: -.055em; line-height: 1.12 }
 .hero-copy > p { font-size: clamp(16px, 1.35vw, 19px); line-height: 1.62; color: #bec6bb; max-width: 426px; text-wrap: pretty }
 .hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 25px; margin-top: 30px }
-.primary, .secondary, .project-link, .back { display: inline-flex; align-items: center; justify-content: center; gap: 10px; font-weight: 620; font-size: 14px }
+.primary, .secondary, .game-website, .back { display: inline-flex; align-items: center; justify-content: center; gap: 10px; font-weight: 620; font-size: 14px }
 .primary { background: var(--lime); border: 1px solid var(--lime); color: #182316; padding: 13px 18px; border-radius: 3px; transition: background .15s, transform .15s }
 .primary:hover { background: #ccffa0; transform: translateY(-2px) }
 .secondary { color: #e5e9dd; padding-block: 12px }
@@ -102,8 +102,11 @@ h2 { font-size: clamp(28px, 2.8vw, 42px); font-weight: 690; line-height: 1.15; l
 h3 { font-size: 24px; line-height: 1.2; font-weight: 680; letter-spacing: -.04em }
 .game-info h3 { font-size: clamp(27px,2.5vw,37px); margin: 10px 0 7px }
 .game-info p, .ideas p { font-size: 15px; color: #59635a; line-height: 1.65 }
-.project-link { margin-top: 17px; color: #355b37; border-bottom: 1px solid #a3bda0; padding-bottom: 2px; font-size: 13px }
-.project-link:hover { color: #172e19; border-color: currentColor }
+.game-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-block-start: 17px }
+.game-actions a { min-width: 0; max-width: 100% }
+.game-actions svg { flex: none }
+.game-website { border: 1px solid var(--line); border-radius: 3px; padding: 13px 18px; color: #355b37 }
+.game-website:hover { color: #172e19; border-color: currentColor }
 .vision { background: #e9eddf; border-top: 1px solid var(--line) }
 .ideas { display: grid; grid-template-columns: repeat(3,1fr); gap: 36px }
 .ideas article { border-top: 2px solid #abb9a3; padding: 20px 0 4px }
@@ -154,7 +157,7 @@ h3 { font-size: 24px; line-height: 1.2; font-weight: 680; letter-spacing: -.04em
 }
 html:lang(zh-TW) { font-family: 'Geist Variable', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif }
 html:is(:lang(ar), :lang(hi), :lang(th)) :is(h1, h2, h3, .genre, .status, figcaption) { line-height: 1.35; letter-spacing: normal }
-[dir=rtl] .primary svg { transform: scaleX(-1) }
+.primary:dir(rtl) svg, .game-website:dir(rtl) svg { transform: scaleX(-1) }
 @media (max-width: 380px) {
   .lang-button { gap: 4px; padding-inline: 4px }
   .lang-button > svg:first-child { display: none }

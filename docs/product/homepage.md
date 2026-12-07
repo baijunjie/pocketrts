@@ -71,7 +71,7 @@ Visitors can change their choice at any time in Analytics settings on any partic
 
 The hero pairs a pixel-art battle illustration and caption with the genre, headline, introduction and links to the game showcase and vision sections.
 
-- The **game showcase** displays cards in the configured order. Each card shows a game name, description and play link supplied by the game site. It also displays a status, screenshot, icon and logo when supplied. The artwork sits beside the details on wide screens and above them at widths of 780 px or less. The play link opens in a new tab.
+- The **game showcase** displays cards in the configured order. Each card shows the game's name and description, with buttons to play and visit its official website. The play button uses the game address supplied for the card's language. The official website button uses the configured game site root and is labeled in the portal's language. Both buttons open in new tabs. The card also displays a status, screenshot, icon and logo when supplied. The artwork sits beside the details on wide screens and above them at widths of 780 px or less.
 - **Vision** has three principles in order, each with a title and paragraph. They cover ease of play, phone controls and playing with friends.
 - The **FAQ** contains two questions about the portal. Each expands to show its answer.
 

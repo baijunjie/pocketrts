@@ -30,6 +30,7 @@ export default {
   "map": "Geçitte çarpışma",
   "mapAlt": "Piksel çiziminde mavi ve kırmızı ordular bir dere ve ahşap köprünün yanındaki çayırda çarpışıyor.",
   "showcase": "Oyunlarımız",
+  "officialWebsite": "Resmî web sitesi",
   "gamesLoading": "Oyunlar yükleniyor…",
   "gamesUnavailable": "Oyun listesi yüklenemedi.",
   "visionTitle": "Oynamak istediğimiz RTS",

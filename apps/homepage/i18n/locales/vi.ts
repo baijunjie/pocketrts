@@ -30,6 +30,7 @@ export default {
   "map": "Trận chiến bên suối",
   "mapAlt": "Trong tranh pixel, hai đội quân xanh và đỏ giao chiến trên bãi cỏ cạnh con suối và cây cầu gỗ.",
   "showcase": "Trò chơi của chúng tôi",
+  "officialWebsite": "Trang web chính thức",
   "gamesLoading": "Đang tải danh sách trò chơi…",
   "gamesUnavailable": "Hiện không thể hiển thị danh sách trò chơi.",
   "visionTitle": "Tựa game RTS chúng tôi muốn chơi",

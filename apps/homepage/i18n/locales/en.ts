@@ -22,6 +22,7 @@ export default {
   "browse": "Explore games", "readVision": "Our vision",
   "map": "Battle at the crossing", "mapAlt": "Blue and red armies clash in a meadow beside a stream and a wooden bridge, in pixel art.",
   "showcase": "Game showcase",
+  "officialWebsite": "Official website",
   "gamesLoading": "Loading games…",
   "gamesUnavailable": "The game list could not be loaded.",
   "visionTitle": "The RTS we want to play",

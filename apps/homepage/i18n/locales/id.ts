@@ -30,6 +30,7 @@ export default {
   "map": "Pertempuran di tepi sungai",
   "mapAlt": "Dalam seni piksel, pasukan biru dan merah bertempur di padang rumput dekat sungai kecil dan jembatan kayu.",
   "showcase": "Koleksi game",
+  "officialWebsite": "Situs resmi",
   "gamesLoading": "Memuat game…",
   "gamesUnavailable": "Daftar game tidak dapat dimuat.",
   "visionTitle": "RTS yang ingin kami mainkan",

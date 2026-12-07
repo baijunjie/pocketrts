@@ -30,6 +30,7 @@ export default {
   "map": "Bataille près du pont",
   "mapAlt": "En pixel art, deux armées, bleue et rouge, s’affrontent dans un pré près d’un ruisseau et d’un pont en bois.",
   "showcase": "Nos jeux",
+  "officialWebsite": "Site officiel",
   "gamesLoading": "Chargement des jeux…",
   "gamesUnavailable": "Impossible de charger la liste des jeux.",
   "visionTitle": "Le jeu de stratégie qui nous fait envie",

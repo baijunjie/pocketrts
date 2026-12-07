@@ -47,7 +47,16 @@ const games = computed(() => cards.value.flatMap(({ source, card }) => {
         <span v-if="game.copy.status" class="status"><i aria-hidden="true"/><span>{{ game.copy.status }}</span></span>
         <h3>{{ game.copy.name }}</h3>
         <p>{{ game.copy.description }}</p>
-        <a class="project-link" :href="game.copy.url" target="_blank" rel="noopener noreferrer"><span>{{ game.copy.playLabel }}</span> <PhArrowUpRight :size="16" weight="bold"/></a>
+        <div class="game-actions">
+          <a class="primary" :href="game.copy.url" target="_blank" rel="noopener noreferrer">
+            <span>{{ game.copy.playLabel }}</span>
+            <PhArrowUpRight :size="16" weight="bold" aria-hidden="true"/>
+          </a>
+          <a class="game-website" :href="game.source" :lang="locale" dir="auto" target="_blank" rel="noopener noreferrer">
+            <span>{{ t('officialWebsite') }}</span>
+            <PhArrowUpRight :size="16" weight="bold" aria-hidden="true"/>
+          </a>
+        </div>
       </div>
     </article>
   </section>

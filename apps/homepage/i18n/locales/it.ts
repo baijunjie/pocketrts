@@ -30,6 +30,7 @@ export default {
   "map": "Battaglia al guado",
   "mapAlt": "Due eserciti, uno blu e uno rosso, si scontrano in un prato accanto a un ruscello e a un ponte di legno, in pixel art.",
   "showcase": "I nostri giochi",
+  "officialWebsite": "Sito ufficiale",
   "gamesLoading": "Caricamento dei giochi…",
   "gamesUnavailable": "Impossibile caricare l’elenco dei giochi.",
   "visionTitle": "L’RTS che vorremmo giocare",

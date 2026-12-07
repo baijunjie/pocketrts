@@ -22,6 +22,7 @@ export default {
   "browse": "探索游戏", "readVision": "了解愿景",
   "map": "河畔交锋", "mapAlt": "像素画中，蓝红两军在溪流和木桥旁的草地上交锋。",
   "showcase": "游戏展区",
+  "officialWebsite": "官方网站",
   "gamesLoading": "正在加载游戏列表…",
   "gamesUnavailable": "暂时无法加载游戏列表。",
   "visionTitle": "我们想做的 RTS",

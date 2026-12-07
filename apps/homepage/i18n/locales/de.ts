@@ -30,6 +30,7 @@ export default {
   "map": "Gefecht am Fluss",
   "mapAlt": "Blaue und rote Truppen treffen in einer Pixelszene auf einer Wiese an einem Bach mit Holzbrücke aufeinander.",
   "showcase": "Unsere Spiele",
+  "officialWebsite": "Offizielle Website",
   "gamesLoading": "Spiele werden geladen …",
   "gamesUnavailable": "Die Spieleliste konnte nicht geladen werden.",
   "visionTitle": "So wollen wir RTS spielen",

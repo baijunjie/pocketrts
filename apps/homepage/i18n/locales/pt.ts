@@ -30,6 +30,7 @@ export default {
   "map": "Batalha na travessia",
   "mapAlt": "Em pixel art, os exércitos azul e vermelho se enfrentam em um campo ao lado de um riacho e uma ponte de madeira.",
   "showcase": "Nossos jogos",
+  "officialWebsite": "Site oficial",
   "gamesLoading": "Carregando jogos…",
   "gamesUnavailable": "Não foi possível carregar a lista de jogos.",
   "visionTitle": "O RTS que queremos jogar",

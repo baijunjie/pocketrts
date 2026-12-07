@@ -22,6 +22,7 @@ export default {
   "browse": "ゲームを見る", "readVision": "ビジョンを読む",
   "map": "川辺の攻防", "mapAlt": "小川と木の橋のそばの草原で、青と赤の両軍がぶつかり合うドット絵。",
   "showcase": "ゲーム紹介",
+  "officialWebsite": "公式サイト",
   "gamesLoading": "ゲーム一覧を読み込み中…",
   "gamesUnavailable": "現在、ゲーム一覧を表示できません。",
   "visionTitle": "私たちが遊びたい RTS",

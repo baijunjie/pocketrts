@@ -30,6 +30,7 @@ export default {
   "map": "河畔交鋒",
   "mapAlt": "像素畫中，藍紅兩軍在溪流和木橋旁的草地上交鋒。",
   "showcase": "遊戲專區",
+  "officialWebsite": "官方網站",
   "gamesLoading": "正在載入遊戲列表…",
   "gamesUnavailable": "暫時無法載入遊戲列表。",
   "visionTitle": "我們想玩的 RTS",

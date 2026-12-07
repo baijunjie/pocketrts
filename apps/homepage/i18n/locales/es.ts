@@ -30,6 +30,7 @@ export default {
   "map": "Batalla en el paso",
   "mapAlt": "Dos ejércitos, uno azul y otro rojo, se enfrentan en un prado junto a un arroyo y un puente de madera, en pixel art.",
   "showcase": "Nuestros juegos",
+  "officialWebsite": "Sitio oficial",
   "gamesLoading": "Cargando juegos…",
   "gamesUnavailable": "No se ha podido cargar la lista de juegos.",
   "visionTitle": "El RTS que queremos jugar",
