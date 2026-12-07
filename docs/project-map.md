@@ -6,7 +6,7 @@ Where the code lives and what each part is for. pnpm workspace (`pnpm-workspace.
 
 | Module | Responsibility |
 |---|---|
-| [`apps/homepage/`](../apps/homepage/README.md) | Nuxt site `@pocketrts/homepage` publishes the localized game homepage, package catalog, agent-readable copies, and the demos of the cataloged packages it builds to GitHub Pages. |
+| [`apps/homepage/`](../apps/homepage/README.md) | Nuxt site `@pocketrts/homepage` publishes the localized Pocket RTS portal, package catalog, agent-readable copies, and the demos of the cataloged packages it builds to GitHub Pages. |
 | [`apps/signal/`](../apps/signal/README.md) | Signaling service `@pocketrts/signal` manages per-game lobbies, room lists, room codes and WebRTC handshakes, with separate Node and Cloudflare Workers entry points. |
 | [`apps/netplay-demo/`](../apps/netplay-demo/README.md) | Vite playground for `@pocketrts/net`, with two players in one tab and a standalone entry point for each client. |
 | [`apps/lockstep-demo/`](../apps/lockstep-demo/README.md) | Static Vite page `@pocketrts/lockstep-demo` (port 5183) showing `@pocketrts/lockstep`: three simulated players on an in-memory network, no server. `src/sim.ts` is the network, the stand-in room layer and every package call, `src/world.ts` the deterministic world, `src/main.ts` the page. |

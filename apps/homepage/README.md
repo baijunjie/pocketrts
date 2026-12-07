@@ -23,7 +23,7 @@ On pushes to `main`, the [GitHub Pages workflow](../../.github/workflows/pages.y
 
 ## Public build settings
 
-The committed [`.env`](.env) supplies the official site's public settings. [`.env.example`](.env.example) describes each setting. Nuxt reads `NUXT_PUBLIC_GTAG_ID` and `NUXT_PUBLIC_ANALYTICS_COOKIE_DOMAIN` during generation. The official build uses the same Google Analytics Measurement ID as the featured game's site and shares consent under `pocketrts.com`. An empty domain or a host outside the configured domain uses a host-only cookie. The demo build script reads the signaling URL and Turnstile site key from the same file.
+The committed [`.env`](.env) supplies the official site's public settings. [`.env.example`](.env.example) describes each setting. Nuxt reads `NUXT_PUBLIC_GTAG_ID` and `NUXT_PUBLIC_ANALYTICS_COOKIE_DOMAIN` during generation. The official build uses the same Google Analytics Measurement ID as participating game sites and shares consent under `pocketrts.com`. An empty domain or a host outside the configured domain uses a host-only cookie. The demo build script reads the signaling URL and Turnstile site key from the same file.
 
 Shell variables override the file for a single build. When switching to a different signaling URL through the shell, also supply its Turnstile site key if it requires tickets. The [Worker secret example](../signal/.env.secret.example) lists the separate server credentials.
 
@@ -36,12 +36,13 @@ Shell variables override the file for a single build. When switching to a differ
 | `app/pages/404.vue` | English-only static 404 page, pre-rendered to `/404/` (outside the i18n routes) |
 | `app/error.vue` | Runtime error page; picks the language from the first path segment |
 | `app/layouts/default.vue` | Shared page frame: skip link, header, footer |
-| `app/components/` | `SiteHeader` (navigation and language picker), `BrandMark` (the logo, used in the header and footer), `BattleMap` (the hero illustration) and `GameShowcase` (the game showcase section) |
+| `app/components/` | `SiteHeader` (navigation and language picker), `BrandMark` (the logo, used in the header and footer), `BattleMap` (the hero illustration) and `GameShowcase` (loads and renders the game showcase from game sites) |
 | `app/composables/`, `app/plugins/` | Page metadata and structured data for both routes, plus the remembered-language cookie and the client plugin that restores it on the root URL |
 | `app/composables/useAnalyticsConsent.ts`, `app/plugins/analytics-consent.client.ts`, `app/components/AnalyticsConsent.vue` | Analytics consent state, client-side restoration, and the localized prompt |
 | `app/assets/css/main.css` | Shared site styles and homepage styles |
 | `shared/locales.ts` | The single list of supported languages and their URL helpers; language selection, the pre-rendered routes and the sitemap all derive from it |
-| `shared/site.ts` | Site identity (brand, origin, operator, the featured game entry), brand formatting helpers, and the ordered vision principles and FAQ items shared by the page, SEO data, and agent documents |
+| `shared/site.ts` | Site identity (brand, origin, operator), game-site root URLs in `site.gameSites`, brand formatting helpers, and the ordered vision principles and FAQ items shared by the page, SEO data, and agent documents |
+| `shared/game-card.ts` | Validates game-card resources and resolves links and media URLs against the game-site root |
 | `shared/packages.ts` | The package catalog: one entry per package with its demo association. The page, structured data and Markdown generator, `nuxt.config.ts` (`packageDemos`), `scripts/build-demos.mjs` (which demos get built) and `scripts/check-seo.py` (per-entry checks) all derive from it, so adding a package is one entry here plus its translation key and its icon in `app/pages/packages.vue`; the file stays flat with single-quoted values because the script and the check read it without Nuxt |
 | `i18n/locales/<code>.ts` | One translation object per language (navigation, accessibility labels, search and sharing metadata, page copy); `en.ts` defines the full set of keys |
 | `modules/agent-documents.ts` | Nuxt module that builds the Markdown pages, `llms.txt`, `llms-full*.txt` and `sitemap.md` from the translations and shared site and package data, and publishes them as static assets |

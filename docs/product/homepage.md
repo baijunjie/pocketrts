@@ -29,8 +29,8 @@ The Pocket RTS homepage (`apps/homepage`) is a static, multilingual site at http
 
 - The Portuguese homepage and catalog are at `/pt/` and `/pt/packages/`. The legacy paths `/pt-BR/` and `/pt-BR/packages/` redirect to the corresponding pages. With JavaScript enabled, the redirects retain query parameters and fragments.
 - Each localized page's `<html>` carries its language code; Arabic is laid out right to left, every other language left to right. The brand mark always stays left to right.
-- Every language has the full set of page text: the build fails if a language lacks any text the English version has, or has an empty one. The visible page, the metadata and the agent-readable documents all come from the same translations.
-- The homepage content, package descriptions and links are available in static HTML. Interactive demos require JavaScript.
+- Every language has the full set of built-in site text. The build fails if a language lacks a translation supplied in English or the translation is empty. The page, metadata and agent documents use the same site translations.
+- Site copy, package descriptions and their links are available in static HTML. Game cards and interactive demos require JavaScript.
 
 ## Choosing and remembering a language
 
@@ -71,16 +71,42 @@ Visitors can change their choice at any time in Analytics settings on any partic
 
 The hero pairs a pixel-art battle illustration and caption with the genre, headline, introduction and links to the game showcase and vision sections.
 
-- The **game showcase** features one game with a gameplay screenshot. The game's icon and English logo appear at the bottom left of the screenshot and load from the game's own site. The screenshot sits beside the game details on wide screens and above them at widths of 780 px or less. The card shows the game's playtesting status and introduces its gameplay and modes in the current language. The localized link to play opens the game in a new tab. The game entry in the [homepage configuration](../../apps/homepage/shared/site.ts) supplies the game name, play URL, icon URL and logo URL.
-- **Vision** ("The RTS we want to play"): three principles in this order, each with a title and a paragraph: easy to pick up, made for phones, better with friends.
-- The **FAQ** contains four questions, each expandable to show its answer.
+- The **game showcase** displays cards in the configured order. Each card shows a game name, description and play link supplied by the game site. It also displays a status, screenshot, icon and logo when supplied. The artwork sits beside the details on wide screens and above them at widths of 780 px or less. The play link opens in a new tab.
+- **Vision** has three principles in order, each with a title and paragraph. They cover ease of play, phone controls and playing with friends.
+- The **FAQ** contains two questions about the portal. Each expands to show its answer.
 
 | Topic | Answer |
 |-------|--------|
 | What Pocket RTS is | The hero's introduction text. |
-| Play modes | A player can face the computer solo or join a local network match of up to eight players. |
-| Starting army and reinforcements | Players start with a full army and gain regular reinforcements from captured sites. |
-| Winning a match | Losing all sites eliminates a side. The last remaining side or alliance wins. |
+| Where to learn about a game | The showcase introduces each game and links to its site for more details. |
+
+### Game site resource
+
+To list a game, add its site root URL, with a trailing slash, to the portal's `site.gameSites` configuration. Each game site publishes one public `game-card.json` at its root. The browser requests it when the homepage opens, omits credentials, and allows up to five seconds per request. For a cross-origin response, allow `https://pocketrts.com` with `Access-Control-Allow-Origin` or use `*`. Game sites can update their cards through this resource without a new portal build.
+
+```json
+{
+  "version": 1,
+  "defaultLocale": "en",
+  "locales": {
+    "en": {
+      "name": "Example RTS",
+      "description": "A real-time strategy game for the browser.",
+      "playLabel": "Play",
+      "url": "/play/",
+      "status": "Playtesting",
+      "imageAlt": "Two armies meet at a river crossing."
+    }
+  },
+  "image": { "src": "/images/gameplay.webp", "width": 960, "height": 540 },
+  "icon": { "src": "/images/icon.png", "width": 512, "height": 512 },
+  "logo": { "src": "/images/logo.webp", "width": 1280, "height": 266 }
+}
+```
+
+The card uses the entry that matches the portal's language code exactly, then falls back to `defaultLocale` if that entry is missing or invalid. A locale requires non-empty strings for `name`, `description`, `playLabel` and `url`. It may supply `status` and `imageAlt`; a screenshot without alternate text is treated as decorative. The shared `image`, `icon` and `logo` fields are optional. Each valid image has a `src` URL and positive integer dimensions in pixels. Relative `url` and `src` values resolve against the configured site root. URLs use HTTPS, or HTTP on the same origin when previewing an HTTP game site. Embedded URL credentials are rejected.
+
+The portal omits invalid optional artwork and skips an entire card when its resource fails to load, has an unsupported version, or lacks a valid default locale. The showcase shows a localized loading message while requests run and an unavailable message if none yields a card. With JavaScript disabled, it shows the unavailable message in static HTML.
 
 ## Open-source packages
 

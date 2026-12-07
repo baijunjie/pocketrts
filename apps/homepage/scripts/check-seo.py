@@ -125,6 +125,7 @@ for code, canonical in urls.items():
     assert "Canonical: " + canonical + "\n" in md and md in bundle and md in combined
     assert bundle.count("**Source:** ") == 2 and "**Source:** " + canonical + "\n" in bundle
     assert page.meta("description")[0] in bundle
+    assert page.select("section", id="games") and f"]({canonical}#games)" in md
     package_url = canonical + "packages/"
     package_md = asset(canonical + "packages.md").read_text().strip()
     package_page = Page(asset(package_url) / "index.html")
@@ -155,11 +156,10 @@ for code, canonical in urls.items():
         assert package_page.select("article", id=pkg["id"]) and "@pocketrts/" + pkg["id"] in package_md
     graph, = [json.loads(s)["@graph"] for s in page.chunks if s.startswith('{"@context"')]
     nodes = {node["@type"]: node for node in graph}
-    assert set(nodes) == {"Person", "WebSite", "FAQPage", "VideoGame"}
+    assert set(nodes) == {"Person", "WebSite", "FAQPage"}
     assert nodes["FAQPage"]["url"] == canonical and nodes["FAQPage"]["inLanguage"] == code
-    assert nodes["VideoGame"]["creativeWorkStatus"] == "Playtesting"
-    assert nodes["VideoGame"]["url"] in md
-    assert len(nodes["FAQPage"]["mainEntity"]) == len(page.select("summary")) == 4
+    assert "about" not in nodes["FAQPage"]
+    assert len(nodes["FAQPage"]["mainEntity"]) == len(page.select("summary")) == 2
     for item in nodes["FAQPage"]["mainEntity"]:
         for value in (item["name"], item["acceptedAnswer"]["text"]):
             assert value in md and value in page.chunks

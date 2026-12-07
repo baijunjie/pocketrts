@@ -18,14 +18,13 @@ Both localized pages are indexable. The 404 fallback and the load-error page are
 
 ## Structured data
 
-Each homepage embeds one JSON-LD graph (schema.org) with exactly four nodes:
+Each homepage embeds one JSON-LD graph (schema.org) with exactly three nodes.
 
 | Node | Content |
 |------|---------|
 | `Person` | The site operator: name, contact email, and the site's root URL. Shared by every language. |
 | `WebSite` | The language's homepage URL, the site name, the description and the language code; published by the `Person`. |
-| `FAQPage` | The homepage's URL, title, description and language. It is part of the `WebSite` and is about the `VideoGame`. Its main entity contains the four FAQ questions and their answers as shown on the page. It also lists the three vision principles in order as an item list named after the vision section. |
-| `VideoGame` | The game name and project website URL from the [homepage configuration](../../apps/homepage/shared/site.ts), and the status `Playtesting`. Shared by every language. |
+| `FAQPage` | The homepage's URL, title, description and language. It is part of the `WebSite`. Its main entity contains the two portal FAQ questions and their answers as shown on the page. It also lists the three vision principles in order as an item list named after the vision section. |
 
 The catalog graph contains the same `Person` and localized `WebSite` and a `CollectionPage` for the catalog. Its main entity is an `ItemList` with five entries, one per package, in display order. Each entry supplies its package name, position and URL with a fragment pointing to the corresponding card.
 
@@ -57,7 +56,7 @@ There is no `Disallow` line.
 
 ## Agent documents
 
-Plain-text documents for automated readers, generated from the same translations and section order as the visible page, so they always say what the page says.
+These plain-text documents use the portal's translations and section order. The homepage Markdown links to the live game showcase, which loads card content in a browser from each game site. See `docs/product/homepage.md` "Game site resource".
 
 | URL | Content |
 |-----|---------|
@@ -77,9 +76,9 @@ The homepage Markdown contains these sections in order, separated by blank lines
 1. `# <headline> <accent>`
 2. `Canonical: <homepage URL>`
 3. The introduction.
-4. `## <game showcase heading>`, `### <game name>`, the status, the gameplay introduction and the same localized link to play as the showcase card.
+4. `## <game showcase heading>` and a localized link to `#games` on the canonical homepage.
 5. `## <vision heading>`, then `### <principle>` and its paragraph for each of the three principles.
-6. `## <FAQ heading>`, then `### <question>` and its answer for each of the four questions.
+6. `## <FAQ heading>`, then `### <question>` and its answer for each of the two portal questions.
 
 The catalog Markdown includes the localized heading, canonical URL and introduction, followed by the five package names and their descriptions. Each entry links to npm, source code, the hosted demo and its local run instructions. The `@pocketrts/net` and `@pocketrts/lockstep` entries also carry their card's demo hint (see `docs/product/homepage.md` "Open-source packages").
 
@@ -92,7 +91,7 @@ The catalog Markdown includes the localized heading, canonical URL and introduct
 
 In English: the site header, then
 
-- **Notes** includes the introduction and a line with the featured game's name, status, gameplay introduction and link to play. It then lists each vision principle with its paragraph and each FAQ question with its answer.
+- **Notes** includes the introduction, each vision principle with its paragraph, and each portal FAQ question with its answer.
 - **Pages**: links to both English Markdown pages.
 - **Languages**: one line per language (English first) with its name, code and a link to its full-text file, plus, for every language but English, links to both of its Markdown pages.
 - **Indexes**: `/llms-full.txt` (all languages) and `/sitemap.md`.
@@ -105,7 +104,7 @@ Publishing (see `docs/product/homepage.md` "Publishing") deploys only if the gen
 - every homepage has the right language and direction, its own canonical URL, consistent Open Graph and Twitter fields, the alternate links described above, a distinct Open Graph locale, and an existing 1200 × 630 PNG share card;
 - every homepage links its Markdown page and `/llms.txt`, the Markdown page appears in its full-text file and in `/llms-full.txt`, and both indexes link it;
 - Both legacy Portuguese page URLs have a static redirect and canonical link to their corresponding pages. The legacy Portuguese agent documents and share card match the current assets byte for byte.
-- The homepage JSON-LD graph has exactly the four nodes above, with all four FAQ questions and answers matching the visible page and the Markdown page.
+- The homepage JSON-LD graph has exactly the three nodes above. Both FAQ questions and answers match the visible page and the Markdown page. The Markdown showcase link points to the localized homepage's `#games` section.
 - Every localized homepage and catalog links to the Pocket RTS GitHub repository.
 - each catalog has its canonical and alternate links and a Markdown copy in both bundles, and is checked against the package list in `docs/product/homepage.md` "Open-source packages": its collection has one item per package; every package has its card and its name in the catalog Markdown, exactly one link to its hosted demo that opens in a new tab, and a link to its local run instructions; every hosted demo link serves its entry scripts; and the catalog shows one demo hint per package that has one, each also appearing in its Markdown;
 - the 404 fallback and `/404/` are `noindex, nofollow` with no canonical, alternate links or structured data, and the 404 fallback has no scripts;

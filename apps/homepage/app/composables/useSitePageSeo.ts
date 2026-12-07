@@ -29,7 +29,6 @@ export function useSitePageSeo(page: 'home' | 'packages') {
     const current = active.value
     const identity = site.origin + '/#identity'
     const website = home.value + '#website'
-    const game = site.origin + '/#pocket-war'
     const graph = [
       { '@type': 'Person', '@id': identity, name: site.operator, email: site.email, url: site.origin + '/' },
       { '@type': 'WebSite', '@id': website, url: home.value, name: site.name,
@@ -37,7 +36,7 @@ export function useSitePageSeo(page: 'home' | 'packages') {
       ...(isHome ? [
         { '@type': 'FAQPage', '@id': canonical.value + '#webpage', url: canonical.value,
           name: title(), description: siteDescription(), inLanguage: current.code,
-          isPartOf: { '@id': website }, about: { '@id': game },
+          isPartOf: { '@id': website },
           mainEntity: questions.map(({ question, answer }) => ({
             '@type': 'Question', name: t(question, brand.value), acceptedAnswer: { '@type': 'Answer', text: t(answer) },
           })),
@@ -45,7 +44,6 @@ export function useSitePageSeo(page: 'home' | 'packages') {
             '@type': 'ListItem', position: i + 1, name: t(key),
           })) },
         },
-        { '@type': 'VideoGame', '@id': game, name: site.game.name, url: site.game.url, creativeWorkStatus: 'Playtesting' },
       ] : [{
         '@type': 'CollectionPage', '@id': canonical.value + '#webpage', url: canonical.value,
         name: title(), description: description(), inLanguage: current.code, isPartOf: { '@id': website },
