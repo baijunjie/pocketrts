@@ -26,7 +26,15 @@ export interface CameraRig {
   /** View size in screen units (the coordinates every screen position passed to the controller is in). */
   readonly width: number;
   readonly height: number;
-  /** The ground point under screen position `sx`, `sy`, for the camera as it is now. */
+  /**
+   * The ground point under screen position `sx`, `sy`, for the camera as it is now.
+   *
+   * The controller moves the camera by differences between results (or between a target and a result), so the result
+   * must vary smoothly with the screen position and shift with `x`, `y` as described above. Do not plug in a picking
+   * function that returns the first surface hit along the view ray: walls, roofs or bridge decks under the view give
+   * two nearby points on the same steep face (the camera barely moves) or one on a deck and one under it (the camera
+   * moves backwards). A horizontal plane through the camera's look-at point is the usual choice.
+   */
   toWorld(sx: number, sy: number): Point;
   /** Bring the camera back within the game's bounds (position, pitch range); called after every change. */
   clamp?(): void;

@@ -19,7 +19,7 @@ The controller reads and writes the game's `CameraRig` and holds no camera state
 | `yaw` (optional) | Read and written only with the `rotate` option. Adding to it must turn the ground on screen clockwise (on a y-down screen), as two fingers twisting clockwise do. |
 | `pitch` (optional) | Read and written only with the `tilt` option. Its range is the rig's to enforce in `clamp`. |
 | `width`, `height` | The view size in screen units (read-only). |
-| `toWorld(sx, sy)` | The ground point under screen position `sx`, `sy` for the camera as it is now. |
+| `toWorld(sx, sy)` | The ground point under screen position `sx`, `sy` for the camera as it is now. The result must vary smoothly with the screen position: the controller moves the camera by the difference between two results (pan, grab, anchored zooms, turns, tilts and pinches) or between a world target and a result (focus, following). A picking function that returns the first surface hit along the view ray does not qualify: over walls, roofs or bridge decks, panning stalls (both points on the same steep face) or runs backwards (one point on a deck, the other under it). A horizontal plane through the camera's look-at point meets the contract. |
 | `clamp()` (optional) | Brings the camera back within the game's bounds (position, pitch range). Called after every change the controller makes. |
 
 The controller keeps its anchors itself (see "Anchors"), so the rig may zoom, turn and tilt about any pivot — the view centre, a corner, anything. A fixed top-down camera and a turning, tilting 3D one work alike. Apart from taking the home orientation when it is made (see "Turn, tilt, orbit and reset"), the controller does not touch `yaw` or `pitch` without the option that enables it.
