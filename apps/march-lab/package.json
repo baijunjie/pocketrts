@@ -1,0 +1,27 @@
+{
+  "name": "@pocketrts/march-lab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Scenario lab for the column march of @pocketrts/grid: scripted scenarios run headless with motion metrics, a replay page with a metrics panel, and the recorded baseline",
+  "license": "MIT",
+  "author": "Junjie Bai <bjj19851010@gmail.com>",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "pnpm run typecheck && vite build",
+    "preview": "vite preview",
+    "test": "vitest run --config ../../vitest.shared.ts",
+    "baseline": "vitest run --config ../../vitest.shared.ts --mode baseline tests/baseline.test.ts",
+    "current": "vitest run --config ../../vitest.shared.ts --mode current tests/current.test.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@pocketrts/determinism": "workspace:*",
+    "@pocketrts/grid": "workspace:*",
+    "@pocketrts/grid-demo": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "vite": "7.3.8"
+  }
+}

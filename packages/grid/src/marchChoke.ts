@@ -4,9 +4,12 @@
  * direction of the cross-section. A place with an obstacle on one side only, or one that leaves the wing tip free
  * (the wings can pass round it), is not a narrow place. A long wall blocks its wing however thin it is, and where no
  * narrow place is found, what stands beside the route is still recorded, side by side, so that ranks keep clear of it.
- * Also how far the end of a rank reaches along its own line, and how it stays on the end of a wall it wheels round.
+ * Scattered obstacles (single trees, boulders, pillars) are porous ground that every ray here passes through: only a
+ * passage bounded by continuous obstacles narrows the column. Also how far the end of a rank reaches along its own
+ * line, and how it stays on the end of a wall it wheels round.
  */
 import { dmath, smooth } from '@pocketrts/determinism';
+import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
 import type { March, MarchGround, MarchRules } from './marchTypes.js';
 
 /** The four directions a cross-section is looked for in (east–west, the two diagonals, north–south), two numbers each. */
@@ -85,6 +88,407 @@ function rayHit(gr: MarchGround, x: number, y: number, dx: number, dy: number, m
   }
 }
 
+/** Scratch for `porousCell`: a stamp per cell of the window searched, and the cells still to visit. */
+let SEEN = new Int32Array(0), STAMP = 0, QUEUE = new Int32Array(0);
+
+/**
+ * Whether the solid cell (cx, cy) belongs to porous ground for the column: something it passes on both sides, its
+ * members each by the side nearest them, rather than something that bounds its way. The obstacle is the solid cells
+ * joined to this one (diagonal neighbours included); it is porous when it is narrower than the column marches wide
+ * (`March.width`) both ways and does not join the map's edge or anything longer: a tree, a rock, a pillar, and the
+ * piece of wall between two gates. The lane lies over it, and the column keeps its lane: what lies in its way then
+ * splits the one way into several, as the trees of a forest do, and gates within the column's width are gone through
+ * side by side. Anything as wide as the column or wider bounds the lane, and the column goes round it, or through
+ * the one opening on its route, as a whole. A single cell is porous for the narrowest column too.
+ */
+export function porousCell(gr: MarchGround, g: March, cx: number, cy: number): boolean {
+  // The search keeps within a window of the obstacle's largest size either way: reaching the window's edge, or
+  // spreading further than that in all, the obstacle is too large
+  const n = Math.max(1, Math.ceil(g.width / gr.cellSize - 1e-9) - 1), side = 2 * n + 1, size = side * side;
+  if (SEEN.length < size) {
+    SEEN = new Int32Array(size);
+    QUEUE = new Int32Array(size);
+  }
+  if (++STAMP === 0x7fffffff) {
+    SEEN.fill(0);
+    STAMP = 1;
+  }
+  let x0 = cx, x1 = cx, y0 = cy, y1 = cy, head = 0, tail = 0, id = cy * gr.w + cx;
+  SEEN[n * side + n] = STAMP;
+  QUEUE[tail++] = n * side + n;
+  while (head < tail) {
+    const q = QUEUE[head++], qx = (q % side) - n, qy = ((q / side) | 0) - n;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!(dx || dy)) continue;
+        const wx = qx + dx, wy = qy + dy, inside = wx >= -n && wx <= n && wy >= -n && wy <= n;
+        if (inside && SEEN[(wy + n) * side + wx + n] === STAMP) continue;
+        const x = cx + wx, y = cy + wy;
+        if (x < 0 || y < 0 || x >= gr.w || y >= gr.h) return false;
+        if (!gr.solid(y * gr.w + x)) continue;
+        if (!inside) return false;
+        SEEN[(wy + n) * side + wx + n] = STAMP;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        if (x1 - x0 >= n || y1 - y0 >= n) return false;
+        if (y * gr.w + x < id) id = y * gr.w + x;
+        QUEUE[tail++] = (wy + n) * side + wx + n;
+      }
+    }
+  }
+  // (one the column cannot pass on both sides bounds its way like anything larger)
+  if (tail > 1 && barred(g, id)) return false;
+  PORE_CELLS = tail;
+  PORE_SIDE = side;
+  return true;
+}
+
+/** Per march: the obstacles narrower than the column that it still cannot pass on both sides (`bar`), by their lowest cell, for the goal and the flow field they were found with. */
+const BARRED = new WeakMap<March, { cell: number; version: number; ids: Set<number> }>();
+
+/** Whether the obstacle whose lowest cell is `id` was found to bound the march's way (`bar`). */
+function barred(g: March, id: number): boolean {
+  const b = BARRED.get(g);
+  return !!b && b.cell === g.destCell && b.version === (g.field ? g.field.version : -1) && b.ids.has(id);
+}
+
+/**
+ * The obstacle whose lowest cell is `id` bounds the march's way from now on, small as it is: one of its sides is no
+ * way on for the column (`wayBeyond`), so nobody has the shorter way round by that side and the whole column passes
+ * on the other, as round a wall end. Holds for the march's goal and flow field as they are.
+ */
+function bar(g: March, id: number): void {
+  const version = g.field ? g.field.version : -1;
+  let b = BARRED.get(g);
+  if (!b || b.cell !== g.destCell || b.version !== version) BARRED.set(g, b = { cell: g.destCell, version, ids: new Set() });
+  if (!b.ids.has(id)) {
+    BAR_NEW.add(g);
+    BARS++;
+  }
+  b.ids.add(id);
+}
+
+/** Whether `bar` has barred an obstacle for march g since this was last asked: what was measured through that obstacle before no longer holds. */
+export function barredNew(g: March): boolean {
+  return BAR_NEW.delete(g);
+}
+
+/** The marches `bar` has barred an obstacle for since `barredNew` was last asked. Kept per march, so that what one march found never reaches another, nor a march of another simulation. */
+const BAR_NEW = new WeakSet<March>();
+
+/**
+ * Forget what was found for march g (`bar`, `barredNew`, `wayBeyond`): called when a march is set going, which may
+ * reuse a march that has ended. Its keys (goal cell, flow field version, obstacle) can recur in the new march, which
+ * must find everything afresh, as a new march would, so that the same orders give the same bits however the marches
+ * were handed out.
+ */
+export function forgetMarch(g: March): void {
+  BARRED.delete(g);
+  BAR_NEW.delete(g);
+  BEYOND.delete(g);
+}
+
+/** Set by `porousCell` when it returns true: how many cells the obstacle has (they are the first of `QUEUE`), and the side of the window they are numbered in. */
+let PORE_CELLS = 0, PORE_SIDE = 1;
+
+/** The most obstacles `gapsAt` tells of on one side. */
+export const GAPS_MAX = 3;
+/**
+ * Result of `gapsAt`: how many obstacles, and per obstacle the stretch of the line it covers (`a` to `b`, distances
+ * from the point), the middle of the whole obstacle measured along the line (`m`: a member standing nearer the point
+ * than that has the shorter way round on this side of it, one further out on the far side), and a number that tells
+ * the obstacle from others (`id`), and how wide the free ground beyond it is, up to the next obstacle of any kind or
+ * the end of the line (`free`; none where the far side is no way on, see `wayBeyond`). `beside` tells whether the point is level with the
+ * obstacle (the obstacle reaches both ahead of the line and behind it), not before or behind it, where the line only
+ * runs along its face. `end` is where the line
+ * ended: at an obstacle that bounds the way there (`wall`), or where it was followed to.
+ */
+export const GAPS = { n: 0, end: 0, wall: false, a: new Float64Array(GAPS_MAX), b: new Float64Array(GAPS_MAX), m: new Float64Array(GAPS_MAX), id: new Float64Array(GAPS_MAX), free: new Float64Array(GAPS_MAX), beside: new Uint8Array(GAPS_MAX) };
+
+/**
+ * What `wayBeyond` found per march, by goal, flow field and obstacle, at most `BEYOND_MAX` of them. Kept on the march
+ * itself: the keys (a goal cell, a flow field's version, an obstacle's lowest cell) are the same on another map or in
+ * another simulation, which must not read what this one found, nor have it forgotten sooner.
+ */
+const BEYOND = new WeakMap<March, Map<string, number>>();
+const BEYOND_MAX = 4096;
+
+/** For `wayBeyond`: how wide the passage through the free cell (cx, cy) is, the least over the four directions a line of free cells through it runs in, no more than `cap`. */
+function passage(gr: MarchGround, cx: number, cy: number, cap: number): number {
+  const T = gr.cellSize;
+  let least = cap;
+  for (let a = 0; a < 4; a++) {
+    const ax = a === 1 ? 0 : 1, ay = a === 0 ? 0 : a === 3 ? -1 : 1, unit = a < 2 ? T : T * Math.SQRT2, most = Math.ceil(cap / unit);
+    let run = 1;
+    for (let sg = -1; sg <= 1; sg += 2) for (let k = 1; run < most && !solidCell(gr, cx + sg * k * ax, cy + sg * k * ay); k++) run++;
+    if (run * unit < least) least = run * unit;
+  }
+  return least;
+}
+
+/**
+ * How wide a way on the far side of an obstacle is for the column, at the most (Infinity: as wide as it looks along
+ * the line that met it; 0: none). From the point (px, py) beyond the obstacle the goal's flow field is followed
+ * until it is past the obstacle (further along the heading (hx, hy) than `fore`, measured from (x, y)): the far side
+ * is a way where that leads on past the obstacle on its far side, not back round its rear end (behind `aft`) to
+ * the side the column is on, and it is as wide as the narrowest place on that stretch: a line across the trail does
+ * not see a rock further on that leaves only a slit. Found once per obstacle (`id`), side and goal, so that it is
+ * the same all along the trail.
+ */
+function wayBeyond(gr: MarchGround, g: March, x: number, y: number, px: number, py: number, hx: number, hy: number, aft: number, fore: number, cells: number, id: number, side: number): number {
+  const f = g.field;
+  if (!f || f.pending) return Infinity;
+  let mine = BEYOND.get(g);
+  if (!mine) BEYOND.set(g, mine = new Map());
+  const key = `${g.destCell}:${f.version}:${id}:${side}`, known = mine.get(key);
+  if (known !== undefined) return known;
+  const T = gr.cellSize;
+  let wide = Infinity, cx = Math.floor(px / T), cy = Math.floor(py / T);
+  for (let k = 0; ; k++) {
+    const along = ((cx + 0.5) * T - x) * hx + ((cy + 0.5) * T - y) * hy;
+    if (along > fore + T / 2) break;
+    if (k > 3 * cells + 6 || along < aft - T || solidCell(gr, cx, cy)) {
+      wide = 0;
+      break;
+    }
+    const d = f.dirs[cy * gr.w + cx], w = passage(gr, cx, cy, g.width);
+    if (w < wide) wide = w;
+    if (d === DIR_HERE) break;
+    if (d === DIR_NONE) {
+      wide = 0;
+      break;
+    }
+    cx += DIRX[d];
+    cy += DIRY[d];
+  }
+  if (wide >= g.width) wide = Infinity;
+  if (mine.size > BEYOND_MAX) mine.clear();
+  mine.set(key, wide);
+  return wide;
+}
+
+/**
+ * The obstacles of porous ground (`porousCell`) that the line from (x, y) along the unit vector (dx, dy) crosses
+ * within `reach`, short of the first continuous obstacle, into `GAPS`: what the column passes on both sides and its
+ * ranks part round. An obstacle of a single cell (a tree) is left out: the members whose places it lies under step
+ * round it and the rank stays as it is. A way beyond an obstacle narrower than two cells' worth (twice `chokeMin`,
+ * half the column's width at the most) is no way for a block of the column: the obstacle then bounds the column's
+ * way from now on (`bar`), and is not among those the line crosses the next time. (hx, hy) is the heading there.
+ */
+export function gapsAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, dx: number, dy: number, hx: number, hy: number, reach: number): void {
+  const T = gr.cellSize;
+  GAPS.n = 0;
+  // (the line is followed a column's width further than obstacles are taken from, to tell how wide the way beyond
+  // the outermost of them is)
+  const most = reach + g.width;
+  GAPS.end = most;
+  GAPS.wall = false;
+  let s = 0;
+  for (let guard = 0; guard < 256 && s < most; guard++) {
+    const d = rayHit(gr, x + dx * s, y + dy * s, dx, dy, most - s);
+    if (d < 0) break;
+    if (s + d > reach && !GAPS.n) {
+      GAPS.end = reach;
+      break;
+    }
+    const cx = HIT_X, cy = HIT_Y;
+    if (!porousCell(gr, g, cx, cy)) {
+      GAPS.end = s + d;
+      GAPS.wall = true;
+      break;
+    }
+    const px = x + dx * (s + d), py = y + dy * (s + d);
+    const ex = dx > 0 ? ((cx + 1) * T - px) / dx : dx < 0 ? (cx * T - px) / dx : Infinity;
+    const ey = dy > 0 ? ((cy + 1) * T - py) / dy : dy < 0 ? (cy * T - py) / dy : Infinity;
+    const from = s + d, to = from + (ex < ey ? ex : ey);
+    s = to + T * 1e-6;
+    if (PORE_CELLS < 2) continue;
+    // The whole obstacle along the line: the corners of its cells furthest either way, and its lowest cell
+    const n = (PORE_SIDE - 1) / 2;
+    let lo = Infinity, hi = -Infinity, id = Infinity, fore = -Infinity, aft = Infinity, x0 = cx, x1 = cx, y0 = cy, y1 = cy;
+    for (let k = 0; k < PORE_CELLS; k++) {
+      const q = QUEUE[k], qx = cx + (q % PORE_SIDE) - n, qy = cy + ((q / PORE_SIDE) | 0) - n;
+      if (qy * gr.w + qx < id) id = qy * gr.w + qx;
+      if (qx < x0) x0 = qx;
+      if (qx > x1) x1 = qx;
+      if (qy < y0) y0 = qy;
+      if (qy > y1) y1 = qy;
+      const p = (qx * T - x) * dx + (qy * T - y) * dy, ax = dx * T, ay = dy * T;
+      const p0 = p + (ax < 0 ? ax : 0) + (ay < 0 ? ay : 0), p1 = p + (ax > 0 ? ax : 0) + (ay > 0 ? ay : 0);
+      if (p0 < lo) lo = p0;
+      if (p1 > hi) hi = p1;
+      // (along the heading: how far the obstacle reaches ahead of the point and behind it)
+      const t = (qx * T - x) * hx + (qy * T - y) * hy, bx = hx * T, by = hy * T;
+      const t0 = t + (bx < 0 ? bx : 0) + (by < 0 ? by : 0), t1 = t + (bx > 0 ? bx : 0) + (by > 0 ? by : 0);
+      if (t0 < aft) aft = t0;
+      if (t1 > fore) fore = t1;
+    }
+    const last = GAPS.n - 1;
+    // (the same obstacle again, however far out: its stretch is all of it that the line crosses)
+    if (last >= 0 && GAPS.id[last] === id) {
+      GAPS.b[last] = to;
+      continue;
+    }
+    // (another one beyond where obstacles are taken from: it bounds the way beyond the last)
+    if (from > reach || GAPS.n >= GAPS_MAX) {
+      GAPS.end = from;
+      GAPS.wall = from > reach;
+      break;
+    }
+    GAPS.a[GAPS.n] = from;
+    GAPS.b[GAPS.n] = to;
+    GAPS.m[GAPS.n] = (lo + hi) / 2;
+    GAP_AFT[GAPS.n] = aft;
+    GAP_FORE[GAPS.n] = fore;
+    GAP_CELLS[GAPS.n] = (x1 - x0 > y1 - y0 ? x1 - x0 : y1 - y0) + 1;
+    GAPS.beside[GAPS.n] = aft < -T / 4 && fore > T / 4 ? 1 : 0;
+    GAPS.id[GAPS.n++] = id;
+  }
+  const least = 2 * M.chokeMin < g.width / 2 ? 2 * M.chokeMin : g.width / 2, side = dx > 0 || (dx === 0 && dy > 0) ? 1 : 0;
+  for (let i = 0; i < GAPS.n; i++) {
+    const next = i + 1 < GAPS.n ? GAPS.a[i + 1] : GAPS.end;
+    let free = next > GAPS.b[i] ? next - GAPS.b[i] : 0;
+    if (free > 0) {
+      // (from the middle of the way beyond it, within the column's width of the obstacle)
+      const at = GAPS.b[i] + (free < g.width ? free : g.width) / 2, wide = wayBeyond(gr, g, x, y, x + dx * at, y + dy * at, hx, hy, GAP_AFT[i], GAP_FORE[i], GAP_CELLS[i], GAPS.id[i], side);
+      if (wide < free) free = wide;
+    }
+    GAPS.free[i] = free < least - T * 1e-3 ? 0 : free;
+    if (GAPS.free[i] <= 0 && g.field && !g.field.pending) bar(g, GAPS.id[i]);
+  }
+}
+
+/** Scratch for `gapsAt`, per obstacle: how far it reaches behind the point and ahead of it along the heading, and how many cells long it is. */
+const GAP_AFT = new Float64Array(GAPS_MAX), GAP_FORE = new Float64Array(GAPS_MAX), GAP_CELLS = new Int32Array(GAPS_MAX);
+
+/**
+ * Distance from (x, y) along the unit vector (dx, dy) to the first solid cell of a continuous obstacle, passing
+ * through porous ground (`porousCell`); −1 when there is none within `max`. `HIT_X`, `HIT_Y` are then that cell.
+ */
+function wallHit(gr: MarchGround, g: March, x: number, y: number, dx: number, dy: number, max: number): number {
+  const T = gr.cellSize;
+  let s = 0;
+  for (let guard = 0; guard < 256; guard++) {
+    const d = rayHit(gr, x + dx * s, y + dy * s, dx, dy, max - s);
+    if (d < 0) return -1;
+    if (!porousCell(gr, g, HIT_X, HIT_Y)) return s + d;
+    // On through the porous cell: from where the ray enters it to where it leaves it
+    const px = x + dx * (s + d), py = y + dy * (s + d);
+    const ex = dx > 0 ? ((HIT_X + 1) * T - px) / dx : dx < 0 ? (HIT_X * T - px) / dx : Infinity;
+    const ey = dy > 0 ? ((HIT_Y + 1) * T - py) / dy : dy < 0 ? (HIT_Y * T - py) / dy : Infinity;
+    s += d + (ex < ey ? ex : ey) + T * 1e-6;
+    if (s >= max) return -1;
+  }
+  return -1;
+}
+
+/**
+ * What `porousCell` answered per cell, for `besideWalk`, which looks at the same cells many times over as the probe
+ * walks on: valid for one walk of the probe (`porousWalk`), and only while the march, its width, its goal, its flow
+ * field and the obstacles barred for it (`bar`) stay as they were. The ground does not change while the probe walks.
+ */
+let PORE_KNOWN = new Int32Array(0), PORE_WAS = new Uint8Array(0), PORE_STAMP = 0;
+let PORE_G: March | null = null, PORE_GR: MarchGround | null = null, PORE_FIELD: unknown = null;
+let PORE_WIDTH = -1, PORE_DEST = -1, PORE_VERSION = -1, PORE_BARS = -1;
+/** Raised by `bar` whenever an obstacle is barred: what `porousCell` answered before may no longer hold. */
+let BARS = 0;
+
+/** Scratch for `besideWalk`: a stamp per map cell it has looked at in this call. */
+let WALK_SEEN = new Int32Array(0), WALK_STAMP = 0;
+
+/** A new walk of the probe: forget what `porousCell` answered (`porousKnown`). */
+export function porousWalk(): void {
+  PORE_G = null;
+}
+
+/** For `besideWalk`: what `porousKnown` remembers holds for march g on gr, or it is forgotten. */
+function porousFor(gr: MarchGround, g: March): void {
+  const f = g.field, version = f ? f.version : -1;
+  if (PORE_G === g && PORE_GR === gr && PORE_FIELD === f && PORE_WIDTH === g.width && PORE_DEST === g.destCell && PORE_VERSION === version && PORE_BARS === BARS) return;
+  PORE_G = g;
+  PORE_GR = gr;
+  PORE_FIELD = f;
+  PORE_WIDTH = g.width;
+  PORE_DEST = g.destCell;
+  PORE_VERSION = version;
+  PORE_BARS = BARS;
+  const n = gr.w * gr.h;
+  if (PORE_KNOWN.length < n) {
+    PORE_KNOWN = new Int32Array(n);
+    PORE_WAS = new Uint8Array(n);
+    PORE_STAMP = 0;
+  }
+  if (++PORE_STAMP === 0x7fffffff) {
+    PORE_KNOWN.fill(0);
+    PORE_STAMP = 1;
+  }
+}
+
+/** `porousCell` of the cell (cx, cy) on the map, remembered for the walk (see `porousFor`). */
+function porousKnown(gr: MarchGround, g: March, cx: number, cy: number): boolean {
+  const c = cy * gr.w + cx;
+  if (PORE_KNOWN[c] === PORE_STAMP) return PORE_WAS[c] === 1;
+  const was = porousCell(gr, g, cx, cy);
+  PORE_KNOWN[c] = PORE_STAMP;
+  PORE_WAS[c] = was ? 1 : 0;
+  return was;
+}
+
+/** Result of `besideWalk`: how far the walk has to turn to the right, and to the left, to keep clear of what stands beside it (radians, 0: nothing there). */
+export const BESIDE = { right: 0, left: 0, both: false };
+
+/**
+ * What stands beside the straight walk from (x, y) along the unit vector (dx, dy) for `len`, nearer than `clear` to
+ * its line and ahead of its start: for each side the turn that takes the walk past it at `clear`, into `BESIDE`
+ * (an obstacle on the left asks for a turn to the right). Of an obstacle the start is already nearer to than `clear`,
+ * the turn is the one that brings the walk no nearer. Only continuous obstacles count: porous ground (`porousCell`)
+ * lies under the column's lane. `BESIDE.both` is whether anything solid, porous or not, stands that near on both sides,
+ * counting what the start has passed by less than `clear` as well (the jambs of a gate it has just come through).
+ */
+export function besideWalk(gr: MarchGround, g: March, x: number, y: number, dx: number, dy: number, len: number, clear: number): void {
+  porousFor(gr, g);
+  const T = gr.cellSize, half = T / 2, n = Math.ceil(clear / half), mw = gr.w, mh = gr.h;
+  let right = 0, left = 0, onLeft = false, onRight = false;
+  // (the samples are half a cell apart, so most cells are met several times: what a cell adds depends on the cell
+  // alone, and it is looked at only the first time)
+  if (++WALK_STAMP === 0x7fffffff) {
+    WALK_SEEN.fill(0);
+    WALK_STAMP = 1;
+  }
+  if (WALK_SEEN.length < mw * mh) WALK_SEEN = new Int32Array(mw * mh);
+  for (let s = -clear; s <= len; s += half) {
+    const sx = x + dx * s, sy = y + dy * s;
+    for (let k = -n; k <= n; k++) {
+      const cx = Math.floor((sx - dy * k * half) / T), cy = Math.floor((sy + dx * k * half) / T);
+      if (cx >= 0 && cy >= 0 && cx < mw && cy < mh) {
+        const c = cy * mw + cx;
+        if (WALK_SEEN[c] === WALK_STAMP) continue;
+        WALK_SEEN[c] = WALK_STAMP;
+      }
+      // (the point of the cell nearest the walk's start)
+      const qx = (x < cx * T ? cx * T : x > (cx + 1) * T ? (cx + 1) * T : x) - x, qy = (y < cy * T ? cy * T : y > (cy + 1) * T ? (cy + 1) * T : y) - y;
+      const along = qx * dx + qy * dy, off = qx * dy - qy * dx, side = off < 0 ? -off : off;
+      if (along <= -clear || side >= clear || !solidCell(gr, cx, cy)) continue;
+      // (off > 0: the point lies to the left of the walk, y pointing down)
+      if (off > 0) onLeft = true;
+      else onRight = true;
+      if (along <= 0) continue;
+      if (cx >= 0 && cy >= 0 && cx < gr.w && cy < gr.h && porousKnown(gr, g, cx, cy)) continue;
+      const far = Math.sqrt(along * along + side * side);
+      // (the tangent from the start to the circle of `clear` about the point, against the direction to the point)
+      const turn = (far > clear ? dmath.atan2(clear, Math.sqrt(far * far - clear * clear)) : Math.PI / 2) - dmath.atan2(side, along);
+      if (off > 0) {
+        if (turn > right) right = turn;
+      } else if (turn > left) left = turn;
+    }
+  }
+  BESIDE.right = right;
+  BESIDE.left = left;
+  BESIDE.both = onLeft && onRight;
+}
+
 /**
  * Distance from the trail point (x, y) along (dx, dy) to an obstacle; −1 when the obstacle does not block this whole
  * wing: it must run on from where it was hit out to the wing tip (half the column's width, at least `chokeMin`).
@@ -95,7 +499,7 @@ function rayHit(gr: MarchGround, x: number, y: number, dx: number, dy: number, m
  */
 function wallAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, dx: number, dy: number): number {
   const T = gr.cellSize;
-  const d = rayHit(gr, x, y, dx, dy, g.width);
+  const d = wallHit(gr, g, x, y, dx, dy, g.width);
   if (d < 0) return -1;
   const run = Math.max(M.chokeMin, g.width / 2 - d);
   for (let k = T / 4; k <= run; k += T / 2) {
@@ -175,7 +579,7 @@ export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: 
   if (CHOKE.has) return;
   // Without a narrow place, whatever stands within the column's width square to the travel
   // still counts on its own side: no direction of a narrow place goes with it, so ranks stay square to their heading
-  const dr = rayHit(gr, x, y, -ty, tx, g.width), dl = rayHit(gr, x, y, ty, -tx, g.width);
+  const dr = wallHit(gr, g, x, y, -ty, tx, g.width), dl = wallHit(gr, g, x, y, ty, -tx, g.width);
   if (dr >= 0) CHOKE.R = Math.max(0, dr - M.chokePad);
   if (dl >= 0) CHOKE.L = Math.max(0, dl - M.chokePad);
 }
@@ -217,7 +621,7 @@ export function endAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: nu
   END.x = ex;
   END.y = ey;
   // Along the line itself: what anything behind it is weighed against
-  const d0 = rayHit(gr, x, y, ex, ey, g.width), ref = d0 < 0 ? g.width : d0;
+  const d0 = wallHit(gr, g, x, y, ex, ey, g.width), ref = d0 < 0 ? g.width : d0;
   // The obstacle behind the line that counts: the one whose distance divided by its share is least, and less than
   // the distance along the line. How far behind the line it lies, and its share
   let best = ref, at = 0, hold = 0, d = d0, ox = 0, oy = 0;
@@ -225,7 +629,7 @@ export function endAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: nu
     const a = END_BACK * i / n;
     if (i) {
       const c = dmath.cos(a), s = dmath.sin(a) * sg;
-      d = rayHit(gr, x, y, ex * c - ey * s, ex * s + ey * c, g.width);
+      d = wallHit(gr, g, x, y, ex * c - ey * s, ex * s + ey * c, g.width);
     }
     if (d < 0) continue;
     const w = 1 - a / END_BACK;
@@ -254,7 +658,7 @@ export function endAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: nu
   }
   // An obstacle as near straight behind the trail point as that one is: the trail comes out of solid ground here (a
   // wall put up across it), no rank wheels round that, and holding its ends would pinch the column to nothing
-  if (hold > 0 && rayHit(gr, x, y, -ey * sg, ex * sg, best * hold) >= 0) hold = 0;
+  if (hold > 0 && wallHit(gr, g, x, y, -ey * sg, ex * sg, best * hold) >= 0) hold = 0;
   // Only a wall holds a rank's end. Round anything smaller the rank's wing passes on both sides, as it does where
   // narrow places are measured, and holding its end there would only squeeze the column behind every rock
   if (hold > 0) {
@@ -270,23 +674,23 @@ export function endAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: nu
   // share reaches what the line itself meets), 0 to 1. The half's direction follows that and not the reach, which
   // grows without bound over the last stretch: it is back on the line when the wall end lets go, without a jump
   const rel = END_BACK * (1 - (best * hold) / ref), u = rel > 1e-9 && at < rel ? at / rel : 1, keep = 1 - smooth(u);
-  let turn = at * (1 - u), room = turned(gr, g, x, y, ex, ey, sg, turn);
+  let turn = at * (1 - u), room = turned(gr, g, M, x, y, ex, ey, sg, turn);
   if ((room < 0 || room > best) && at - END_NEAR > turn) {
     // The half does not meet anything within its reach yet. Where a line just short of the wall end does (the far
     // face of the wall), turn it back towards where it meets that at its reach, all the way while the wall end is
     // still near the line: the end of the rank is then on the wall. Halving the angle between a line that reaches
     // too far and one that does not
     let lo = turn, hi = at - END_NEAR;
-    const far = turned(gr, g, x, y, ex, ey, sg, hi);
+    const far = turned(gr, g, M, x, y, ex, ey, sg, hi);
     if (far >= 0 && far <= best) {
       for (let i = 0; i < END_HALVE; i++) {
-        const mid = (lo + hi) / 2, r = turned(gr, g, x, y, ex, ey, sg, mid);
+        const mid = (lo + hi) / 2, r = turned(gr, g, M, x, y, ex, ey, sg, mid);
         if (r >= 0 && r <= best) hi = mid;
         else lo = mid;
       }
       turn += (hi - turn) * keep;
     }
-    room = turned(gr, g, x, y, ex, ey, sg, turn);
+    room = turned(gr, g, M, x, y, ex, ey, sg, turn);
   }
   const r = (room < 0 || room > best ? best : room) - M.chokePad;
   END.room = r < 0 ? 0 : r;
@@ -294,13 +698,13 @@ export function endAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: nu
 
 /**
  * Turn the half of a rank along (ex, ey) from (x, y) back by `turn` radians, into `END.x`, `END.y`. Returns the
- * distance along it to the first solid cell, −1 when there is none within the column's width.
+ * distance along it to the first solid cell of a continuous obstacle, −1 when there is none within the column's width.
  */
-function turned(gr: MarchGround, g: March, x: number, y: number, ex: number, ey: number, sg: number, turn: number): number {
+function turned(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, ex: number, ey: number, sg: number, turn: number): number {
   const c = dmath.cos(turn), s = dmath.sin(turn) * sg;
   END.x = ex * c - ey * s;
   END.y = ex * s + ey * c;
-  return rayHit(gr, x, y, END.x, END.y, g.width);
+  return wallHit(gr, g, x, y, END.x, END.y, g.width);
 }
 
 /** Whether (x, y) is on a solid cell of the grid (or off the map). */

@@ -1,4 +1,25 @@
-import { cornerFree, type FlowLayer } from '../src/index.js';
+import { cornerFree, type FlowLayer, type March } from '../src/index.js';
+
+/** Rank r's stretch of trail, from its places: how far behind the probe its foremost and rearmost places stand, its middle, and its length (one row spacing more). */
+export function rankSpan(g: March, r: number): { head: number; rear: number; mid: number; len: number } {
+  let head = Infinity, rear = -Infinity;
+  for (let i = g.rowStart[r]; i < g.rowStart[r + 1]; i++) {
+    if (g.mB[i] < head) head = g.mB[i];
+    if (g.mB[i] > rear) rear = g.mB[i];
+  }
+  return { head, rear, mid: (head + rear) / 2, len: rear - head + g.rowD[r] };
+}
+
+/** The slowest and the fastest any place of rank r moved along its heading over the last step. */
+export function rankSpeeds(g: March, r: number): { slow: number; fast: number } {
+  let slow = Infinity, fast = -Infinity;
+  for (let i = g.rowStart[r]; i < g.rowStart[r + 1]; i++) {
+    const v = g.mVx[i] * g.mHx[i] + g.mVy[i] * g.mHy[i];
+    if (v < slow) slow = v;
+    if (v > fast) fast = v;
+  }
+  return { slow, fast };
+}
 
 /** An n × n plain (cost 10) with the listed cells blocked; the outermost ring is always blocked. */
 export interface TestGrid extends FlowLayer {

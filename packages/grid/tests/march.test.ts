@@ -6,10 +6,10 @@ import {
   rerouteMarch, STEER, STEER_APART, STEER_IDLE, STEER_KEEP, STEER_LEAVE, STEER_PUSH, steerMember, updateMarches,
   type Formation, type FormationOptions, type FormationUnit, type March, type MarchGround, type MarchMembers, type MarchRules,
 } from '../src/index.js';
-import { CHOKE, END, chokeAt, endAt, onSolid } from '../src/marchChoke.js';
-import { SLOT_AHEAD, marchSlotAhead } from '../src/marchSlots.js';
+import { CHOKE, END, chokeAt, endAt, onSolid, porousCell } from '../src/marchChoke.js';
+import { SLOT_AHEAD, marchSlotAhead } from '../src/marchFollow.js';
 import { TRAIL } from '../src/marchTrail.js';
-import { plain, type TestGrid } from './helpers.js';
+import { plain, rankSpan, rankSpeeds, type TestGrid } from './helpers.js';
 
 const CELL = 32, N = 60, DT = 1 / 30;
 const M: MarchRules = DEFAULT_MARCH_RULES;
@@ -86,8 +86,6 @@ class Game {
       y: i => this.uy[i],
       row: i => this.f.row[i],
       col: i => this.f.col[i],
-      lateral: i => this.f.fl[i],
-      apart: i => this.apart[i] !== 0,
       state: i => this.state[i],
     };
   }
@@ -114,7 +112,7 @@ class Game {
     this.spotY.set(this.f.sy);
     this.ground.tick = this.tick;
     this.g = createMarch(this.marches, this.gr, this.M, {
-      layer: 0, x: mx, y: my, destX: tx, destY: ty, destCell: this.ground.cellAt(tx, ty), speed: 55 * s, run: 90 * s, hold, fx, fy, formation: this.f,
+      layer: 0, x: mx, y: my, destX: tx, destY: ty, destCell: this.ground.cellAt(tx, ty), hold, fx, fy, formation: this.f,
     });
     this.grp.fill(this.g.id);
     return this.g;
@@ -157,8 +155,8 @@ class Game {
         this.own(i, run * DT);
         continue;
       }
-      const what = steerMember(this.gr, this.marches[this.grp[i]], this.M, this.f.row[i], this.f.col[i], this.f.fl[i],
-        this.ux[i], this.uy[i], this.spotX[i], this.spotY[i], run, run, (this.state[i] & MEMBER_FREE) !== 0);
+      const what = steerMember(this.gr, this.marches[this.grp[i]], this.M, this.f.row[i], this.f.col[i],
+        this.ux[i], this.uy[i], this.spotX[i], this.spotY[i], run, (this.state[i] & MEMBER_FREE) !== 0);
       this.modes.push(what);
       this.apart[i] = STEER.apart ? 1 : 0;
       if (what === STEER_LEAVE) this.grp[i] = -1;
@@ -229,18 +227,42 @@ describe('chokeAt', () => {
     expect([d.L, d.R]).toEqual([1.5 * CELL - M.chokePad, 1.5 * CELL - M.chokePad]);
   });
 
-  it('a long thin wall blocks its wing like a thick one, and a boulder still does not', () => {
+  it('a long thin wall blocks its wing like a thick one, and a short stretch of wall is porous ground', () => {
     // A corridor five cells (160) wide between one-cell walls, and a column 250 wide: each wing reaches 45 past the
     // wall, further than the wall is thick
     const walls: number[][] = [];
     for (let x = 1; x < N - 1; x++) walls.push([x, 26], [x, 32]);
     const d = at(plain(N, walls), mid(30), mid(29), 1, 0, 250);
     expect({ ...d }).toEqual({ L: 80 - M.chokePad, R: 80 - M.chokePad, ax: 0, ay: 1, has: 1, own: 0 });
-    // Walls that end near the point still count; a stretch shorter than half the column's width is a boulder
-    const run = (len: number): number[][] => Array.from({ length: len }, (_, k) => [[30 + k, 26], [30 + k, 32]]).flat();
-    expect(at(plain(N, run(5)), mid(30), mid(29), 1, 0, 250).has).toBe(1);
-    expect(at(plain(N, run(3)), mid(30), mid(29), 1, 0, 250).has).toBe(0);
+    // Walls that end near the point still count, as long as they are as long as the column is wide (250: eight
+    // cells). A shorter stretch stands alone like a boulder, which the column passes on both sides
+    const run = (len: number, x = 30): number[][] => Array.from({ length: len }, (_, k) => [[x + k, 26], [x + k, 32]]).flat();
+    expect(at(plain(N, run(8)), mid(30), mid(29), 1, 0, 250).has).toBe(1);
+    expect(at(plain(N, run(7)), mid(30), mid(29), 1, 0, 250).has).toBe(0);
     expect(at(plain(N, run(1)), mid(30), mid(29), 1, 0, 250).has).toBe(0);
+    // Short pieces in a row (the wall between gates that lie close together, a row of posts) are porous like the
+    // same piece on its own: the lane lies over them and the column goes through the gaps side by side
+    const ground = (cells: number[][]): GridGround => {
+      const grid = plain(N, cells);
+      return new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: new FlowFields(N, N, [grid]) });
+    };
+    const posts = [0, 1, 2, 3].flatMap(k => run(2, 26 + 3 * k));
+    expect(porousCell(ground(posts), march(250), 29, 26)).toBe(true);
+    expect(porousCell(ground(run(2, 29)), march(250), 29, 26)).toBe(true);
+    // What is porous goes by the column's width: an obstacle narrower than the column lies under its lane (the
+    // members whose places it takes step round it, each by the side nearest it); one as wide or wider bounds the
+    // lane, and the column goes round it or through the gap beside it as a whole
+    expect(porousCell(ground(run(7, 29)), march(250), 29, 26)).toBe(true);
+    expect(porousCell(ground(run(8, 29)), march(250), 29, 26)).toBe(false);
+    expect(porousCell(ground(run(3, 29)), march(100), 29, 26)).toBe(true);
+    expect(porousCell(ground(run(4, 29)), march(100), 29, 26)).toBe(false);
+    const rock = [0, 1, 2, 3].flatMap(x => [0, 1, 2, 3].map(y => [40 + x, 10 + y]));
+    expect(porousCell(ground(rock), march(250), 41, 11)).toBe(true);
+    expect(porousCell(ground(rock), march(100), 41, 11)).toBe(false);
+    expect(porousCell(ground(rock.filter(c => c[0] < 43 && c[1] < 13)), march(100), 41, 11)).toBe(true);
+    // (a single tree is porous for the narrowest column too)
+    expect(porousCell(ground(run(1, 29)), march(20), 29, 26)).toBe(true);
+    expect(porousCell(ground(run(2, 29)), march(20), 29, 26)).toBe(false);
   });
 
   it('a point on a solid cell measures nothing', () => {
@@ -278,11 +300,12 @@ describe('createMarch', () => {
   it('creates the march\'s properties in a fixed order (games hash their state in property order)', () => {
     const g = new Game(plain(N), 40, mid(10), mid(30)).order(mid(50), mid(30));
     expect(Object.keys(g)).toEqual([
-      'id', 'trail', 'rowA', 'rowW', 'rowD', 'rowSp', 'rowRad', 'rowRun', 'rowB', 'rowLen', 'rowE', 'rowV', 'rowGap',
-      'alive', 'layer', 'destX', 'destY', 'destCell', 'speed', 'run', 'hold', 'engaged', 'free', 'cEngaged', 'cFree', 'cOpposed', 'fx', 'fy',
-      'arrived', 'blocked', 'loose', 'opposedT', 'n', 'cnt', 'lagSum', 'lagApart', 'over', 'sx', 'sy', 'cap', 'width', 'depth', 'open', 'ahead',
-      'rows', 'tail', 'tailT',
-      'x', 'y', 'hx', 'hy', 'px', 'py', 'phx', 'phy', 'head', 'rec', 'v', 'lag', 'lead', 'pDone', 'pBarred', 'narrowB', 'endB', 'field',
+      'id', 'trail', 'holes', 'rowA', 'rowW', 'rowD', 'rowSp', 'rowN', 'rowRad', 'rowRun', 'rowStart', 'rowClass', 'runAt', 'runN', 'runRun', 'blockRun', 'blockK', 'blockAt', 'order', 'flowAt', 'flowFile',
+      'mLat', 'mKind', 'mRank', 'mRun', 'mB', 'mT', 'mX', 'mY', 'mHx', 'mHy', 'mCx', 'mCy', 'mHalf', 'mLag', 'mNear', 'mHome', 'mSpotX', 'mSpotY', 'mVx', 'mVy', 'mSlow', 'mWait', 'mStood', 'mBlock', 'mMember', 'mEmpty',
+      'alive', 'layer', 'destX', 'destY', 'destCell', 'speed', 'hold', 'engaged', 'free', 'cEngaged', 'cFree', 'cOpposed', 'fx', 'fy',
+      'arrived', 'blocked', 'loose', 'opposedT', 'n', 'cnt', 'sx', 'sy', 'cap', 'width', 'wide', 'depth', 'open',
+      'ahead', 'rows', 'runs', 'blocks', 'tail', 'gather', 'deploy', 'laid', 'rear', 'vMax', 'squeeze', 'flow', 'flowAlong', 'probeIn', 'pace', 'drawn', 'ease', 'cEase', 'odo', 'odoWide', 'laidOdo',
+      'x', 'y', 'hx', 'hy', 'px', 'py', 'phx', 'phy', 'head', 'rec', 'v', 'lead', 'pDone', 'pBarred', 'narrowB', 'endB', 'past', 'windUp', 'field',
     ]);
   });
 
@@ -293,7 +316,7 @@ describe('createMarch', () => {
     let front = -Infinity;
     for (let i = 0; i < 40; i++) front = Math.max(front, f.fa[i]);
     for (let i = 0; i < 40; i++) {
-      marchSlot(g, M, f.row[i], f.col[i], f.fl[i]);
+      marchSlot(g, f.row[i], f.col[i]);
       // Heading east: back along −x, the right-hand side is +y
       expect(SLOT.x).toBeCloseTo(g.x + f.fa[i] - front, 3);
       expect(SLOT.y).toBeCloseTo(g.y + f.fl[i], 3);
@@ -302,18 +325,98 @@ describe('createMarch', () => {
   });
 });
 
+describe('a folded column in the open', () => {
+  it('marches the unit classes that share ranks one behind the other, each a solid block of its own', () => {
+    // One rank class, two unit classes side by side in every rank of the formation
+    const units = [...Array<FormationUnit>(110).fill({ row: 0, kind: 3, radius: 6, speed: 90 }), ...Array<FormationUnit>(70).fill({ row: 0, kind: 5, radius: 6, speed: 90 })];
+    const game = new Game(plain(N), units.length, mid(8), mid(30));
+    const g = game.order(mid(52), mid(30), false, {}, units);
+    expect(g.wide).toBeGreaterThan(g.width);
+    for (let r = 0; r < g.rows - 1; r++) {
+      const kinds = Array.from(g.mKind.subarray(g.rowStart[r], g.rowStart[r + 1]));
+      expect(new Set(kinds).size).toBe(2);
+      expect(kinds).toEqual([...kinds].sort((a, b) => a - b));
+    }
+    // Two runs to a rank, the first unit class's first, and a block for each unit class
+    expect(g.runs).toBe(2 * g.rows);
+    expect(g.blocks).toBe(2);
+    expect(g.mKind[g.runAt[0]]).toBe(3);
+    expect(g.mKind[g.runAt[g.blockRun[1]]]).toBe(5);
+    for (let t = 0; t < 240; t++) game.step();
+    const K = g.blockK[0], d = g.rowD[0];
+    for (const [kind, n] of [[3, 110], [5, 70]]) {
+      const rows = new Map<number, number>();
+      for (let i = 0; i < g.rowStart[g.rows]; i++) if (g.mKind[i] === kind) rows.set(Math.round(g.mB[i] * 1e6), (rows.get(Math.round(g.mB[i] * 1e6)) ?? 0) + 1);
+      const counts = [...rows.entries()].sort((a, b) => a[0] - b[0]).map(e => e[1]);
+      // Full rows, and one short row at the rear
+      expect(counts.length).toBe(Math.ceil(n / K));
+      counts.forEach((c, q) => expect(c).toBe(q < counts.length - 1 ? K : n - (counts.length - 1) * K));
+    }
+    // The second block a row spacing behind the first
+    let rear = -Infinity, head = Infinity;
+    for (let i = 0; i < g.rowStart[g.rows]; i++) {
+      if (g.mKind[i] === 3) rear = Math.max(rear, g.mB[i]);
+      else head = Math.min(head, g.mB[i]);
+    }
+    expect(head - rear).toBeCloseTo(d, 6);
+    // At the goal every member stands on its spot in the formation, the two unit classes side by side again
+    game.run(1500);
+    for (let i = 0; i < units.length; i++) expect(Math.hypot(game.ux[i] - game.spotX[i], game.uy[i] - game.spotY[i])).toBeLessThan(1);
+  });
+
+  it('marches each kind of rank as one solid block: full rows, and a last row closed up in the middle', () => {
+    // Two rank classes of different sizes, in a formation wider than the column marches, ordered far enough to form
+    // up folded
+    const units = [...Array<FormationUnit>(200).fill({ row: 0, radius: 6, speed: 90 }), ...Array<FormationUnit>(63).fill({ row: 1, radius: 9, speed: 90 })];
+    const game = new Game(plain(N), units.length, mid(8), mid(30));
+    const g = game.order(mid(52), mid(30), false, {}, units);
+    expect(g.wide).toBeGreaterThan(g.width);
+    // (until the whole column has narrowed from its formation to the marching width)
+    for (let t = 0; t < 240; t++) game.step();
+    let blocks = 0;
+    for (let r0 = 0, r1 = 0; r0 < g.rows; r0 = r1) {
+      for (r1 = r0 + 1; r1 < g.rows && g.rowRad[r1] === g.rowRad[r0]; r1++);
+      const K = g.blockK[blocks], sp = g.rowSp[r0], n = g.rowStart[r1] - g.rowStart[r0];
+      // Several ranks, each folded, none a whole number of rows
+      expect(r1 - r0).toBeGreaterThan(1);
+      expect(g.rowN[r0]).toBeGreaterThan(K);
+      expect(g.rowN[r0] % K).toBeGreaterThan(0);
+      // The block's places by row, from the front: how far across the trail each stands
+      const rows = new Map<number, number[]>();
+      for (let i = g.rowStart[r0]; i < g.rowStart[r1]; i++) {
+        const b = Math.round(g.mB[i] * 1e6);
+        rows.set(b, [...(rows.get(b) ?? []), g.mT[i]]);
+      }
+      const byRow = [...rows.entries()].sort((a, b) => a[0] - b[0]).map(e => e[1].sort((a, b) => a - b));
+      expect(byRow.length).toBe(Math.ceil(n / K));
+      byRow.forEach((row, q) => {
+        // Every row is full but the last
+        expect(row.length).toBe(q < byRow.length - 1 ? K : n - (byRow.length - 1) * K);
+        // Its places stand a spacing apart with none missing between them, about the middle of the column
+        for (let c = 1; c < row.length; c++) expect(row[c] - row[c - 1]).toBeCloseTo(sp, 6);
+        expect(row[0] + row[row.length - 1]).toBeCloseTo(0, 6);
+      });
+      expect(byRow[byRow.length - 1].length).toBeLessThan(K);
+      blocks++;
+    }
+    expect(blocks).toBe(2);
+  });
+});
+
 describe('a march over open ground', () => {
-  it('waits for its members to form up, marches at the group pace, arrives and lets every member go', () => {
+  it('sets off from rest at once, marches at its slowest member\'s full speed, arrives and lets every member go', () => {
     const game = new Game(plain(N), 40, mid(10), mid(30));
     const g = game.order(mid(50), mid(30));
-    // Before the first tally the lag counts as full: the front rank waits
+    expect(g.speed).toBe(90);
     game.step();
-    expect(g.v).toBe(0);
+    expect(g.v).toBeGreaterThan(0);
+    expect(g.v).toBeLessThan(10);
     let top = 0;
     game.run(1500, () => {
       top = Math.max(top, g.v);
     });
-    expect(top).toBeCloseTo(55, 6);
+    expect(top).toBeGreaterThan(89);
+    expect(top).toBeLessThan(91);
     expect([g.arrived, g.tail]).toEqual([true, false]);
     expect([g.x, g.y]).toEqual([mid(50), mid(30)]);
     expect(Array.from(game.grp)).toEqual(Array(40).fill(-1));
@@ -323,18 +426,17 @@ describe('a march over open ground', () => {
     expect(g.alive).toBe(false);
   });
 
-  it('the front rank slows for lagging members and a member ahead walks back', () => {
+  it('the front rank does not wait for members left behind, and a member ahead walks back', () => {
     const game = new Game(plain(N), 40, mid(10), mid(30));
     const g = game.order(mid(50), mid(30));
-    game.run(200);
+    game.run(60);
     expect(g.v).toBeGreaterThan(50);
     game.held.fill(1);
-    game.run(200);
-    // The places have moved on until the members are about `lagStop` behind: the front rank all but stands
-    expect(g.v).toBeLessThan(2);
-    expect(g.lag).toBeGreaterThan(M.lagStop - 5);
+    game.run(30);
+    // The members stand, the places move on at the march pace
+    expect(g.v).toBeGreaterThan(50);
     game.held.fill(0);
-    game.run(200);
+    game.run(60);
     expect(g.v).toBeGreaterThan(50);
     // One member overshoots its place while the rest of the column keeps pace.
     game.ux[0] += 300;
@@ -363,14 +465,19 @@ describe('a march through a gate', () => {
     game.run(2400, () => {
       narrow ||= g.narrowB < Infinity;
       wound ||= g.tail;
-      for (let r = 0; r < g.rows; r++) stretch = Math.max(stretch, g.rowLen[r] / g.rowD[r]);
+      for (let r = 0; r < g.rows; r++) {
+        const fold = rankSpan(g, r).len / g.rowD[r];
+        stretch = Math.max(stretch, fold);
+        // No further than the rank folds at most: single file
+        expect(fold).toBeLessThanOrEqual(g.rowN[r] + 1e-9);
+      }
       for (let i = 0; i < 40; i++) expect(game.grid.block[game.ground.cellAt(game.ux[i], game.uy[i])]).toBe(0);
     });
     expect(narrow).toBe(true);
-    expect(wound).toBe(false);
-    // Four ranks about 150 wide through 96: stretched to about that ratio, within the limit
+    // (the front rank stands on its line while the ranks behind come up to theirs)
+    expect(wound).toBe(true);
+    // Four ranks about 150 wide through 96: stretched to about that ratio
     expect(stretch).toBeGreaterThan(1.5);
-    expect(stretch).toBeLessThanOrEqual(M.stretchMax);
     expect(g.arrived).toBe(true);
     for (let i = 0; i < 40; i++) {
       expect(game.ux[i]).toBeGreaterThan(mid(31));
@@ -384,7 +491,7 @@ describe('a march through a gate', () => {
     game.run(2400, () => {
       for (let i = 0; i < 40; i++) {
         if (game.grp[i] < 0) continue;
-        marchSlot(g, M, game.f.row[i], game.f.col[i], game.f.fl[i]);
+        marchSlot(g, game.f.row[i], game.f.col[i]);
         if (Math.abs(SLOT.x - mid(30)) < CELL / 2) {
           expect(SLOT.y).toBeGreaterThan(28 * CELL);
           expect(SLOT.y).toBeLessThan(31 * CELL);
@@ -425,7 +532,194 @@ describe('a march through a gate', () => {
       }
     });
     h.typed(g.trail);
-    expect(h.digest()).toBe(615638128);
+    // (a member following its place past an obstacle keeps clear of it by its rank's largest radius and a little more,
+    // and steps aside by as little as the obstacle a cell on the way its place moves asks)
+    expect(h.digest()).toBe(1342278045);
+  });
+});
+
+describe('a column whose rows are not a power of two files wide, through a long passage', () => {
+  /** A passage three cells wide and 24 long across the map. */
+  const passage = (): TestGrid => {
+    const cells: number[][] = [];
+    for (let x = 20; x < 44; x++) for (let y = 1; y < N - 1; y++) if (y < 28 || y > 30) cells.push([x, y]);
+    return plain(N, cells);
+  };
+  const rider: FormationUnit = { row: 0, radius: 9, speed: 90 };
+
+  it('files through with no depth left empty: twelve files in the open, rows of four a spacing apart in the passage', () => {
+    const game = new Game(passage(), 72, mid(8), mid(29));
+    const g = game.order(mid(54), mid(29), false, {}, Array<FormationUnit>(72).fill(rider));
+    expect(g.blockK[0]).toBe(12);
+    const d = g.rowD[0], inside: number[] = [];
+    let seen = false;
+    game.run(1500, () => {
+      inside.length = 0;
+      for (let i = 0; i < 72; i++) if (g.mX[i] > 20 * CELL && g.mX[i] < 44 * CELL) inside.push(g.mB[i]);
+      if (inside.length < 72) return;
+      seen = true;
+      inside.sort((a, b) => a - b);
+      // 72 places four abreast are 18 rows: as long as that, and no row missing among them (laid out as lines of
+      // eight and four with the four taken for eight, every third row would be followed by an empty one: 24 rows)
+      expect((inside[71] - inside[0]) / d).toBeLessThan(19);
+      for (let k = 1; k < 72; k++) expect((inside[k] - inside[k - 1]) / d).toBeLessThan(1.2);
+    });
+    expect(seen).toBe(true);
+  });
+});
+
+describe('a column narrowing towards a gate and widening behind it', () => {
+  /**
+   * `count` units of radius `radius`, in one rank class, through a gate three cells wide: over the places within five
+   * cells of the gate, the mean distance from a place to its four nearest ÷ the spacing (`loose`) and the least
+   * distance between two places ÷ the units' diameter (`least`), and the same mean over the column marching in the
+   * open before it comes to the gate (`open`).
+   */
+  const funnel = (count: number, radius: number): { files: number; loose: number; open: number; least: number } => {
+    const game = new Game(gate(30, [28, 29, 30]), count, mid(8), mid(29));
+    const g = game.order(mid(52), mid(29), false, {}, Array<FormationUnit>(count).fill({ row: 0, radius, speed: 90 }));
+    const sp = g.rowSp[0], near = [0, 0, 0, 0];
+    let sum = 0, n = 0, openSum = 0, openN = 0, least = Infinity;
+    game.run(1500, () => {
+      if (game.tick % 5 || g.arrived) return;
+      const head = Math.max(...g.mX.subarray(0, count));
+      for (let i = 0; i < count; i++) {
+        const far = Math.abs(g.mX[i] - mid(30)), inFunnel = far < 5 * CELL;
+        // (in the open: the whole column still short of the funnel)
+        if (!inFunnel && !(head < mid(30) - 6 * CELL && game.tick > 30)) continue;
+        near.fill(Infinity);
+        for (let j = 0; j < count; j++) {
+          if (j === i) continue;
+          const d = Math.hypot(g.mX[j] - g.mX[i], g.mY[j] - g.mY[i]);
+          if (d >= near[3]) continue;
+          let k = 3;
+          for (; k > 0 && near[k - 1] > d; k--) near[k] = near[k - 1];
+          near[k] = d;
+        }
+        const mean = (near[0] + near[1] + near[2] + near[3]) / 4 / sp;
+        if (inFunnel) {
+          sum += mean;
+          n++;
+          if (near[0] < least) least = near[0];
+        } else {
+          openSum += mean;
+          openN++;
+        }
+      }
+    });
+    expect(g.arrived).toBe(true);
+    expect(n).toBeGreaterThan(1000);
+    expect(openN).toBeGreaterThan(300);
+    return { files: g.blockK[0], loose: sum / n, open: openSum / openN, least: least / (2 * radius) };
+  };
+
+  it.each([[16, 128, 6], [12, 96, 9], [8, 64, 12]])('keeps its spacing: rows of %i files are no looser there than in the open', (files, count, radius) => {
+    const f = funnel(count, radius);
+    expect(f.files).toBe(files);
+    // In the open a block reads about 1.05 (its edges counted). Narrowing, it grows longer by what it loses in width:
+    // its places stand in the gaps of the row ahead, a spacing from their neighbours, and do not open up (1.06 to
+    // 1.09 measured; rows whose halves ran together two by two read 1.20 to 1.30 here)
+    expect(f.loose).toBeLessThan(f.open + 0.05);
+    expect(f.loose).toBeGreaterThan(0.95);
+    // (where files merge, a place that fell behind and its neighbour are laid nearer than their bodies for a moment)
+    expect(f.least).toBeGreaterThan(0.8);
+  });
+});
+
+describe('a column with something in its way that it can pass on both sides', () => {
+  /**
+   * 128 units through ground with the cells `cells` solid, from the west to the east along row 29: how many places
+   * passed column `at` north of row `split` and how many south of it, the most a place stood inside a solid cell (by
+   * how far, in units), the furthest any place stepped in one step ÷ what its member covers at full speed, the
+   * least distance between two places ÷ the units' diameter while the column passes, and how many steps a member
+   * took against the direction of travel (by more than a twentieth of its full speed) while the column marched.
+   */
+  const pass = (grid: TestGrid, at: number, split: number): { north: number; south: number; inside: number; step: number; least: number; back: number; game: Game } => {
+    const count = 128, game = new Game(grid, count, mid(8), mid(29));
+    const g = game.order(mid(52), mid(29));
+    const seen = new Uint8Array(count), px = new Float64Array(count), py = new Float64Array(count), ux = new Float64Array(count);
+    let north = 0, south = 0, inside = 0, step = 0, least = Infinity, back = 0;
+    game.run(1500, () => {
+      if (g.arrived || g.tail) return;
+      for (let i = 0; i < count; i++) {
+        const x = g.mX[i], y = g.mY[i];
+        if (game.tick > 60) {
+          const d = Math.hypot(x - px[i], y - py[i]) / (90 * DT);
+          if (d > step) step = d;
+          if (game.ux[i] < ux[i] - 0.05 * 90 * DT) back++;
+          if (grid.block[game.ground.cellAt(x, y)]) {
+            const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+            const deep = Math.min(x - cx * CELL, (cx + 1) * CELL - x, y - cy * CELL, (cy + 1) * CELL - y);
+            if (deep > inside) inside = deep;
+          }
+          if (Math.abs(x - mid(at)) < 4 * CELL) {
+            for (let j = 0; j < i; j++) {
+              const e = Math.hypot(g.mX[j] - x, g.mY[j] - y);
+              if (e < least) least = e;
+            }
+          }
+        }
+        px[i] = x;
+        py[i] = y;
+        ux[i] = game.ux[i];
+        if (!seen[i] && x > mid(at)) {
+          seen[i] = 1;
+          if (y < split * CELL) north++;
+          else south++;
+        }
+      }
+    });
+    expect(g.arrived).toBe(true);
+    return { north, south, inside, step, least: least / 12, back, game };
+  };
+
+  it('parts round a rock in the open, each member by the nearer side, and closes up behind it', () => {
+    const rock: number[][] = [];
+    for (let x = 30; x <= 32; x++) for (let y = 28; y <= 30; y++) rock.push([x, y]);
+    const r = pass(plain(N, rock), 31, 29.5);
+    // The route passes the rock on one side, and the files that stand beyond its middle pass it on the other (32 of
+    // 128 measured): no place is ever laid in it, none moves faster than its member can, none walks back
+    expect(r.north + r.south).toBe(128);
+    expect(Math.min(r.north, r.south)).toBeGreaterThanOrEqual(16);
+    expect(r.inside).toBe(0);
+    expect(r.step).toBeLessThanOrEqual(1.001);
+    expect(r.least).toBeGreaterThan(0.6);
+    expect(r.back).toBe(0);
+  });
+
+  it('passes a rock on one side as a whole where its other side is only a slit', () => {
+    // A rock four cells by five on the route, and a wall from the map's edge that leaves one cell between its end and
+    // the rock: nobody is sent through the slit, the rock bounds the column's way like a wall
+    const cells: number[][] = [];
+    for (let x = 30; x <= 33; x++) for (let y = 25; y <= 29; y++) cells.push([x, y]);
+    for (let y = 1; y <= 23; y++) cells.push([31, y]);
+    const r = pass(plain(N, cells), 31, 25);
+    expect(r.north).toBe(0);
+    expect(r.south).toBe(128);
+    expect(r.inside).toBe(0);
+    expect(r.step).toBeLessThanOrEqual(1.001);
+    expect(r.back).toBe(0);
+  });
+
+  it('two gates with less wall between them than the column is wide take half of it each, as two blocks', () => {
+    const r = pass(gate(30, [26, 27, 31, 32]), 30, 29.5);
+    // (64 and 64 measured: the nearer gate for each, and no more through either than its share of the two)
+    expect(r.north + r.south).toBe(128);
+    expect(Math.min(r.north, r.south)).toBeGreaterThanOrEqual(56);
+    expect(r.inside).toBe(0);
+    expect(r.step).toBeLessThanOrEqual(1.001);
+    expect(r.least).toBeGreaterThan(0.6);
+    expect(r.back).toBe(0);
+  });
+
+  it('nobody steps back while the column files through a gate', () => {
+    const r = pass(gate(30, [29, 30]), 30, 0);
+    // (a member a little ahead of a place that has slowed down waits for it; a place the rows ahead have drawn
+    // away from stands until they have moved on)
+    expect(r.south).toBe(128);
+    expect(r.inside).toBe(0);
+    expect(r.step).toBeLessThanOrEqual(1.001);
+    expect(r.back).toBe(0);
   });
 });
 
@@ -436,20 +730,84 @@ describe('marchFollow', () => {
     const grid = plain(N, wall);
     const gr = new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: new FlowFields(N, N, [grid]) });
     const place = (y: number, l: number): void => {
-      Object.assign(SLOT, { x: mid(30), y, cx: mid(30), cy: mid(29), l, half: 100 });
+      Object.assign(SLOT, { x: mid(30), y, hx: 1, hy: 0, cx: mid(30), cy: mid(29), l, half: 100, rad: 6, vx: 0, vy: 0 });
     };
     // In reach
     place(mid(29) + 20, 20);
     expect(marchFollow(gr, mid(29), mid(29))).toBe(FOLLOW_SLOT);
     expect([FOLLOW.x, FOLLOW.y]).toEqual([mid(30), mid(29) + 20]);
-    // The place is inside the wall above: the member stands short of it, at its share of the width left
+    // The place is inside the wall above: the member steps aside along the rank's line to where it stands clear of
+    // the wall (by the rank's largest radius and a sixteenth of a cell), short of it
     place(mid(27), -64);
     expect(marchFollow(gr, mid(29), mid(29))).toBe(FOLLOW_SQUEEZE);
     expect(FOLLOW.x).toBe(mid(30));
     expect(FOLLOW.y).toBeGreaterThan(28 * CELL);
     expect(FOLLOW.y).toBeLessThan(mid(29));
-    // The member is on the other side of the wall
-    expect(marchFollow(gr, mid(30), mid(25))).toBe(FOLLOW_APART);
+    // Beside its place there is a tree ahead: it passes the tree on the side towards the rank's middle
+    const tree = plain(N, [[31, 29]]);
+    const gt = new GridGround({ w: N, h: N, cellSize: CELL, block: tree.block, fields: new FlowFields(N, N, [tree]) });
+    Object.assign(SLOT, { x: mid(30) + 10, y: mid(29), hx: 1, hy: 0, cx: mid(30), cy: mid(31), l: -64, half: 100, rad: 6, vx: 0, vy: 0 });
+    expect(marchFollow(gt, mid(30), mid(29))).toBe(FOLLOW_SQUEEZE);
+    expect(FOLLOW.x).toBe(mid(30) + 10);
+    expect(FOLLOW.y).toBeGreaterThanOrEqual(30 * CELL + 6 + CELL / 16);
+    // Two trees a cell apart, its place between them: it goes through, as its body does
+    const pair = plain(N, [[31, 28], [31, 30]]);
+    const gp = new GridGround({ w: N, h: N, cellSize: CELL, block: pair.block, fields: new FlowFields(N, N, [pair]) });
+    Object.assign(SLOT, { x: mid(30), y: mid(29), hx: 1, hy: 0, cx: mid(30), cy: mid(31), l: -64, half: 100, rad: 9, vx: 0, vy: 0 });
+    expect(marchFollow(gp, mid(30) - 10, mid(29))).toBe(FOLLOW_SLOT);
+    // The member is on the other side of a wall too thick to step aside out of: it finds its own way
+    const thick: number[][] = [];
+    for (let x = 20; x <= 40; x++) for (let y = 25; y <= 28; y++) thick.push([x, y]);
+    const tg = plain(N, thick);
+    const gw = new GridGround({ w: N, h: N, cellSize: CELL, block: tg.block, fields: new FlowFields(N, N, [tg]) });
+    place(mid(27), -64);
+    expect(marchFollow(gw, mid(30), mid(23))).toBe(FOLLOW_APART);
+  });
+});
+
+describe('marchFollow beside trees and rocks', () => {
+  const ground = (cells: number[][]): GridGround => {
+    const grid = plain(N, cells);
+    return new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: new FlowFields(N, N, [grid]) });
+  };
+  const R = 4.5 * CELL / 16;
+
+  it('steps in by as little as a rock corner asks where its place passes the corner, not out before the rock face', () => {
+    // A rock below and ahead; the rank's heading slants down towards it, the place itself moves on past its corner
+    const rock: number[][] = [];
+    for (let x = 27; x <= 29; x++) for (let y = 22; y <= 24; y++) rock.push([x, y]);
+    const gr = ground(rock), h = Math.hypot(0.95, 0.31), px = 27 * CELL - 1.1 * CELL, py = 22 * CELL - R + CELL / 8;
+    // (the last member of the row's lower end: the rank's middle is above)
+    Object.assign(SLOT, { x: px, y: py, hx: 0.95 / h, hy: 0.31 / h, cx: px, cy: py - 100, l: 100, half: 110, rad: R, vx: 0.8 * CELL, vy: -0.1 * CELL });
+    expect(marchFollow(gr, px, py)).toBe(FOLLOW_SQUEEZE);
+    // Up, towards the rank's middle, by less than half a cell
+    expect(FOLLOW.y).toBeLessThan(py);
+    expect(Math.hypot(FOLLOW.x - px, FOLLOW.y - py)).toBeLessThan(CELL / 2);
+  });
+
+  it('passes a tree its place runs through on the side it is on already', () => {
+    const gr = ground([[31, 29]]), px = mid(30) - CELL / 4, py = mid(29);
+    Object.assign(SLOT, { x: px, y: py, hx: 1, hy: 0, cx: px, cy: py + 64, l: -64, half: 100, rad: R, vx: 0, vy: 0 });
+    // Above its place: over the top of the tree, though the rank's middle is below
+    expect(marchFollow(gr, px, py - CELL / 3)).toBe(FOLLOW_SQUEEZE);
+    expect(FOLLOW.y).toBeLessThan(29 * CELL - R);
+    expect(FOLLOW.y).toBeGreaterThan(28 * CELL);
+    // Below it: under the tree
+    expect(marchFollow(gr, px, py + CELL / 3)).toBe(FOLLOW_SQUEEZE);
+    expect(FOLLOW.y).toBeGreaterThan(30 * CELL + R);
+    expect(FOLLOW.y).toBeLessThan(31 * CELL);
+    // On it: towards the rank's middle
+    expect(marchFollow(gr, px, py)).toBe(FOLLOW_SQUEEZE);
+    expect(FOLLOW.y).toBeGreaterThan(30 * CELL + R);
+  });
+
+  it('beside a tree with another further on on its side, stays where it is until its place is in reach: no further out', () => {
+    // Its place is inside the first tree, the member above it; the second tree is ahead of the member, not of the place
+    const gr = ground([[30, 29], [32, 28]]), px = mid(30), py = mid(29), uy = 29 * CELL - R - CELL / 8;
+    Object.assign(SLOT, { x: px, y: py, hx: 1, hy: 0, cx: px, cy: py + 64, l: -64, half: 100, rad: R, vx: 0, vy: 0 });
+    expect(marchFollow(gr, px, uy)).toBe(FOLLOW_SQUEEZE);
+    expect(FOLLOW.x).toBe(px);
+    expect(Math.abs(FOLLOW.y - uy)).toBeLessThanOrEqual(CELL / 8);
   });
 });
 
@@ -458,8 +816,8 @@ describe('steerMember', () => {
     const game = new Game(plain(N), 40, mid(10), mid(30));
     const g = game.order(mid(50), mid(30));
     game.run(120);
-    const steer = (free = false): number => steerMember(game.ground, g, M, game.f.row[3], game.f.col[3], game.f.fl[3],
-      game.ux[3], game.uy[3], game.spotX[3], game.spotY[3], 90, 90, free);
+    const steer = (free = false): number => steerMember(game.ground, g, M, game.f.row[3], game.f.col[3],
+      game.ux[3], game.uy[3], game.spotX[3], game.spotY[3], 90, free);
     expect(steer()).toBe(STEER_KEEP);
     expect(Math.hypot(STEER.vx, STEER.vy)).toBeGreaterThan(40);
     expect(steer(true)).toBe(STEER_IDLE);
@@ -477,8 +835,8 @@ describe('steerMember', () => {
     const g = game.order(mid(50), mid(30));
     game.run(120);
     game.uy[5] = mid(38);
-    const steer = (i: number): number => steerMember(game.ground, g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i],
-      game.ux[i], game.uy[i], game.spotX[i], game.spotY[i], 60, 90, false);
+    const steer = (i: number): number => steerMember(game.ground, g, game.M, game.f.row[i], game.f.col[i],
+      game.ux[i], game.uy[i], game.spotX[i], game.spotY[i], 90, false);
     expect(steer(5)).toBe(STEER_APART);
     expect(STEER.apart).toBe(true);
     // Its place is ahead: it runs
@@ -497,20 +855,20 @@ describe('steerMember', () => {
   it('on its place a member moves as the place does: along the facing on a straight stretch, slower on the inside of a wheel than on the outside', () => {
     // Where member i would go standing exactly on its place
     const onPlace = (game: Game, i: number): number => {
-      marchSlot(game.g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
-      return steerMember(game.ground, game.g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i], SLOT.x, SLOT.y, game.spotX[i], game.spotY[i], 90, 90, false);
+      marchSlot(game.g, game.f.row[i], game.f.col[i]);
+      return steerMember(game.ground, game.g, game.M, game.f.row[i], game.f.col[i], SLOT.x, SLOT.y, game.spotX[i], game.spotY[i], 90, false);
     };
     const straight = new Game(plain(N), 40, mid(10), mid(30));
     straight.order(mid(50), mid(30));
     straight.run(200);
     expect(onPlace(straight, 3)).toBe(STEER_KEEP);
-    expect(STEER.vx).toBeCloseTo(straight.g.rowV[straight.f.row[3]], 6);
+    expect(STEER.vx).toBeCloseTo(straight.g.v, 6);
     expect(STEER.vy).toBeCloseTo(0, 6);
-    marchSlotAhead(straight.g, straight.M, straight.f.row[3], straight.f.col[3], straight.f.fl[3], 10);
+    marchSlotAhead(straight.g, straight.M, straight.f.row[3], straight.f.col[3], 10);
     expect([SLOT_AHEAD.x - SLOT.x, SLOT_AHEAD.y - SLOT.y]).toEqual([expect.closeTo(10, 6), expect.closeTo(0, 6)]);
 
-    // Round the end of a wall: at some moment the front rank wheels, its inside end all but standing while its
-    // outside end sweeps round faster than the rank's point on the trail moves
+    // Round the end of a wall: at some moment the front rank wheels, its inside end slower and its outside end faster
+    // than the rank's point on the trail moves. The column narrows for the bend (`bendShare`), so neither by much
     const wall: number[][] = [];
     for (let x = 1; x <= 30; x++) wall.push([x, 30]);
     const game = new Game(plain(N, wall), 60, mid(10), mid(22));
@@ -519,7 +877,7 @@ describe('steerMember', () => {
     for (let i = 0; i < 60; i++) if (game.f.row[i] === 0) front.push(i);
     let wheeled = false;
     game.run(2500, () => {
-      if (g.arrived || g.rowV[0] < 10) return;
+      if (g.arrived || g.v < 10) return;
       let slow = Infinity, fast = 0;
       for (const i of front) {
         if (onPlace(game, i) !== STEER_KEEP) return;
@@ -527,7 +885,7 @@ describe('steerMember', () => {
         slow = Math.min(slow, v);
         fast = Math.max(fast, v);
       }
-      wheeled ||= slow < g.rowV[0] * 0.5 && fast > g.rowV[0] * 1.2;
+      wheeled ||= slow < g.v * 0.9 && fast > g.v * 1.1;
     });
     expect(wheeled).toBe(true);
   });
@@ -542,9 +900,9 @@ describe('steerMember', () => {
       // The member nearest the wall's side of the column
       let i = 0;
       for (let k = 1; k < 40; k++) if (game.f.fl[k] > game.f.fl[i]) i = k;
-      marchSlot(g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
+      marchSlot(g, game.f.row[i], game.f.col[i]);
       const x = SLOT.x, y = SLOT.y;
-      const steer = (dx: number, dy: number): number => steerMember(game.ground, g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i], x, y, x + dx, y + dy, 90, 90, false);
+      const steer = (dx: number, dy: number): number => steerMember(game.ground, g, game.M, game.f.row[i], game.f.col[i], x, y, x + dx, y + dy, 90, false);
       // Still ahead: it keeps its place, however near
       expect(steer(20, 40)).toBe(STEER_KEEP);
       // Further off than the column is wide: it keeps its place
@@ -554,63 +912,9 @@ describe('steerMember', () => {
       expect(steer(0, -40)).toBe(STEER_LEAVE);
     }
   });
-  it('a member on a wheel keeps its place while the place still comes round to the spot', () => {
-    const wall: number[][] = [];
-    for (let x = 1; x <= 30; x++) wall.push([x, 30]);
-    const game = new Game(plain(N, wall), 60, mid(10), mid(22));
-    const g = game.order(mid(10), mid(40));
-    const front: number[] = [];
-    for (let i = 0; i < 60; i++) if (game.f.row[i] === 0) front.push(i);
-    let found = false;
-    game.run(2500, () => {
-      if (found || g.arrived || g.rowV[0] < 10) return;
-      for (const i of front) {
-        const at = (dx: number, dy: number): number => {
-          marchSlot(g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
-          return steerMember(game.ground, g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i], SLOT.x, SLOT.y, SLOT.x + dx, SLOT.y + dy, 90, 90, false);
-        };
-        marchSlot(g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
-        const x = SLOT.x, y = SLOT.y, hx = SLOT.hx, hy = SLOT.hy;
-        for (let d = CELL; d < g.width * 2 && !found; d += CELL / 2) {
-          // A point the place reaches after the turn that is behind the member now, near and in sight
-          marchSlotAhead(g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i], d);
-          const dx = SLOT_AHEAD.x - x, dy = SLOT_AHEAD.y - y, fwd = dx * hx + dy * hy, side = dy * hx - dx * hy;
-          if (fwd > -CELL / 4 || Math.hypot(dx, dy) > g.width * 0.9 || game.ground.lineBlocked(x, y, x + dx, y + dy)) continue;
-          // The same point mirrored to the other side of the facing, where the place never comes
-          const mx = fwd * hx + side * hy, my = fwd * hy - side * hx;
-          if (game.ground.lineBlocked(x, y, x + mx, y + my)) continue;
-          expect(at(dx, dy)).toBe(STEER_KEEP);
-          expect(at(mx, my)).toBe(STEER_LEAVE);
-          found = true;
-        }
-        if (found) break;
-      }
-    });
-    expect(found).toBe(true);
-  });
 });
 
 describe('the tally', () => {
-  it('counts the lag of a member ahead unless it pushes on in combat this tally', () => {
-    const game = new Game(plain(N), 2, mid(10), mid(30), 1, { pushAhead: 14, opposedLinger: 0.1 });
-    const g = game.order(mid(50), mid(30));
-    game.held.fill(1);
-    for (let i = 0; i < 2; i++) {
-      marchSlot(g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
-      game.ux[i] = SLOT.x + (i === 0 ? 250 : 0);
-      game.uy[i] = SLOT.y;
-    }
-    game.state[1] = MEMBER_ENGAGED | MEMBER_OPPOSED;
-    game.run(8);
-    expect(g.lag).toBeCloseTo(0);
-    expect(g.v).toBeGreaterThan(0);
-    game.state[1] = 0;
-    game.run(8);
-    expect(g.opposedT).toBeLessThanOrEqual(0);
-    expect(g.lag).toBeGreaterThan(game.M.lagStop);
-    expect(g.v).toBe(0);
-  });
-
   it('takes out members that are out, and breaks ranks while enough members are engaged', () => {
     const game = new Game(plain(N), 40, mid(10), mid(30));
     const g = game.order(mid(50), mid(30), true);
@@ -651,13 +955,13 @@ describe('a march along a wall', () => {
     const f = lineFormation(units, mid(50), mid(28), 1, 0);
     const marches: March[] = [];
     const g = createMarch(marches, gr, rules, {
-      layer: 0, x: mid(8), y: mid(28), destX: mid(50), destY: mid(28), destCell: gr.cellAt(mid(50), mid(28)), speed: 55, run: 90, hold: false,
+      layer: 0, x: mid(8), y: mid(28), destX: mid(50), destY: mid(28), destCell: gr.cellAt(mid(50), mid(28)), hold: false,
       fx: 1, fy: 0, formation: f,
     });
     const members: MarchMembers = {
-      n: count, alive: () => true, march: () => 0, leave: () => {}, x: i => (marchSlot(g, rules, f.row[i], f.col[i], f.fl[i]), SLOT.x),
-      y: i => (marchSlot(g, rules, f.row[i], f.col[i], f.fl[i]), SLOT.y), row: i => f.row[i], col: i => f.col[i], lateral: i => f.fl[i],
-      apart: () => false, state: () => 0,
+      n: count, alive: () => true, march: () => 0, leave: () => {}, x: i => (marchSlot(g, f.row[i], f.col[i]), SLOT.x),
+      y: i => (marchSlot(g, f.row[i], f.col[i]), SLOT.y), row: i => f.row[i], col: i => f.col[i],
+      state: () => 0,
     };
     let bad = 0, all = 0;
     for (let tick = 1; tick <= 900 && !g.arrived; tick++) {
@@ -666,7 +970,7 @@ describe('a march along a wall', () => {
       // Members that are always exactly on their places: the column moves at its full pace
       updateMarches(marches, () => gr, members, rules, DT, tick);
       for (let i = 0; i < count; i++) {
-        marchSlot(g, rules, f.row[i], f.col[i], f.fl[i]);
+        marchSlot(g, f.row[i], f.col[i]);
         all++;
         if (!gr.standable(SLOT.x, SLOT.y) || gr.lineBlocked(SLOT.cx, SLOT.cy, SLOT.x, SLOT.y)) bad++;
       }
@@ -680,17 +984,132 @@ describe('a march along a wall', () => {
   it('keeps every place reachable beside a wall and through a thin-walled corridor', () => {
     const wall = along(M);
     expect(wall.cutOff).toBe(0);
-    expect(wall.trail).toBe(1931322295);
+    expect(wall.trail).toBe(2833915905);
     expect(along(M, [25, 31], 100).cutOff).toBe(0);
+  });
+});
+
+describe('a column rounding the end of a wall', () => {
+  it('keeps half its width clear of the wall end: no rank moves over as it passes', () => {
+    // A wall from the map's northern edge down to row 30; the column starts west of it and is ordered north-east,
+    // round its end
+    const wall: number[][] = [];
+    for (let y = 1; y <= 30; y++) wall.push([30, y], [31, y]);
+    const grid = plain(N, wall);
+    const ff = new FlowFields(N, N, [grid]);
+    const gr = new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: ff });
+    const count = 96, units = Array<FormationUnit>(count).fill(soldier);
+    const f = lineFormation(units, mid(50), mid(14), 0, -1);
+    const marches: March[] = [];
+    const g = createMarch(marches, gr, M, {
+      layer: 0, x: mid(10), y: mid(34), destX: mid(50), destY: mid(14), destCell: gr.cellAt(mid(50), mid(14)), hold: false,
+      fx: 0, fy: -1, formation: f,
+    });
+    const members = onPlaces(g, f, count);
+    // The furthest the middle of the front rank's row stands off the trail, in spacings, while the probe is short of
+    // the goal (the row moved 2 spacings over where the trail ran close round the wall end)
+    let off = 0, passed = false;
+    for (let tick = 1; tick <= 3000 && !g.arrived; tick++) {
+      gr.tick = tick;
+      ff.maintain(tick);
+      updateMarches(marches, () => gr, members, M, DT, tick);
+      // (not where it still narrows from the formation it set out in)
+      if (g.pDone || g.odo - g.mB[g.order[0]] < g.odoWide + (g.wide - g.width) / 2 / M.narrowIn) continue;
+      const K = g.blockK[0];
+      let sum = 0;
+      for (let j = 0; j < K; j++) sum += g.mT[g.order[j]];
+      off = Math.max(off, Math.abs(sum / K) / g.rowSp[0]);
+      if (g.mX[g.order[0]] > mid(32)) passed = true;
+    }
+    expect(g.arrived).toBe(true);
+    expect(passed).toBe(true);
+    expect(off).toBeLessThan(0.5);
+  });
+});
+
+describe('a column with one end of its rows meeting a short obstacle', () => {
+  /**
+   * A corridor 8 cells wide (rows 26 to 33) with the column marching east along its middle, 15 files abreast, and a
+   * stub of wall reaching `deep` cells into it from the north (its left) over the columns `from` to `to`. Measured
+   * while rows are level with the stub, over the full rows of the column, in spacings: the furthest the middle of a
+   * row stands off the trail, the furthest a place of the quarter of the row away from the stub stands off its file
+   * in the open, the furthest a place of the quarter next to it does, and the least distance between two places;
+   * and over the whole march the slowest the front rank goes once it has set off, as a share of the pace.
+   */
+  const past = (from: number, to: number, deep: number): { mid: number; held: number; gave: number; apart: number; slowest: number; inWall: number } => {
+    const wall: number[][] = [];
+    for (let x = 1; x < N - 1; x++) for (let y = 1; y < N - 1; y++) if (y < 26 || y > 33 || (x >= from && x <= to && y < 26 + deep)) wall.push([x, y]);
+    const grid = plain(N, wall);
+    const ff = new FlowFields(N, N, [grid]);
+    const gr = new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: ff });
+    const count = 96, units = Array<FormationUnit>(count).fill(soldier);
+    const y = 30 * CELL, f = lineFormation(units, mid(52), y, 1, 0);
+    const marches: March[] = [];
+    const g = createMarch(marches, gr, M, {
+      layer: 0, x: mid(10), y, destX: mid(52), destY: y, destCell: gr.cellAt(mid(52), y), hold: false,
+      fx: 1, fy: 0, formation: f,
+    });
+    const members = onPlaces(g, f, count);
+    const K = g.blockK[0], sp = g.rowSp[0], x0 = from * CELL, x1 = (to + 1) * CELL, y1 = (26 + deep) * CELL;
+    const out = { mid: 0, held: 0, gave: 0, apart: Infinity, slowest: Infinity, inWall: 0 };
+    for (let tick = 1; tick <= 3000 && !g.arrived; tick++) {
+      gr.tick = tick;
+      ff.maintain(tick);
+      updateMarches(marches, () => gr, members, M, DT, tick);
+      if (tick > 90 && !g.pDone) out.slowest = Math.min(out.slowest, g.v / g.speed);
+      for (let j = 0; j + K <= count; j += K) {
+        let sum = 0, level = false;
+        for (let q = j; q < j + K; q++) {
+          const i = g.order[q], c = g.flowFile[q], from = Math.abs(g.mT[i] - (c - (K - 1) / 2) * sp) / sp;
+          sum += g.mT[i];
+          if (g.mX[i] > x0 && g.mX[i] < x1) level = true;
+          // (a member's whole body clear of the stub)
+          const nx = Math.max(x0, Math.min(g.mX[i], x1)), ny = Math.min(g.mY[i], y1);
+          if (Math.hypot(nx - g.mX[i], ny - g.mY[i]) < soldier.radius - 1e-6) out.inWall++;
+          if (c >= K - K / 4) out.held = Math.max(out.held, level ? from : 0);
+          if (c < K / 4 && level) out.gave = Math.max(out.gave, from);
+        }
+        if (!level) continue;
+        out.mid = Math.max(out.mid, Math.abs(sum / K) / sp);
+        for (let q = j; q < j + K; q++) for (let p = 0; p < count; p++) {
+          const a = g.order[q], b = g.order[p];
+          if (a !== b) out.apart = Math.min(out.apart, Math.hypot(g.mX[a] - g.mX[b], g.mY[a] - g.mY[b]) / sp);
+        }
+      }
+    }
+    expect(g.arrived).toBe(true);
+    return out;
+  };
+
+  it('only the files that meet it give way, closing up on their neighbours: the far side of the row keeps its line', () => {
+    // Two cells deep and two long: 3.3 files' worth of the row's left end
+    const stub = past(28, 29, 2);
+    expect(stub.inWall).toBe(0);
+    expect(stub.gave).toBeGreaterThan(3);
+    expect(stub.held).toBeLessThan(0.05);
+    // (a row moving over as a whole would stand its middle about two spacings off the trail and slow the front rank to
+    // half the pace)
+    expect(stub.mid).toBeLessThan(1.4);
+    expect(stub.slowest).toBeGreaterThan(0.6);
+    // (no closer than where a row moves over as a whole: 0.73 of a spacing beside the wall below)
+    expect(stub.apart).toBeGreaterThan(0.65);
+  });
+
+  it('beside a wall that goes on, the row moves over as a whole', () => {
+    const wall = past(22, 44, 2);
+    expect(wall.inWall).toBe(0);
+    expect(wall.held).toBeGreaterThan(1);
+    expect(wall.mid).toBeGreaterThan(2);
+    expect(wall.apart).toBeGreaterThan(0.65);
   });
 });
 
 /** The members of march `g`, each always exactly on its place. */
 function onPlaces(g: March, f: Formation, count: number): MarchMembers {
   return {
-    n: count, alive: () => true, march: () => 0, leave: () => {}, x: i => (marchSlot(g, M, f.row[i], f.col[i], f.fl[i]), SLOT.x),
-    y: i => (marchSlot(g, M, f.row[i], f.col[i], f.fl[i]), SLOT.y), row: i => f.row[i], col: i => f.col[i], lateral: i => f.fl[i],
-    apart: () => false, state: () => 0,
+    n: count, alive: () => true, march: () => 0, leave: () => {}, x: i => (marchSlot(g, f.row[i], f.col[i]), SLOT.x),
+    y: i => (marchSlot(g, f.row[i], f.col[i]), SLOT.y), row: i => f.row[i], col: i => f.col[i],
+    state: () => 0,
   };
 }
 
@@ -769,7 +1188,7 @@ describe('the room beside a wall', () => {
     const f = lineFormation(Array<FormationUnit>(count).fill(soldier), mid(42), mid(14), 0, -1);
     const marches: March[] = [];
     const g = createMarch(marches, gr, M, {
-      layer: 0, x: mid(18), y: mid(14), destX: mid(42), destY: mid(14), destCell: gr.cellAt(mid(42), mid(14)), speed: 55, run: 90, hold: false,
+      layer: 0, x: mid(18), y: mid(14), destX: mid(42), destY: mid(14), destCell: gr.cellAt(mid(42), mid(14)), hold: false,
       fx: 0, fy: -1, formation: f,
     });
     const members = onPlaces(g, f, count);
@@ -817,12 +1236,13 @@ describe('the room beside a wall', () => {
     return { inWall, jump, gap: gap / n, past, held, turn };
   };
 
-  it('ranks rounding the end of a wall fill the room along their own line, without a jump, without standing in it and without reaching past the centre of the turn', () => {
+  it('ranks rounding the end of a wall keep within the room along their own line, without a jump, without standing in it and without reaching past the centre of the turn', () => {
     const r = round(40);
     expect(r.inWall).toBe(0);
     expect(r.jump).toBeLessThanOrEqual(M.narrowOut * M.trailStep + 1e-6);
-    // The widths across the route, measured square to the travel, leave about 11 here
-    expect(r.gap).toBeLessThan(7.5);
+    // The column narrows for the bend (`bendShare`) rather than fill the room beside the wall end, but it does not
+    // keep further from the wall than its marching width leaves
+    expect(r.gap).toBeLessThan(M.widthMax);
     expect(r.past).toBeLessThanOrEqual(1e-9);
     // Neither half of a rank swings more than this from one trail point to the next, the half that stays on the wall
     // end included
@@ -855,7 +1275,7 @@ describe('a march among scattered obstacles', () => {
     const f = lineFormation(Array<FormationUnit>(count).fill(soldier), mid(54), mid(30), 1, 0);
     const marches: March[] = [];
     const g = createMarch(marches, gr, M, {
-      layer: 0, x: mid(6), y: mid(30), destX: mid(54), destY: mid(30), destCell: gr.cellAt(mid(54), mid(30)), speed: 55, run: 90, hold: false,
+      layer: 0, x: mid(6), y: mid(30), destX: mid(54), destY: mid(30), destCell: gr.cellAt(mid(54), mid(30)), hold: false,
       fx: 1, fy: 0, formation: f,
     });
     const members = onPlaces(g, f, count);
@@ -893,8 +1313,9 @@ describe('members acting on their own', () => {
     game.state.fill(MEMBER_FREE);
     game.run(8);
     expect([g.free, g.loose]).toEqual([1, true]);
-    // With everybody free the top pace is the full speed
-    expect(g.v).toBeCloseTo(90, 6);
+    // With everybody free the front rank goes on at the march pace
+    game.run(100);
+    expect(g.v).toBeCloseTo(90, 2);
   });
 
   it('a front rank that does not hold keeps marching while members are engaged', () => {
@@ -920,25 +1341,29 @@ describe('the ground\'s speed factors and barred cells', () => {
   };
 
   it('the front rank\'s pace is the group pace times the ground, weather and heading factors', () => {
-    expect(pace({})).toBeCloseTo(55, 6);
-    expect(pace({ speedScale: 0.5 })).toBeCloseTo(27.5, 6);
-    expect(pace({ speedAt: () => 0.8 })).toBeCloseTo(44, 6);
+    expect(pace({})).toBeCloseTo(90, 5);
+    expect(pace({ speedScale: 0.5 })).toBeCloseTo(45, 5);
+    expect(pace({ speedAt: () => 0.8 })).toBeCloseTo(72, 5);
     // A factor of the heading moves the front rank further each step; its speed is still reported without it
-    expect(pace({ headingScale: () => 1.2 })).toBeCloseTo(55, 6);
+    expect(pace({ headingScale: () => 1.2 })).toBeCloseTo(90, 5);
     // Ground that cannot be walked under the front rank falls back to the cell the probe walked through, then to 1
-    expect(pace({ speedAt: () => 0 })).toBeCloseTo(55, 6);
+    expect(pace({ speedAt: () => 0 })).toBeCloseTo(90, 5);
     // Asked once for the front rank's own cell and, that being no ground to walk on, once more for the trail's
     let asked = 0;
-    expect(pace({ speedAt: () => (asked++ % 2 ? 0.5 : 0) })).toBeCloseTo(27.5, 6);
+    expect(pace({ speedAt: () => (asked++ % 2 ? 0.5 : 0) })).toBeCloseTo(45, 5);
   });
 
-  it('a rank\'s speed leaves the heading factor out, as the front rank\'s does', () => {
+  it('every place moves as far as the front rank, the heading factor included', () => {
     const game = new Game(plain(N), 40, mid(10), mid(30));
     const base = game.ground;
     game.gr = new Proxy(base, { get: (o, k) => (k === 'headingScale' ? () => 1.2 : Reflect.get(o, k)) });
     const g = game.order(mid(50), mid(30));
     game.run(300);
-    for (let r = 0; r < g.rows; r++) expect(g.rowV[r]).toBeCloseTo(g.v, 6);
+    for (let r = 0; r < g.rows; r++) {
+      const { slow, fast } = rankSpeeds(g, r);
+      expect(slow).toBeCloseTo(g.v * 1.2, 6);
+      expect(fast).toBeCloseTo(g.v * 1.2, 6);
+    }
   });
 
   it('in front of a barred cell the probe waits, the front rank closes up and the march counts as blocked', () => {
@@ -966,9 +1391,9 @@ describe('the ground\'s speed factors and barred cells', () => {
 
 describe('marchRules', () => {
   it('scales the distances and leaves the rest', () => {
-    const r = marchRules(0.5, { trot: 0.9 });
-    expect([r.scale, r.lagFull, r.lagStop, r.trailStep, r.chokeMin, r.lookMin, r.probePad]).toEqual([0.5, 15, 55, 6, 16, 160, 24]);
-    expect([r.narrowIn, r.turn, r.stretchMax, r.leadTime, r.trot, r.axisFrom, r.axisFull, r.pushAhead]).toEqual([M.narrowIn, M.turn, M.stretchMax, M.leadTime, 0.9, 0.5, 0.3, Infinity]);
+    const r = marchRules(0.5, { leadTime: 0.2 });
+    expect([r.scale, r.turnR, r.trailStep, r.chokeMin, r.lookMin, r.probePad, r.widthMax]).toEqual([0.5, 20, 6, 16, 160, 24, 120]);
+    expect([r.narrowIn, r.bendShare, r.leadTime, r.axisFrom, r.axisFull, r.pushAhead]).toEqual([M.narrowIn, M.bendShare, 0.2, 0.5, 0.3, Infinity]);
     expect(marchRules(1)).toEqual({ ...M });
   });
 
@@ -1025,45 +1450,84 @@ describe('a column wider than its corridor round a bend', () => {
 });
 
 describe('rerouteMarch', () => {
-  it('moves rear-rank members back toward their new places immediately after a reversal', () => {
+  /** A column of two ranks of 40, marching east for ten seconds. */
+  function marching(): { game: Game; g: March } {
     const game = new Game(plain(N), 80, mid(10), mid(30));
     const units = Array.from({ length: 80 }, (_, i) => ({ ...game.unit, row: i < 40 ? 0 : 1 }));
-    const out = game.order(mid(50), mid(30), false, {}, units);
+    const g = game.order(mid(50), mid(30), false, {}, units);
     game.run(300);
-    const goal = mid(4);
-    expect(rerouteMarch(game.gr, out, game.M, goal, out.y, game.gr.cellAt(goal, out.y), false, -1, 0)).toBe(false);
-    const back = game.order(goal, out.y, false, {}, units);
-    const rear = [];
-    for (let i = 0; i < game.count; i++) {
-      if (game.f.row[i] < back.rows - 2) continue;
-      marchSlot(back, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
-      if (SLOT.x - game.ux[i] > CELL) rear.push({ i, x: game.ux[i], target: SLOT.x });
-    }
-    expect(new Set(rear.map(({ i }) => game.f.row[i])).size).toBe(2);
-    game.run(8);
-    for (const { i, x, target } of rear) {
-      expect(game.ux[i]).toBeGreaterThan(x + 3);
-      expect(Math.abs(target - game.ux[i])).toBeLessThan(target - x);
-    }
-  });
+    return { game, g };
+  }
 
-  it('keeps the column for a route that leads on, and refuses one that turns back', () => {
-    const game = new Game(plain(N), 40, mid(10), mid(30));
-    const g = game.order(mid(50), mid(30));
-    game.run(300);
-    const before = [g.destX, g.destY, g.destCell, g.x, g.y, g.lead];
-    expect(rerouteMarch(game.ground, g, M, mid(5), mid(30), game.ground.cellAt(mid(5), mid(30)), false, -1, 0)).toBe(false);
-    expect([g.destX, g.destY, g.destCell, g.x, g.y, g.lead]).toEqual(before);
+  it('wheels onto a route that leads on: the front rank stays and the probe starts again from it', () => {
+    const { game, g } = marching();
     const x = g.x, y = g.y;
-    expect(rerouteMarch(game.ground, g, M, mid(45), mid(50), game.ground.cellAt(mid(45), mid(50)), false, 0, 1)).toBe(true);
-    expect([g.destX, g.destY, g.fx, g.fy]).toEqual([mid(45), mid(50), 0, 1]);
-    // The front rank stays where it was (to within a trail step); the probe starts again from it
+    expect(rerouteMarch(game.gr, g, M, mid(52), mid(40), game.ground.cellAt(mid(52), mid(40)), false, 0, 1)).toBe(false);
+    expect([g.destX, g.destY, g.fx, g.fy]).toEqual([mid(52), mid(40), 0, 1]);
     expect(Math.hypot(g.x - x, g.y - y)).toBeLessThan(M.trailStep);
-    game.spotX.fill(mid(45));
-    game.spotY.fill(mid(50));
+    game.spotX.fill(mid(52));
+    game.spotY.fill(mid(40));
     game.run(2000);
     expect(g.arrived).toBe(true);
-    expect([g.x, g.y]).toEqual([mid(45), mid(50)]);
+    expect([g.x, g.y]).toEqual([mid(52), mid(40)]);
+  });
+
+  it('turns round for a route behind it: the front rank leads on from where it stands and the column is laid out behind it', () => {
+    const { game, g } = marching();
+    const last = g.rows - 1, goal = mid(4);
+    const rear = (): number => {
+      let x = 0;
+      for (let i = g.rowStart[last]; i < g.rowStart[last + 1]; i++) x += g.mX[i];
+      return x / g.rowN[last];
+    };
+    const front = g.x, lat = Array.from(g.mLat.subarray(0, g.rowStart[1]));
+    expect(rear()).toBeLessThan(front);
+    expect(rerouteMarch(game.gr, g, M, goal, mid(30), game.ground.cellAt(goal, mid(30)), false, -1, 0)).toBe(true);
+    expect(g.hx).toBeLessThan(-0.99);
+    // The front rank stays where it was, and the last rank's places are on the far side of it from the goal now
+    expect(Math.abs(g.x - front)).toBeLessThan(1);
+    expect(rear()).toBeGreaterThan(front);
+    // Every member keeps the side it marches on: the places of a rank are mirrored
+    expect(Array.from(g.mLat.subarray(0, g.rowStart[1]))).toEqual(lat.reverse().map(v => -v));
+    for (let i = 0; i < game.count; i++) {
+      game.f.col[i] = g.rowN[game.f.row[i]] - 1 - game.f.col[i];
+      game.f.fl[i] = -game.f.fl[i];
+      game.spotX[i] = goal - (game.spotX[i] - mid(50));
+    }
+    // The front rank sets off at once
+    game.run(30);
+    expect(g.v).toBeGreaterThan(50);
+    game.run(3000);
+    expect(g.arrived).toBe(true);
+  });
+
+  it('pivots about its middle for a route to the side: it forms up again along the route with the ranks it has', () => {
+    const { game, g } = marching();
+    const [cx, cy] = game.centre();
+    expect(rerouteMarch(game.gr, g, M, cx, mid(55), game.ground.cellAt(cx, mid(55)), false, 0, 1)).toBe(false);
+    expect(g.hy).toBeGreaterThan(0.99);
+    // The front rank is ahead of the middle of where the members stand by less than the column was long
+    expect(g.y).toBeGreaterThan(cy);
+    expect(Math.abs(g.x - cx)).toBeLessThan(CELL);
+    game.spotX.fill(cx);
+    game.spotY.fill(mid(55));
+    game.run(2000);
+    expect(g.arrived).toBe(true);
+  });
+
+  it('a march told where its front rank stands forms up behind that point', () => {
+    const game = new Game(plain(N), 80, mid(30), mid(30));
+    const units = Array.from({ length: 80 }, (_, i) => ({ ...game.unit, row: i < 40 ? 0 : 1 }));
+    game.order(mid(50), mid(30), false, {}, units);
+    const order = {
+      layer: 0, x: mid(30), y: mid(30), destX: mid(4), destY: mid(30), destCell: game.ground.cellAt(mid(4), mid(30)), hold: false,
+      fx: -1, fy: 0, formation: game.f,
+    };
+    const round = createMarch([], game.gr, M, order), led = createMarch([], game.gr, M, { ...order, lead: true });
+    // Formed up round the point, the front rank is half the column ahead of it; led from it, the front rank stands there
+    expect(round.x).toBeLessThan(mid(30) - CELL / 2);
+    expect(Math.abs(led.x - mid(30))).toBeLessThan(1);
+    expect(led.mX[led.rowStart[led.rows] - 1]).toBeGreaterThan(round.mX[round.rowStart[round.rows] - 1] + CELL / 2);
   });
 });
 
@@ -1157,15 +1621,15 @@ describe('GridGround', () => {
 
 describe('the result objects', () => {
   it('have the documented fields, and each call overwrites the last', () => {
-    expect(Object.keys(SLOT)).toEqual(['x', 'y', 'hx', 'hy', 'cx', 'cy', 'b', 'l', 'half', 'v']);
-    expect(Object.keys(STEER)).toEqual(['vx', 'vy', 'set', 'speed', 'apart']);
-    expect(Object.keys(TP)).toEqual(['x', 'y', 'hx', 'hy', 'L', 'R', 'lx', 'ly', 'llx', 'lly']);
+    expect(Object.keys(SLOT)).toEqual(['x', 'y', 'hx', 'hy', 'cx', 'cy', 'b', 'l', 'half', 'v', 'vx', 'vy', 'rad', 'd', 'home', 'onLine', 'empty', 'stands']);
+    expect(Object.keys(STEER)).toEqual(['vx', 'vy', 'speed', 'apart']);
+    expect(Object.keys(TP)).toEqual(['x', 'y', 'hx', 'hy', 'L', 'R', 'lx', 'ly', 'llx', 'lly', 'EL', 'ER']);
     expect([FOLLOW_SLOT, FOLLOW_SQUEEZE, FOLLOW_APART]).toEqual([0, 1, 2]);
     const game = new Game(plain(N), 40, mid(10), mid(30));
     const g = game.order(mid(50), mid(30));
-    marchSlot(g, M, game.f.row[0], game.f.col[0], game.f.fl[0]);
+    marchSlot(g, game.f.row[0], game.f.col[0]);
     const first = { ...SLOT };
-    marchSlot(g, M, game.f.row[39], game.f.col[39], game.f.fl[39]);
+    marchSlot(g, game.f.row[39], game.f.col[39]);
     expect({ ...SLOT }).not.toEqual(first);
   });
 });
@@ -1191,7 +1655,7 @@ describe('forming up along the route', () => {
   const cutOff = (game: Game): number => {
     let n = 0;
     for (let i = 0; i < game.count; i++) {
-      marchSlot(game.g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
+      marchSlot(game.g, game.f.row[i], game.f.col[i]);
       if (!game.ground.standable(SLOT.x, SLOT.y) || game.ground.lineBlocked(SLOT.cx, SLOT.cy, SLOT.x, SLOT.y)) n++;
     }
     return n;
@@ -1206,8 +1670,8 @@ describe('forming up along the route', () => {
     // The ranks are neither stretched nor closed up, and the rear of the last one is behind the centre, as far back
     // as there was room for: clear of the edge, which is one cell wide
     const g = along.g, last = g.rows - 1;
-    expect(g.rowB[last] - g.rowB[0]).toBeCloseTo(g.depth - 15, 6);
-    trailAt(g, along.M, g.rowB[last] + g.rowLen[last] / 2);
+    expect(rankSpan(g, last).mid - rankSpan(g, 0).mid).toBeCloseTo(g.depth - 15, 6);
+    trailAt(g, along.M, rankSpan(g, last).rear + g.rowD[last] / 2);
     expect(TP.x).toBeGreaterThan(CELL);
     expect(TP.x).toBeLessThan(mid(3) - CELL);
     // And the column marches off and arrives
@@ -1227,50 +1691,49 @@ describe('forming up along the route', () => {
 });
 
 describe('wheeling round a bend', () => {
-  it('closes ranks around the end of the wall while members keep up with their places', () => {
+  it('rounds the end of the wall while members keep up with their places', () => {
     const wall: number[][] = [];
     for (let x = 1; x <= 30; x++) wall.push([x, 30]);
     const game = new Game(plain(N, wall), 60, mid(10), mid(22));
     const g = game.order(mid(10), mid(40));
-    const last = g.rows - 1, open = g.rowB[last] - g.rowB[0];
-    let worst = 0, shortest = 1, ticks = 0;
+    let worst = 0, ticks = 0;
     // Counted once the column has formed up and marches
     game.run(2500, () => {
       if (g.arrived) return;
       ticks++;
       if (ticks < 150) return;
-      shortest = Math.min(shortest, (g.rowB[last] - g.rowB[0]) / open);
       for (let i = 0; i < 60; i++) {
-        // A member that has left for its spot keeps no place
-        if (game.grp[i] < 0) continue;
-        marchSlot(g, game.M, game.f.row[i], game.f.col[i], game.f.fl[i]);
+        // A member that has left for its spot keeps no place, nor does one stepping aside past the wall end
+        if (game.grp[i] < 0 || game.apart[i]) continue;
+        marchSlot(g, game.f.row[i], game.f.col[i]);
         worst = Math.max(worst, Math.hypot(SLOT.x - game.ux[i], SLOT.y - game.uy[i]));
       }
     });
     expect(g.arrived).toBe(true);
-    expect(shortest).toBeLessThan(0.8);
-    expect(worst).toBeLessThan(CELL / 2);
+    // Folded round the wall end, a rank keeps as narrow as the room folded it while it opens out again: its outer
+    // places draw in a little faster than the members there can step sideways, the ranks catching up at no more than
+    // `catchUp` times the march pace
+    expect(worst).toBeLessThan(CELL * 0.66);
     expect(ticks).toBeLessThan(1800);
   });
 });
 
 describe('arriving across the facing of the formation at the goal', () => {
-  it('members leave for their spots as they pass them, before the front rank arrives, and everybody gets there', () => {
+  it('the places take their members round to their spots, and everybody gets there', () => {
     // Round the end of the wall and back along it: the column arrives heading west, the formation at the goal faces south
     const wall: number[][] = [];
     for (let x = 1; x <= 30; x++) wall.push([x, 30]);
     const game = new Game(plain(N, wall), 60, mid(10), mid(22));
     const g = game.order(mid(10), mid(40));
-    let early = 0, inWall = 0;
+    let inWall = 0;
     game.run(2500, () => {
       if (g.arrived) return;
-      early = Math.max(early, game.grp.reduce((n, v) => n + (v < 0 ? 1 : 0), 0));
       // Members keeping their places whose body reaches into the wall
       for (let i = 0; i < 60; i++) if (game.grp[i] >= 0 && game.ux[i] < 31 * CELL + 5.5 && game.uy[i] > 30 * CELL - 5.5 && game.uy[i] < 31 * CELL + 5.5) inWall++;
     });
     expect(g.arrived).toBe(true);
-    expect(early).toBeGreaterThan(10);
-    // Aiming along the chord of the place's path cuts the corner of the wall end and reaches into it more often
+    // The member aims at its place, not along the chord of the place's path, which would cut the corner of the wall
+    // end and reach into it more often
     expect(inWall).toBeLessThan(75);
     for (let i = 0; i < 60; i++) expect(Math.hypot(game.ux[i] - game.spotX[i], game.uy[i] - game.spotY[i])).toBeLessThan(1);
   });

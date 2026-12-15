@@ -1,9 +1,10 @@
+import { bodyClear, formationShape, lineFormation } from '@pocketrts/grid';
 import { expect, it } from 'vitest';
-import * as sim from '../src/sim.js';
-import { block, CELL, cellAt, MAPS } from '../src/map.js';
+import { sim } from '../src/sim.js';
+import { block, CELL, cellAt, MAPS, presetOf } from '../src/map.js';
 
 it.each(MAPS.map(m => m.id))('loads %s with the army standing still until it is ordered', id => {
-  sim.loadMap(id);
+  sim.loadMap(presetOf(id));
   const x0 = sim.ux.slice(0, sim.N), y0 = sim.uy.slice(0, sim.N);
   for (let tick = 0; tick < 90; tick++) sim.step();
   expect(sim.marching()).toBe(false);
@@ -19,14 +20,70 @@ it.each(MAPS.map(m => m.id))('loads %s with the army standing still until it is 
 });
 
 it('marches across a preset once it is ordered', () => {
-  sim.loadMap('gates');
+  sim.loadMap(presetOf('gates'));
   sim.order(56.5 * CELL, 22.5 * CELL, 1, 0);
   sim.step();
   expect(sim.marching()).toBe(true);
 });
 
+it('lays the formation exactly at the ordered point among rocks: only the units whose spots are taken step aside', () => {
+  sim.loadMap(presetOf('rocks'));
+  // A point among the rocks where fewer than a quarter of the spots are taken (about a sixth), so the formation is
+  // kept rather than given up for a gathering (see the next test)
+  const gx = 58.5 * CELL, gy = 14.5 * CELL;
+  sim.order(gx, gy, 1, 0);
+  // The march ends at the ordered point
+  expect([sim.march!.destX, sim.march!.destY]).toEqual([gx, gy]);
+  // The formation as laid out about that point, facing as ordered: the units whose bodies are clear on their spots
+  // stand exactly there, the others (spots in a rock, beside one, or behind the rocks) each on a place of their own
+  const shape = lineFormation(sim.inside.units, gx, gy, 1, 0, null, formationShape('line', sim.army.scale));
+  const clear = (i: number, x: number, y: number): boolean => bodyClear(sim.inside.ground, x, y, sim.inside.units[i].radius);
+  let kept = 0, aside = 0;
+  for (let i = 0; i < sim.N; i++) {
+    // Every unit stands with its whole body clear of the rocks
+    expect(clear(i, sim.spotX[i], sim.spotY[i]), `unit ${i} clear`).toBe(true);
+    if (sim.spotX[i] === shape.sx[i] && sim.spotY[i] === shape.sy[i]) kept++;
+    else aside++;
+  }
+  // Without a gathering at most a quarter of the units step aside, and the rest keep their formation spots
+  expect(kept).toBeGreaterThanOrEqual(sim.N * 3 / 4);
+  expect(aside).toBeGreaterThan(0);
+});
+
+it('gathers about the ordered point among rocks where more than a quarter of the formation spots are taken', () => {
+  sim.loadMap(presetOf('rocks'));
+  const gx = 60.5 * CELL, gy = 22.5 * CELL;
+  sim.order(gx, gy, 1, 0);
+  expect([sim.march!.destX, sim.march!.destY]).toEqual([gx, gy]);
+  const shape = lineFormation(sim.inside.units, gx, gy, 1, 0, null, formationShape('line', sim.army.scale));
+  const clear = (i: number, x: number, y: number): boolean => bodyClear(sim.inside.ground, x, y, sim.inside.units[i].radius);
+  // The formation does not fit here: more than a quarter of its spots have a unit's body reach into a rock
+  let blocked = 0, kept = 0, reach = 0, far = 0;
+  // Per rank class, how far its units stand along the facing: [frontmost, rearmost]
+  const ranks = new Map<number, [number, number]>();
+  for (let i = 0; i < sim.N; i++) {
+    if (!clear(i, shape.sx[i], shape.sy[i])) blocked++;
+    // Every unit stands with its whole body clear of the rocks
+    expect(clear(i, sim.spotX[i], sim.spotY[i]), `unit ${i} clear`).toBe(true);
+    if (sim.spotX[i] === shape.sx[i] && sim.spotY[i] === shape.sy[i]) kept++;
+    reach = Math.max(reach, Math.hypot(shape.sx[i] - gx, shape.sy[i] - gy));
+    far = Math.max(far, Math.hypot(sim.spotX[i] - gx, sim.spotY[i] - gy));
+    const fwd = sim.spotX[i] - gx, row = sim.inside.units[i].row, r = ranks.get(row);
+    if (r) ranks.set(row, [Math.max(r[0], fwd), Math.min(r[1], fwd)]);
+    else ranks.set(row, [fwd, fwd]);
+  }
+  expect(blocked).toBeGreaterThan(sim.N / 4);
+  // The formation is given up: the army gathers about the point, no further from it than the formation reached
+  expect(kept).toBeLessThan(sim.N / 4);
+  expect(far).toBeLessThanOrEqual(reach);
+  // The rank classes keep their order along the facing: each stands wholly behind the one ahead of it
+  const rows = [...ranks.keys()].sort((a, b) => a - b);
+  expect(rows.length).toBeGreaterThan(1);
+  for (let k = 1; k < rows.length; k++) expect(ranks.get(rows[k])![0], `rank ${rows[k]}`).toBeLessThanOrEqual(ranks.get(rows[k - 1])![1]);
+});
+
 it('takes up a new formation where it stands while it has no order', () => {
-  sim.loadMap('open');
+  sim.loadMap(presetOf('open'));
   const x0 = sim.ux.slice(0, sim.N);
   sim.setFormation('column');
   expect(sim.ux.slice(0, sim.N)).not.toEqual(x0);

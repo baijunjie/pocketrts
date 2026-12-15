@@ -3,6 +3,7 @@ import {
   STEER_LEAVE, steerMember, updateMarches, type Formation, type FormationUnit, type GridGroundOptions, type March, type MarchCrossSection,
   type MarchMembers, type MarchRules,
 } from '../src/index.js';
+import { rankSpan } from './helpers.js';
 
 export const CELL = 32, DT = 1 / 30;
 /** The map: a river `RIVER` cells across running north to south down the middle, with one bridge `BRIDGE` cells wide. */
@@ -69,8 +70,6 @@ const CLASSES: FormationUnit[] = [
   { row: 3, radius: 8.5, speed: 33 },
 ];
 const ARMY = [100, 250, 150, 49];
-/** The column marches at this share of the slowest member's speed. */
-const PACE = 0.85;
 /** A member gathers and loses speed at this many times its own speed per second. */
 const ACCEL = 4;
 
@@ -114,7 +113,6 @@ export class BridgeGame {
   readonly iy = new Float64Array(this.n);
   readonly grp = new Int16Array(this.n).fill(-1);
   readonly home = new Uint8Array(this.n);
-  readonly apart = new Uint8Array(this.n);
   readonly kept = new Uint8Array(this.n);
   private readonly buckets = new BucketGrid(W, H, CELL, this.n);
   private readonly alive = new Uint8Array(this.n).fill(1);
@@ -168,15 +166,12 @@ export class BridgeGame {
       y: i => this.uy[i],
       row: i => this.f.row[i],
       col: i => this.f.col[i],
-      lateral: i => this.f.fl[i],
-      apart: i => this.apart[i] !== 0,
       state: () => 0,
     };
     const l = Math.hypot(tx - sx, ty - sy), fx = (tx - sx) / l, fy = (ty - sy) / l;
     this.f = lineFormation(this.units, tx, ty, fx, fy, this.units.map((_, i) => ({ x: this.ux[i], y: this.uy[i] })));
-    const slow = Math.min(...classes.map(c => c.speed));
     this.g = createMarch(this.marches, this.ground, this.M, {
-      layer: 0, x: sx, y: sy, destX: tx, destY: ty, destCell: this.ground.cellAt(tx, ty), speed: slow * PACE, run: slow, hold: false, fx, fy,
+      layer: 0, x: sx, y: sy, destX: tx, destY: ty, destCell: this.ground.cellAt(tx, ty), hold: false, fx, fy,
       formation: this.f,
     });
     this.grp.fill(this.g.id);
@@ -268,9 +263,8 @@ export class BridgeGame {
         } else this.seek(i, sx, sy, g.speed);
         continue;
       }
-      const what = steerMember(ground, g, M, this.f.row[i], this.f.col[i], this.f.fl[i], this.ux[i], this.uy[i], this.f.sx[i], this.f.sy[i],
-        u.speed, u.speed, false);
-      this.apart[i] = STEER.apart ? 1 : 0;
+      const what = steerMember(ground, g, M, this.f.row[i], this.f.col[i], this.ux[i], this.uy[i], this.f.sx[i], this.f.sy[i],
+        u.speed, false);
       if (what === STEER_LEAVE) this.grp[i] = -1;
       else if (what === STEER_KEEP) {
         this.kept[i] = STEER.apart ? 0 : 1;
@@ -327,8 +321,9 @@ export class BridgeGame {
         this.py[i] = this.uy[i];
         if (this.grp[i] >= 0 && d * 2 > 6 && (this.ix[i] * mx + this.iy[i] * my) / d < -0.5) reversed++;
       }
-      for (let r = 0; r < g.rows; r++) fold = Math.max(fold, g.rowLen[r] / g.rowD[r]);
-      const live = g.alive && (!g.arrived || g.tail);
+      for (let r = 0; r < g.rows; r++) fold = Math.max(fold, rankSpan(g, r).len / g.rowD[r]);
+      // (on its way: once the front rank has arrived it stands on its line while the ranks behind come up to theirs)
+      const live = g.alive && !g.arrived;
       this.samples.push({ t, v: live ? g.v : -1, lag: kept ? lagSum / kept : 0, lagMax, apart, behind, slid, back: this.backSum, reversed, fold });
       this.backSum = 0;
     }
@@ -340,9 +335,9 @@ export class BridgeGame {
     return this;
   }
 
-  /** Totals over the run, from the first step the front rank moved to its arrival. */
+  /** Totals over the run, from the first step the front rank moved with the column formed up (members within 30 world units of their places on average) to its arrival. */
   summary() {
-    const s = this.samples, from = s.findIndex(a => a.v > 0);
+    const s = this.samples, from = s.findIndex(a => a.v > 0 && a.lag <= 30);
     let to = s.length - 1;
     while (to > from && s[to].v < 0) to--;
     const on = s.slice(from, to + 1);

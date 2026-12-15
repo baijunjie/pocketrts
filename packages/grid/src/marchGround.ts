@@ -4,6 +4,7 @@
  */
 import { lineReach, nearestCell } from './cells.js';
 import { cornerFree, type FlowField, type FlowFields } from './flowfield.js';
+import { LocalPathfinder } from './localpath.js';
 import type { MarchGround } from './marchTypes.js';
 
 export interface GridGroundOptions {
@@ -34,6 +35,8 @@ export class GridGround implements MarchGround {
   private readonly layer: number;
   private readonly speed?: (cell: number) => number;
   private readonly stuck = (_from: number, to: number): boolean => this.block[to] !== 0;
+  private finder?: LocalPathfinder;
+  private readonly steps: { block: ArrayLike<number>; canStep: () => boolean; canStepDiag: (a: number, b: number) => boolean };
 
   constructor(options: GridGroundOptions) {
     this.w = options.w;
@@ -43,6 +46,7 @@ export class GridGround implements MarchGround {
     this.fields = options.fields;
     this.layer = options.layer ?? 0;
     this.speed = options.speed;
+    this.steps = { block: this.block, canStep: () => true, canStepDiag: (a, b) => cornerFree(this.block, this.w, a, b) };
   }
 
   cellAt(x: number, y: number): number {
@@ -91,6 +95,19 @@ export class GridGround implements MarchGround {
 
   finish(field: FlowField): void {
     this.fields.finish(field);
+  }
+
+  stale(field: FlowField): boolean {
+    return field.version !== this.fields.version;
+  }
+
+  /** A local A* over the open cells, expanding at most 2000 of them. */
+  detour(from: number, to: number, limit: number, out: Int32Array): number {
+    this.finder ??= new LocalPathfinder(2000);
+    if (!this.finder.find(this.w, this.h, from, to, limit, this.steps)) return 0;
+    const n = Math.min(this.finder.length, out.length);
+    for (let k = 0; k < n; k++) out[k] = this.finder.path[k];
+    return n;
   }
 
   speedAt(cell: number): number {

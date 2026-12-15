@@ -121,6 +121,48 @@ describe('lineFormation', () => {
     };
     expect(meanX(0)).toBeGreaterThan(meanX(f.rowW.length - 1));
   });
+
+  it('unit classes that share a rank class share its ranks, each one stretch of every rank, the lowest kind on the left', () => {
+    const pike: FormationUnit = { ...infantry, kind: 1 }, sword: FormationUnit = { ...infantry, kind: 2, speed: 1.4 };
+    // (given mixed up: the order of the kinds, not of the input, decides)
+    const us: FormationUnit[] = [...Array(40).fill(sword), ...Array(70).fill(pike), ...Array(25).fill(cavalry)];
+    const f = lineFormation(us, CX, CY, 1, 0);
+    expect(Array.from(f.kind)).toEqual(us.map(u => u.kind ?? 0));
+    const ranks = f.rowW.map((_, r) => us.map((_, m) => m).filter(m => f.row[m] === r).sort((a, b) => f.col[a] - f.col[b]));
+    const shared = ranks.filter((_, r) => f.rowClass[r] === 1);
+    expect(shared.length).toBeGreaterThan(2);
+    let pikes = 0;
+    for (const mem of shared) {
+      const kinds = mem.map(m => f.kind[m]);
+      // One stretch each: the pikes on the left, the swords on the right
+      expect(kinds).toEqual([...kinds].sort((a, b) => a - b));
+      // Each rank holds its share of both (the last rank may be short)
+      const n = kinds.filter(k => k === 1).length;
+      expect(Math.abs(n - (mem.length * 70) / 110)).toBeLessThanOrEqual(1);
+      pikes += n;
+    }
+    expect(pikes).toBe(70);
+    // A rank is as fast as its slowest member, whichever class that is of
+    for (const [r, mem] of ranks.entries()) if (f.rowClass[r] === 1) expect(f.rowRun[r]).toBe(mem.some(m => f.kind[m] === 2) ? 1.4 : 1.6);
+    // The same members without kinds stand as they always did: the kinds change nothing but who stands where
+    const plainUnits = us.map(u => ({ row: u.row, radius: u.radius, speed: u.speed }));
+    const g = lineFormation(plainUnits, CX, CY, 1, 0);
+    expect(g.rowN).toEqual(f.rowN);
+    expect(Array.from(g.sx).sort()).toEqual(Array.from(f.sx).sort());
+  });
+
+  it('with current positions, the members of a unit class keep their lateral order within its stretch', () => {
+    const us: FormationUnit[] = Array.from({ length: 90 }, (_, i) => ({ ...infantry, kind: i % 3 }));
+    const pos = us.map((_, i) => ({ x: 600 + ((i * 37) % 200), y: 800 + ((i * 53) % 400) }));
+    const f = lineFormation(us, CX, CY, 1, 0, pos);
+    for (let r = 0; r < f.rowW.length; r++) {
+      const mem = us.map((_, m) => m).filter(m => f.row[m] === r).sort((a, b) => f.col[a] - f.col[b]);
+      for (let k = 1; k < mem.length; k++) {
+        expect(f.kind[mem[k]]).toBeGreaterThanOrEqual(f.kind[mem[k - 1]]);
+        if (f.kind[mem[k]] === f.kind[mem[k - 1]]) expect(pos[mem[k]].y).toBeGreaterThanOrEqual(pos[mem[k - 1]].y);
+      }
+    }
+  });
 });
 
 describe('formation shapes', () => {

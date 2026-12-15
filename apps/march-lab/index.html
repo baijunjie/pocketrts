@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>March scenario lab</title>
+  </head>
+  <body class="playground">
+    <header class="overview">
+      <div class="heading">
+        <p class="packages">@pocketrts/grid · column march</p>
+        <h1>March scenario lab</h1>
+        <p class="intro">Scripted scenarios of the column march, replayed step by step with the motion measured over the whole run.</p>
+      </div>
+    </header>
+
+    <main>
+      <div class="toolbar">
+        <fieldset>
+          <legend>Scenario</legend>
+          <label class="wide"><select id="scenario" aria-label="Scenario"></select></label>
+          <p id="about" class="about"></p>
+        </fieldset>
+        <fieldset>
+          <legend>Replay</legend>
+          <button id="play" type="button">Pause</button>
+          <button id="back" type="button" aria-label="One step back">◀ Step</button>
+          <button id="step" type="button" aria-label="One step forward">Step ▶</button>
+          <label>Speed
+            <select id="speed">
+              <option value="0.25">¼×</option>
+              <option value="0.5">½×</option>
+              <option value="1">1×</option>
+              <option value="2">2×</option>
+              <option value="4" selected>4×</option>
+              <option value="8">8×</option>
+              <option value="16">16×</option>
+            </select>
+          </label>
+          <label>Zoom
+            <select id="zoom">
+              <option value="1" selected>Fit</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+            </select>
+          </label>
+        </fieldset>
+        <fieldset>
+          <legend>Show</legend>
+          <label><input type="checkbox" id="show-places" checked /> Places</label>
+          <label><input type="checkbox" id="show-links" checked /> Unit to place</label>
+          <label><input type="checkbox" id="show-trail" checked /> Trail</label>
+          <label><input type="checkbox" id="show-band" checked /> Band</label>
+          <label><input type="checkbox" id="show-spots" /> Goal spots</label>
+          <label><input type="checkbox" id="show-openings" checked /> Openings</label>
+        </fieldset>
+      </div>
+
+      <div class="timeline">
+        <input id="timeline" type="range" min="0" max="0" value="0" step="1" aria-label="Replay position" />
+        <output id="time" for="timeline">0.0 s</output>
+      </div>
+      <div id="view" class="view"><canvas id="map" role="img" aria-label="Scenario replay: walls, units, their places, the trail and band"></canvas></div>
+      <ul id="legend" class="legend" aria-label="Unit classes, front rank first"></ul>
+
+      <section class="metrics" aria-labelledby="metrics-title">
+        <h2 id="metrics-title">Metrics <span id="status" class="status"></span></h2>
+        <table>
+          <thead><tr><th scope="col">Metric</th><th scope="col">At this step</th><th scope="col">Whole run</th><th scope="col">Baseline</th><th scope="col">current.json</th></tr></thead>
+          <tbody id="metrics"></tbody>
+        </table>
+      </section>
+    </main>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

@@ -5,6 +5,12 @@ import { dmath } from '@pocketrts/determinism';
 export interface FormationUnit {
   /** Rank class: lower classes stand further forward; one rank only ever holds one class. */
   row: number;
+  /**
+   * Unit class, for members that share a rank class (pikemen and swordsmen, say): the members of one unit class stand
+   * together, each class taking one stretch of every rank of the rank class, lower numbers further left, and march
+   * one behind the other, lower numbers first (see `lineFormation`). Default 0.
+   */
+  kind?: number;
   radius: number;
   /** Running speed, for each rank's slowest speed. */
   speed: number;
@@ -65,6 +71,11 @@ export interface Formation {
   /** Each member's rank (0 = front) and place in the rank (0 = leftmost, i.e. smallest lateral offset). */
   row: Int16Array;
   col: Int16Array;
+  /** Each member's unit class (`FormationUnit.kind`) and speed, as given. */
+  kind: Int32Array;
+  speed: Float64Array;
+  /** Per rank: the rank class of its members. */
+  rowClass: number[];
   /** Per rank: total width (sum of spacings), depth (largest spacing), members, offset along the facing direction, largest radius, slowest speed. */
   rowW: number[];
   rowD: number[];
@@ -85,6 +96,14 @@ export interface Formation {
  * class change. Within a rank, members keep that order, or
  * with `positions` are placed left to right by current lateral position, which keeps paths from crossing. Facing east
  * (+x), the left-to-right axis is +y.
+ *
+ * Unit classes (`FormationUnit.kind`) that share a rank class share its ranks, and each stands together: the members
+ * of each unit class are taken in that order (front to back, then input order) and dealt out evenly over the ranks
+ * of the rank class (the j-th of a unit class's n members is poured at (j + ½) ÷ n of the way through), so every
+ * rank holds about the same share of each. Within a rank the unit classes stand side by side, each one stretch, the
+ * lowest `kind` on the left; with `positions` the members of a unit class are placed left to right within its stretch.
+ * The stretches of a unit class in the ranks behind each other make one band from the front of the rank class to its
+ * rear, so a unit class is one patch in the formation, as it is one block on the march.
  * @param positions Each member's current position, in input order.
  */
 export function lineFormation(units: readonly FormationUnit[], cx: number, cy: number, dx: number, dy: number,
@@ -110,8 +129,20 @@ export function lineFormation(units: readonly FormationUnit[], cx: number, cy: n
       lat[m] = p.x * lx + p.y * ly;
     }
   }
+  const kind = new Int32Array(n);
+  for (let m = 0; m < n; m++) kind[m] = units[m].kind ?? 0;
   const idx = Array.from({ length: n }, (_, i) => i);
-  idx.sort((a, b) => units[a].row - units[b].row || along[b] - along[a] || a - b);
+  idx.sort((a, b) => units[a].row - units[b].row || kind[a] - kind[b] || along[b] - along[a] || a - b);
+  // Each unit class of a rank class is dealt out evenly over the ranks of the rank class: `share` is how far through
+  // its own unit class a member is. With one unit class in a rank class this is the order as sorted above
+  const share = new Float64Array(n);
+  for (let a = 0, b = 0; a < n; a = b) {
+    while (b < n && units[idx[b]].row === units[idx[a]].row && kind[idx[b]] === kind[idx[a]]) b++;
+    for (let j = a; j < b; j++) share[idx[j]] = (j - a + 0.5) / (b - a);
+  }
+  const place = new Int32Array(n);
+  for (let j = 0; j < n; j++) place[idx[j]] = j;
+  idx.sort((a, b) => units[a].row - units[b].row || share[a] - share[b] || place[a] - place[b]);
   let area = 0;
   for (let m = 0; m < n; m++) {
     const sp = units[m].radius * 2 + gap;
@@ -150,11 +181,13 @@ export function lineFormation(units: readonly FormationUnit[], cx: number, cy: n
     rowDepth.push(mx);
     depth += mx;
   }
-  const rowW: number[] = [], rowN: number[] = [], rowFa: number[] = [], rowRad: number[] = [], rowRun: number[] = [];
+  const rowW: number[] = [], rowN: number[] = [], rowFa: number[] = [], rowRad: number[] = [], rowRun: number[] = [], rowClass: number[] = [];
   let dAcc = 0;
   for (let ri = 0; ri < rows.length; ri++) {
     const r = rows[ri];
-    if (positions) r.sort((a, b) => lat[a] - lat[b]);
+    // (the unit classes side by side, each one stretch; the sort is stable, so without positions a unit class keeps
+    // the order it was poured in)
+    r.sort((a, b) => kind[a] - kind[b] || (positions ? lat[a] - lat[b] : 0));
     let w = 0, rad = 0, run = Infinity;
     for (const m of r) {
       const u = units[m];
@@ -181,7 +214,8 @@ export function lineFormation(units: readonly FormationUnit[], cx: number, cy: n
     rowFa.push(fwd);
     rowRad.push(rad);
     rowRun.push(run);
+    rowClass.push(units[r[0]].row);
     dAcc += rowDepth[ri];
   }
-  return { sx, sy, fa, fl, row, col, rowW, rowD: rowDepth, rowN, rowFa, rowRad, rowRun, radius: dmath.hypot(width, depth) / 2, width, depth };
+  return { sx, sy, fa, fl, row, col, kind, speed: Float64Array.from(units, u => u.speed), rowClass, rowW, rowD: rowDepth, rowN, rowFa, rowRad, rowRun, radius: dmath.hypot(width, depth) / 2, width, depth };
 }

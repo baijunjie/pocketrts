@@ -1,13 +1,14 @@
 /**
  * The grid demo page: controls, pointer input, canvas drawing and the loop (a fixed 30 Hz simulation step, drawing on
- * requestAnimationFrame). The map is in `map.ts`, the army in `armies.ts`, its units and their walking in `sim.ts`.
+ * requestAnimationFrame with the units between their last two steps). The map is in `map.ts`, the army in
+ * `armies.ts`, its orders and the fitting of its spots in `sim.ts`; the package walks the units.
  */
 import { DIR_HERE, DIR_NONE, DIRX, DIRY, MARCH_POINT as TP, marchTrailAt, type FormationShape, type March } from '@pocketrts/grid';
-import { block, CELL, center, H, MAPS, mud, setCell, W } from './map.js';
-import * as sim from './sim.js';
+import { block, CELL, center, H, MAPS, mud, presetOf, setCell, W } from './map.js';
+import { DT, RULES, sim } from './sim.js';
 import './style.css';
 
-const STEP_MS = sim.DT * 1000;
+const STEP_MS = DT * 1000;
 
 const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
 const canvas = $<HTMLCanvasElement>('#map');
@@ -35,13 +36,25 @@ legend.replaceChildren(...sim.army.classes.map(c => {
   return li;
 }));
 
-formation.addEventListener('change', () => sim.setFormation(formation.value as FormationShape));
+/** Each unit's position before the last step: the units are drawn on their way from there to where they are now. */
+const fromX = new Float32Array(sim.N), fromY = new Float32Array(sim.N);
+/** Draw the units where they are, not on their way: after they were put somewhere rather than walked there. */
+function settle(): void {
+  fromX.set(sim.ux);
+  fromY.set(sim.uy);
+}
+
+formation.addEventListener('change', () => {
+  sim.setFormation(formation.value as FormationShape);
+  settle();
+});
 /** The map the simulation was last started with, as the control gave it. */
 let loaded = '';
 /** Start over on the chosen preset map. */
 function loadMap(): void {
   loaded = preset.value;
-  sim.loadMap(preset.value);
+  sim.loadMap(presetOf(preset.value));
+  settle();
 }
 preset.addEventListener('change', loadMap);
 $('#reset').addEventListener('click', loadMap);
@@ -75,11 +88,11 @@ function fillCell(c: number): void {
 }
 
 /**
- * Draw a march's trail from its probe back `to` along it and, dashed, the band a rank as wide as the column fills: narrower where the column closes up, to one side where it moves over (the march system places a
- * rank there the same way). Each line is drawn over a wider one in the background colour, so it stays legible on any
- * overlay.
- * Widths and dashes are set in CSS pixels, with the world-unit size as the least, so they neither vanish on a small
- * or dense screen nor thin out on a large one.
+ * Draw a march's trail from its probe back `to` along it and, dashed, the band a rank as wide as the column fills:
+ * narrower where the column closes up, to one side where it moves over (the march system places a rank there the same
+ * way). Each line is drawn over a wider one in the background colour, so it stays legible on any overlay. Widths and
+ * dashes are set in CSS pixels, with the world-unit size as the least, so they neither vanish on a small or dense
+ * screen nor thin out on a large one.
  */
 function drawRoute(g: March, to: number, p: Record<string, string>): void {
   const column = g.width;
@@ -88,8 +101,8 @@ function drawRoute(g: March, to: number, p: Record<string, string>): void {
     const dash = Math.max(4, 4 * css);
     ctx.setLineDash(side ? [dash, dash] : []);
     ctx.beginPath();
-    for (let b = 0; b <= to; b += sim.RULES.trailStep) {
-      marchTrailAt(g, sim.RULES, b);
+    for (let b = 0; b <= to; b += RULES.trailStep) {
+      marchTrailAt(g, RULES, b);
       const L = TP.L, R = TP.R;
       const half = Math.min(column, L + R) / 2;
       const lo = half - L, hi = R - half;
@@ -108,7 +121,8 @@ function drawRoute(g: March, to: number, p: Record<string, string>): void {
   ctx.setLineDash([]);
 }
 
-function draw(): void {
+/** Draw the map and the army, each unit `t` (0 to 1) of the way from where it was before the last step to where it is. */
+function draw(t: number): void {
   const p = palette();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = p.bg;
@@ -139,14 +153,10 @@ function draw(): void {
     }
     ctx.stroke();
   }
-  // The column's route while it is on the march, from the probe back to the last rank: the trail, and dashed about
+  // Each column's route while it is on the march, from the probe back to the last rank: the trail, and dashed about
   // the band a rank as wide as the column fills, worked out from the usable widths much as the march system places a
   // rank
-  const g = sim.march;
-  if (show.route.checked && g && sim.marching()) {
-    const last = g.rows - 1, rear = g.rowB[last] + g.rowLen[last] / 2;
-    drawRoute(g, rear, p);
-  }
+  if (show.route.checked) for (const g of sim.columns()) drawRoute(g, g.rear, p);
   if (sim.goalCell >= 0) {
     const [gx, gy] = center(sim.goalCell);
     ctx.strokeStyle = p.goal;
@@ -170,7 +180,7 @@ function draw(): void {
     const c = sim.army.classes[sim.ucls[i]];
     ctx.fillStyle = c.color;
     ctx.beginPath();
-    ctx.arc(sim.ux[i], sim.uy[i], c.radius, 0, Math.PI * 2);
+    ctx.arc(fromX[i] + (sim.ux[i] - fromX[i]) * t, fromY[i] + (sim.uy[i] - fromY[i]) * t, c.radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
@@ -220,6 +230,7 @@ resize();
 // saved values in place by then, some only after `load`, and fires no change event for them
 addEventListener('pageshow', () => {
   sim.setFormation(formation.value as FormationShape);
+  settle();
   if (loaded !== preset.value) loadMap();
 });
 let last = performance.now(), acc = 0;
@@ -227,10 +238,13 @@ function frame(now: number): void {
   acc += Math.min(now - last, 250);
   last = now;
   while (acc >= STEP_MS) {
+    settle();
     sim.step();
     acc -= STEP_MS;
   }
-  draw();
+  // The units are drawn up to one step behind the simulation, between its last two steps as far as the time left
+  // over has come, so they move evenly on a screen of any refresh rate rather than in the simulation's 30 Hz steps
+  draw(acc / STEP_MS);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

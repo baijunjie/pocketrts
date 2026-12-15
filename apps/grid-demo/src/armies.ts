@@ -13,7 +13,7 @@ export interface Army {
   counts: readonly number[];
   /**
    * The size of its units relative to the ones the package's formation defaults were made for (about 12 across): the
-   * factor `formationShape` is given, and the one on how far a unit sways and how slowly it creeps.
+   * factor `formationShape` is given.
    */
   scale: number;
 }
@@ -26,7 +26,8 @@ const BASE_CELL = 32;
 
 /**
  * A mixed army of 549 units, large enough that its column is wider than most gates and streets of the preset maps.
- * Per unit class: name, rank class, radius and speed against `BASE_CELL`, how many of them, and a colour.
+ * Per unit class: name, rank class, radius and speed against `BASE_CELL`, how many of them, and a colour. The unit
+ * classes that share a rank class stand side by side in its ranks and march one behind the other, in this order.
  */
 const CLASSES: readonly (readonly [string, number, number, number, number, string])[] = [
   ['Heavy cavalry', 0, 9, 105, 86, '#ef4444'],
@@ -40,8 +41,8 @@ const CLASSES: readonly (readonly [string, number, number, number, number, strin
 ];
 
 export const ARMY: Army = {
-  classes: CLASSES.map(([name, row, radius, speed, , color]) => ({
-    name, row, radius: (radius * CELL) / BASE_CELL, speed: (speed * CELL) / BASE_CELL, color,
+  classes: CLASSES.map(([name, row, radius, speed, , color], kind) => ({
+    name, row, kind, radius: (radius * CELL) / BASE_CELL, speed: (speed * CELL) / BASE_CELL, color,
   })),
   counts: CLASSES.map(u => u[4]),
   scale: CELL / BASE_CELL,
