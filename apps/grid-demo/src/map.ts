@@ -1,9 +1,10 @@
 /**
  * The demo map: a grid of walls and mud, the movement costs derived from them, and the preset maps. No DOM here.
  * `GridMap` is one such grid of any size (the scenario lab in `apps/march-lab` builds its own maps with it); the grid
- * demo uses one of 72 × 44 cells, `map`.
+ * demo uses one of 72 × 44 cells, `map`. Showcase terrain changes belong in `MAPS`. The shared grid
+ * and cost constants also govern the lab's regression checksums.
  */
-import { chamferDistance, ringChain, stepCells } from '@pocketrts/grid';
+import { chamferDistance } from '@pocketrts/grid';
 import { RNG } from '@pocketrts/determinism';
 
 export const CELL = 16;
@@ -81,86 +82,18 @@ export interface MapPreset {
   start?: readonly [number, number];
 }
 
-export const MAPS: readonly MapPreset[] = [
-  {
-    id: 'mixed',
-    name: 'Walls, gates and mud',
-    paint(m) {
-      // Two long walls, each with a narrow gate and an open end: the field picks whichever way is shorter
-      m.rect(24, 1, 25, 32, 'wall');
-      m.rect(24, 12, 25, 14, 'plain');
-      m.rect(46, 14, 47, 42, 'wall');
-      m.rect(46, 34, 47, 35, 'plain');
-      m.rect(8, 30, 20, 31, 'wall');
-      m.rect(30, 18, 40, 26, 'mud');
-      // A one-cell diagonal wall: closed, because no step may cut between two diagonal walls (cornerFree)
-      m.setCell(52, 4, 'wall');
-      for (const [x, y] of stepCells(52, 4, 60, 12)) m.setCell(x, y, 'wall');
-      // A pocket open to the west: walking straight at a goal behind it leads into a dead end, the field goes round
-      m.rect(56, 20, 65, 20, 'wall');
-      m.rect(65, 20, 65, 30, 'wall');
-      m.rect(56, 30, 65, 30, 'wall');
-      for (const [x, y] of [[33, 8], [37, 12], [41, 6], [34, 34], [39, 38], [30, 38]]) m.setCell(x, y, 'wall');
-    },
-  },
-  {
-    id: 'fortress',
-    name: 'Fortress',
-    paint(m) {
-      // A closed one-cell wall through eight corners, then three gates cut into its straight sides
-      const ring = ringChain([32, 8, 54, 8, 62, 16, 62, 28, 54, 36, 32, 36, 26, 30, 26, 14]);
-      for (let k = 0; k < ring.length; k += 2) m.setCell(ring[k], ring[k + 1], 'wall');
-      m.rect(26, 21, 26, 23, 'plain');
-      m.rect(62, 21, 62, 22, 'plain');
-      m.rect(42, 8, 44, 8, 'plain');
-      m.rect(41, 19, 46, 24, 'wall');
-      m.rect(33, 14, 36, 16, 'wall');
-      m.rect(50, 27, 54, 29, 'wall');
-      m.rect(20, 18, 23, 26, 'mud');
-    },
-  },
-  {
-    id: 'river',
-    name: 'River, bridges and a ford',
-    paint(m) {
-      // The river is impassable; it winds as a triangle wave so its banks are diagonal chains
-      for (let y = 1; y < m.h - 1; y++) {
-        const xc = 36 + Math.abs(((y + 5) % 20) - 10) - 5;
-        m.rect(xc - 1, y, xc + 1, y, 'wall');
-      }
-      // A narrow bridge, a wide bridge and a muddy ford in between: slower ground, but a shorter way for some goals
-      m.rect(28, 7, 44, 8, 'plain');
-      m.rect(28, 30, 44, 34, 'plain');
-      for (let y = 18; y <= 21; y++) for (let x = 28; x <= 44; x++) if (m.block[y * m.w + x]) m.setCell(x, y, 'mud');
-      m.rect(52, 10, 53, 22, 'wall');
-      m.rect(58, 26, 66, 27, 'wall');
-    },
-  },
-  {
-    id: 'rocks',
-    name: 'Boulder field',
-    paint(m) {
-      const rng = new RNG(7);
-      for (let k = 0; k < 4; k++) m.disc(rng.int(26, 64), rng.int(6, 38), rng.int(3, 4), 'mud');
-      for (let k = 0; k < 36; k++) m.disc(rng.int(23, 67), rng.int(3, 40), rng.int(0, 2), 'wall');
-    },
-  },
-  {
-    id: 'corridor',
-    name: 'Winding corridor',
-    paint(m) {
-      // Walls reaching alternately from the top and the bottom leave one long way through
-      m.rect(22, 1, 23, 34, 'wall');
-      m.rect(34, 9, 35, 42, 'wall');
-      m.rect(46, 1, 47, 36, 'wall');
-      m.rect(58, 7, 59, 42, 'wall');
-      m.rect(36, 24, 41, 25, 'wall');
-      m.rect(48, 14, 57, 20, 'mud');
-    },
-  },
+interface DemoPreset extends MapPreset {
+  demoGoal: {
+    cell: readonly [column: number, row: number];
+    facing: readonly [x: number, y: number];
+  };
+}
+
+export const MAPS: readonly DemoPreset[] = [
   {
     id: 'gates',
     name: 'Several gates',
+    demoGoal: { cell: [56, 23], facing: [1, 0] },
     start: [13, 22],
     paint(m) {
       // One wall with many gates two and three cells wide, two or three cells of wall between them: the short pieces
@@ -173,6 +106,7 @@ export const MAPS: readonly MapPreset[] = [
   {
     id: 'streets',
     name: 'Parallel streets',
+    demoGoal: { cell: [58, 18], facing: [1, 0] },
     start: [13, 20],
     paint(m) {
       // A block with four streets through it onto the same ground: a short one where the block is thin, a wide and a
@@ -191,15 +125,45 @@ export const MAPS: readonly MapPreset[] = [
     },
   },
   {
-    id: 'pillars',
-    name: 'Pillars in the way',
-    start: [13, 22],
+    id: 'river',
+    name: 'River, bridges and a ford',
+    demoGoal: { cell: [57, 32], facing: [1, 0] },
     paint(m) {
-      // Pillars in open ground, one of them right on the route: a rank's wings pass a small one on either side
-      for (const [x, y] of [[31, 15], [31, 28], [35, 21], [39, 13], [39, 26], [43, 18], [43, 31]]) m.rect(x, y, x + 1, y + 1, 'wall');
+      // The river is impassable; it winds as a triangle wave so its banks are diagonal chains
+      for (let y = 1; y < m.h - 1; y++) {
+        const xc = 36 + Math.abs(((y + 5) % 20) - 10) - 5;
+        m.rect(xc - 1, y, xc + 1, y, 'wall');
+      }
+      // A narrow bridge, a wide bridge and a muddy ford in between: slower ground, but a shorter way for some goals
+      m.rect(28, 7, 44, 8, 'plain');
+      m.rect(28, 30, 44, 34, 'plain');
+      for (let y = 18; y <= 21; y++) for (let x = 28; x <= 44; x++) if (m.block[y * m.w + x]) m.setCell(x, y, 'mud');
     },
   },
-  { id: 'open', name: 'Open field', paint() {} },
+  {
+    id: 'corridor',
+    name: 'Winding corridor',
+    demoGoal: { cell: [29, 25], facing: [1, 0] },
+    paint(m) {
+      // Walls reaching alternately from the top and the bottom leave one long way through
+      m.rect(22, 1, 23, 34, 'wall');
+      m.rect(34, 9, 35, 42, 'wall');
+      m.rect(46, 1, 47, 36, 'wall');
+      m.rect(58, 7, 59, 42, 'wall');
+      m.rect(48, 14, 57, 20, 'mud');
+    },
+  },
+  {
+    id: 'rocks',
+    name: 'Boulder field',
+    demoGoal: { cell: [58, 14], facing: [1, 0] },
+    paint(m) {
+      const rng = new RNG(7);
+      for (let k = 0; k < 4; k++) m.disc(rng.int(26, 64), rng.int(6, 38), rng.int(3, 4), 'mud');
+      for (let k = 0; k < 36; k++) m.disc(rng.int(23, 67), rng.int(3, 40), rng.int(0, 2), 'wall');
+      m.rect(24, 25, 25, 26, 'wall');
+    },
+  },
 ];
 
 /** Replace the whole map by a preset. */
@@ -210,7 +174,7 @@ export function paintMap(m: GridMap, preset: MapPreset): void {
 }
 
 /** The preset with this id; an unknown id gives the first one. */
-export const presetOf = (id: string): MapPreset => MAPS.find(m => m.id === id) ?? MAPS[0];
+export const presetOf = (id: string): DemoPreset => MAPS.find(m => m.id === id) ?? MAPS[0];
 
 // ---- The grid demo's own map ----
 export const W = 72, H = 44;

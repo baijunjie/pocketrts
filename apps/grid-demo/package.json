@@ -8,6 +8,7 @@
   "type": "module",
   "exports": {
     "./armies": "./src/armies.ts",
+    "./draw": "./src/draw.ts",
     "./map": "./src/map.ts",
     "./sim": "./src/sim.ts"
   },

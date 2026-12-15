@@ -8,56 +8,48 @@
   <body class="playground">
     <header class="overview">
       <div class="heading">
-      <p class="packages">@pocketrts/grid</p>
+        <p class="packages">@pocketrts/grid</p>
         <h1>Grid pathfinding</h1>
-        <p class="intro">A large army marching in formation over flow fields: through gates, streets and pillars, on maps you can edit.</p>
+        <p class="intro">Guide an army through narrow gates, across bridges and around obstacles with a shared flow field.</p>
       </div>
     </header>
 
     <main>
-    <div class="toolbar">
-      <fieldset>
-        <legend>Tap, click or drag on the map to</legend>
-        <label><input type="radio" name="tool" value="move" checked /> Move units (drag to set facing)</label>
-        <label><input type="radio" name="tool" value="wall" /> Paint walls</label>
-        <label><input type="radio" name="tool" value="erase" /> Erase</label>
-      </fieldset>
-      <fieldset>
-        <legend>Show</legend>
-        <label><input type="checkbox" id="show-flow" checked /> Flow directions</label>
-        <label><input type="checkbox" id="show-slots" checked /> Formation spots</label>
-        <label><input type="checkbox" id="show-route" checked /> March route</label>
-      </fieldset>
-      <fieldset>
-        <legend>Settings</legend>
-        <label class="wide">Map <select id="preset"></select></label>
-        <label class="wide">Formation
+      <div class="toolbar">
+        <label>Map <select id="preset"></select></label>
+        <label>Formation
           <select id="formation">
             <option value="line" selected>Line</option>
-            <option value="column">Column</option>
             <option value="wedge">Wedge</option>
             <option value="loose">Loose</option>
           </select>
         </label>
-        <button id="reset" type="button">Reset map</button>
-      </fieldset>
-    </div>
+        <div class="actions">
+          <button id="start" type="button"><span aria-hidden="true">▶</span> March</button>
+          <button id="reset" type="button"><span aria-hidden="true">↺</span> Start over</button>
+        </div>
+        <div class="overlays" role="group" aria-label="Show">
+          <label><input type="checkbox" id="show-flow" /> Flow field</label>
+          <label><input type="checkbox" id="show-route" checked /> Trail and band</label>
+          <label><input type="checkbox" id="show-spots" checked /> Goal spots</label>
+        </div>
+      </div>
+      <p class="instructions" id="map-instructions">Click or tap the map to give an order. Drag to set the facing, or press March to head for the suggested goal.</p>
+      <canvas id="map" role="img" aria-label="Army and terrain" aria-describedby="map-instructions">Interactive map for the marching army.</canvas>
+      <ul id="legend" class="legend" aria-label="Unit classes, front rank first"></ul>
 
-    <canvas id="map" role="img" aria-label="Interactive map: units, walls and mud, operated with the tools above">Interactive map; operated with the tools above.</canvas>
-    <ul id="legend" class="legend" aria-label="Unit classes, front rank first"></ul>
-
-    <details>
-      <summary>What am I looking at?</summary>
-      <ul>
-        <li><b>Flow field</b> (<code>FlowFields</code>): one Dijkstra search from the goal gives every cell its next step; all units share it. Walls invalidate the grid; the field is recomputed in the background and swapped in whole, and the army changes its route.</li>
-        <li><b>Formations</b> (<code>lineFormation</code>, <code>formationShape</code>): the group forms ranks in a fixed class order (cavalry in front, siege engines at the back; the legend under the map names the classes front to back), as a line, a column, a wedge or a loose line, and keeps that formation on the march and at the goal, where the ranks face the drag direction (or the direction the army arrives in). Changing the formation while an order stands makes the army form up again and carry the order out in the new one. An army still waiting for its first order takes up the new formation where it stands.</li>
-        <li><b>Unit motion</b> (<code>createMotion</code>, <code>orderMove</code>, <code>stepMotion</code>): the package moves every unit. Ordered far, the army marches as one continuous column at the full speed of its slowest unit: an invisible probe walks the field's route ahead of the front rank and records a trail, and the ranks follow it, closing up and filing through where the way is narrow and opening out again behind it. Friendly units overlap softly: they pass through each other and settle apart where they stand, and walls stay hard. Ordered behind it, the column turns round: its front rank leads on at once and the others fall in behind it. Near the goal the places go over to their spots and the units fall in on them, front ranks first. The March route overlay, shown from the order until the column arrives, draws the trail from the probe back to the last rank and, dashed, the band the column fills.</li>
-        <li><b>Fitting the goal formation</b> (<code>fitFormation</code>, <code>bodyClear</code>): the formation stays exactly where it was ordered; a unit whose body is not clear of the walls on its spot, or whose spot is behind one, steps aside on its own to the nearest free place of the formation's grid. Where more than a quarter of the spots cannot be kept (an army ordered into a room too small for it), the army gathers about the goal instead, as near it as the ground lets everybody stand by the way there, each unit class a block.</li>
-        <li><b>Wall chains</b> (<code>ringChain</code>, <code>stepCells</code>): the wall on “Fortress” and the diagonal wall on “Walls, gates and mud” are one cell thick, linked corner to corner; no corner cutting keeps units from slipping through them.</li>
-        <li><b>No corner cutting</b> (<code>cornerFree</code>): diagonal steps never squeeze between two diagonal walls.</li>
-      </ul>
-    </details>
-
+      <details>
+        <summary>What am I looking at?</summary>
+        <p>All units share a flow field that points toward the goal. A probe follows it and draws the trail that guides the column. The dashed band shows the width available to its ranks.</p>
+        <ul>
+          <li><b>Several gates</b> — the column passes through nearby gates side by side, then opens out behind the wall.</li>
+          <li><b>Parallel streets</b> — the flow field picks a way through the block and the ranks narrow to fit the street.</li>
+          <li><b>River, bridges and a ford</b> — try different goals across the river to see when the army detours to a bridge or crosses the shorter, slower ford.</li>
+          <li><b>Winding corridor</b> — the ranks follow the trail around wall ends, all the way to the back of the column.</li>
+          <li><b>Boulder field</b> — the army threads between rocks. At the goal, units whose spots hit a rock step aside while the rest hold their formation.</li>
+        </ul>
+        <p>Line, Wedge and Loose set how the army forms up at the goal. With a click, it faces the direction it arrives from. With a drag, it faces the direction you drag.</p>
+      </details>
     </main>
 
     <script type="module" src="./src/main.ts"></script>

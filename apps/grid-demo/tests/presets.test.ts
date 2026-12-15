@@ -19,10 +19,14 @@ it.each(MAPS.map(m => m.id))('loads %s with the army standing still until it is 
   expect(moved).toBeLessThan(CELL);
 });
 
-it('marches across a preset once it is ordered', () => {
-  sim.loadMap(presetOf('gates'));
-  sim.order(56.5 * CELL, 22.5 * CELL, 1, 0);
+it.each(MAPS)('starts marching toward the suggested goal on $id', preset => {
+  sim.loadMap(preset);
+  const { cell: [x, y], facing: [fx, fy] } = preset.demoGoal;
+  const goal = y * sim.map.w + x;
+  expect(block[goal]).toBe(0);
+  sim.order((x + 0.5) * CELL, (y + 0.5) * CELL, fx, fy);
   sim.step();
+  expect(sim.goalCell).toBe(goal);
   expect(sim.marching()).toBe(true);
 });
 
@@ -83,7 +87,7 @@ it('gathers about the ordered point among rocks where more than a quarter of the
 });
 
 it('takes up a new formation where it stands while it has no order', () => {
-  sim.loadMap(presetOf('open'));
+  sim.loadMap(presetOf('gates'));
   const x0 = sim.ux.slice(0, sim.N);
   sim.setFormation('column');
   expect(sim.ux.slice(0, sim.N)).not.toEqual(x0);

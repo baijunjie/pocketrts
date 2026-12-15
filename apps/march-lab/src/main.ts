@@ -4,6 +4,7 @@
  * committed baseline (the march before the rebuild) and in the committed current results (`current.json`).
  */
 import { ARMY } from '@pocketrts/grid-demo/armies';
+import { drawGoal, drawGoalSpots, drawPalette, drawTrailBand, drawUnits } from '@pocketrts/grid-demo/draw';
 import baselineJson from '../baseline.json';
 import currentJson from '../current.json';
 import type { ClassAtOpenings, Metrics } from './metrics.js';
@@ -228,7 +229,11 @@ function resize(): void {
 }
 new ResizeObserver(() => resize()).observe($('#view'));
 
-const P = { bg: '#f4f1ea', wall: '#57534e', mud: '#c9b48a', place: 'rgba(20,20,20,0.55)', link: 'rgba(200,30,30,0.7)', trail: '#9a3412', band: '#c2410c', spot: 'rgba(0,0,0,0.3)', goal: '#d97706', opening: '#2563eb', outline: '#fff', probe: '#7c2d12' };
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const debugColors = {
+  light: { place: 'rgba(20,20,20,0.55)', link: 'rgba(200,30,30,0.7)', opening: '#2563eb' },
+  dark: { place: 'rgba(255,255,255,0.65)', link: 'rgba(252,165,165,0.8)', opening: '#93c5fd' },
+};
 
 /**
  * `a` to `b` by `t`, element by element; an element that is `none` in either (a unit with no place) stays as in `a`,
@@ -280,8 +285,10 @@ function spotsAt(r: Loaded, at: number): ArrayLike<number> | null {
 }
 
 function draw(): void {
+  const p = drawPalette(dark.matches);
+  const debug = dark.matches ? debugColors.dark : debugColors.light;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = P.bg;
+  ctx.fillStyle = p.bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (!run || !run.frames.length) return;
   const r = run;
@@ -291,13 +298,13 @@ function draw(): void {
   const cell = CELL;
   for (let c = 0; c < r.w * r.h; c++) {
     if (!r.block[c] && !r.mud[c]) continue;
-    ctx.fillStyle = r.block[c] ? P.wall : P.mud;
+    ctx.fillStyle = r.block[c] ? p.wall : p.mud;
     ctx.fillRect((c % r.w) * cell, ((c / r.w) | 0) * cell, cell + 0.5 / px, cell + 0.5 / px);
   }
   const css = (window.devicePixelRatio || 1) / px;
   const sc = scenarioOf(r.id);
   if (show.openings.checked && sc?.openings) {
-    ctx.strokeStyle = P.opening;
+    ctx.strokeStyle = debug.opening;
     ctx.lineWidth = Math.max(1, 1.5 * css);
     ctx.setLineDash([4 * css, 3 * css]);
     for (const o of sc.openings) {
@@ -306,57 +313,18 @@ function draw(): void {
     }
     ctx.setLineDash([]);
   }
-  if (f.goal >= 0) {
-    ctx.strokeStyle = P.goal;
-    ctx.lineWidth = Math.max(2, 2 * css);
-    ctx.strokeRect((f.goal % r.w) * cell, ((f.goal / r.w) | 0) * cell, cell, cell);
-  }
+  const overlays = { trail: show.trail.checked, band: show.band.checked };
+  f.bands.forEach((band, n) => drawTrailBand(ctx, band, f.probes[2 * n], f.probes[2 * n + 1], css, p, overlays));
+  if (f.goal >= 0) drawGoal(ctx, f.goal % r.w, Math.floor(f.goal / r.w), css, p);
   if (show.spots.checked) {
     const sp = spotsAt(r, Math.min(r.frames.length - 1, at));
     if (sp && sp[0] !== NO_PLACE) {
-      ctx.strokeStyle = P.spot;
-      ctx.lineWidth = Math.max(0.5, css);
-      ctx.beginPath();
-      for (let i = 0; i < r.N; i++) {
-        const rad = ARMY.classes[r.ucls[i]].radius;
-        ctx.moveTo(sp[2 * i] / Q + rad, sp[2 * i + 1] / Q);
-        ctx.arc(sp[2 * i] / Q, sp[2 * i + 1] / Q, rad, 0, Math.PI * 2);
-      }
-      ctx.stroke();
+      drawGoalSpots(ctx, css, p, r.N, ARMY.classes, r.ucls, i => [sp[2 * i] / Q, sp[2 * i + 1] / Q]);
     }
   }
-  // (every column on its way: one, or one per body of units where the army stood apart when it was ordered)
-  f.bands.forEach((b, n) => {
-    if (b.length && show.band.checked) {
-      ctx.strokeStyle = P.band;
-      ctx.lineWidth = Math.max(1, 1.25 * css);
-      ctx.setLineDash([4 * css, 4 * css]);
-      for (const o of [2, 4]) {
-        ctx.beginPath();
-        for (let j = 0; j < b.length; j += 6) ctx.lineTo(b[j + o], b[j + o + 1]);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-    }
-    if (b.length && show.trail.checked) {
-      ctx.strokeStyle = P.trail;
-      ctx.lineWidth = Math.max(2, 2 * css);
-      ctx.beginPath();
-      for (let j = 0; j < b.length; j += 6) ctx.lineTo(b[j], b[j + 1]);
-      ctx.stroke();
-      const px = f.probes[2 * n], py = f.probes[2 * n + 1], d = 5 * css + 3;
-      ctx.fillStyle = P.probe;
-      ctx.beginPath();
-      ctx.moveTo(px, py - d);
-      ctx.lineTo(px + d, py);
-      ctx.lineTo(px, py + d);
-      ctx.lineTo(px - d, py);
-      ctx.fill();
-    }
-  });
   if (show.links.checked) {
     // A unit more than a cell from its place: a red line to it
-    ctx.strokeStyle = P.link;
+    ctx.strokeStyle = debug.link;
     ctx.lineWidth = Math.max(0.75, css);
     ctx.beginPath();
     for (let i = 0; i < r.N; i++) {
@@ -368,18 +336,9 @@ function draw(): void {
     }
     ctx.stroke();
   }
-  ctx.lineWidth = Math.max(0.5, 0.75 * css);
-  ctx.strokeStyle = P.outline;
-  for (let i = 0; i < r.N; i++) {
-    const c = ARMY.classes[r.ucls[i]];
-    ctx.fillStyle = c.color;
-    ctx.beginPath();
-    ctx.arc(f.pos[2 * i] / Q, f.pos[2 * i + 1] / Q, c.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
+  drawUnits(ctx, css, p, r.N, ARMY.classes, r.ucls, i => [f.pos[2 * i] / Q, f.pos[2 * i + 1] / Q]);
   if (show.places.checked) {
-    ctx.fillStyle = P.place;
+    ctx.fillStyle = debug.place;
     const d = Math.max(1, 1.5 * css);
     for (let i = 0; i < r.N; i++) {
       if (f.place[2 * i] === NO_PLACE) continue;

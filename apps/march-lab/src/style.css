@@ -35,3 +35,14 @@ tr.group td { font-weight: 700; color: #36533e; padding-top: 10px }
 #variant-field { display: flex; gap: .5rem; align-items: center }
 #variant-field[hidden] { display: none }
 #variant-field select { flex: 1; width: auto; min-width: 0 }
+
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; color: #eeefe9; background: #161c19; --line: #4a5850 }
+  fieldset, select, .metrics { background: #222c26 }
+  button, select { border-color: #718277 }
+  legend, .about, .status, tr.group td { color: #b8d3bc }
+  .view { background: #1d2024 }
+  th, td { border-color: var(--line) }
+  td.worse { color: #fca5a5 }
+  td.better { color: #a5d6a7 }
+}

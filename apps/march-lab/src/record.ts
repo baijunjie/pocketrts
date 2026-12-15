@@ -2,7 +2,7 @@
  * Recording a run for the replay page: every unit's position and place per step, the spots whenever they change, and
  * each column's band and probe. No DOM here.
  */
-import { MARCH_POINT as TP, marchTrailAt, type March } from '@pocketrts/grid';
+import { routeBand } from '@pocketrts/grid-demo/draw';
 import { CELL } from '@pocketrts/grid-demo/map';
 import { RULES, type Sim } from '@pocketrts/grid-demo/sim';
 
@@ -64,29 +64,7 @@ function capture(frames: Frame[], keys: { tick: number; xy: Int32Array }[], last
     lastSpots.set(spots);
   }
   const on = sim.columns();
-  frames.push({ pos, place, bands: on.map(band), probes: Float32Array.from(on.flatMap(g => [g.px, g.py])), goal: sim.goalCell });
+  frames.push({ pos, place, bands: on.map(g => routeBand(g, RULES)), probes: Float32Array.from(on.flatMap(g => [g.px, g.py])), goal: sim.goalCell });
 }
 
 const equal = (a: Int32Array, b: Int32Array): boolean => a.every((v, k) => v === b[k]);
-
-/**
- * The march's trail from the probe back to its last rank, with the band a rank as wide as the column fills (narrower
- * where the column closes up, to one side where it moves over), as the grid demo draws it.
- */
-function band(g: March): Float32Array {
-  const rear = g.rear;
-  const out: number[] = [];
-  for (let b = 0; b <= rear; b += RULES.trailStep) {
-    marchTrailAt(g, RULES, b);
-    const L = TP.L, R = TP.R;
-    const half = Math.min(g.width, L + R) / 2;
-    const lo = half - L, hi = R - half;
-    const mid = lo > hi ? (R - L) / 2 : lo > 0 ? lo : hi < 0 ? hi : 0;
-    out.push(TP.x, TP.y);
-    for (const side of [-1, 1]) {
-      const d = mid + side * half;
-      out.push(TP.x + (d < 0 ? TP.llx : TP.lx) * d, TP.y + (d < 0 ? TP.lly : TP.ly) * d);
-    }
-  }
-  return Float32Array.from(out);
-}

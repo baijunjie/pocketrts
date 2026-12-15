@@ -1,10 +1,11 @@
 /**
  * The lab's scenarios, in nine groups (`Scenario.step`, see the lab's README): per scenario a map, an army and a
- * script of orders. Some reuse the grid demo's preset maps. Coordinates are in cells
+ * script of orders. The lab owns its scenario terrain. Coordinates are in cells
  * (`CELL` world units each). No DOM here.
  */
 import type { FormationShape } from '@pocketrts/grid';
-import { presetOf, SPAWN, type GridMap } from '@pocketrts/grid-demo/map';
+import type { GridMap } from '@pocketrts/grid-demo/map';
+import { DEMO_MAPS, SPAWN } from './demo-maps.js';
 import { bendRoute, boulders, carve, crossWall, forest, solid, wallLine, type Point } from './maps.js';
 
 export interface ScenarioOrder {
@@ -85,9 +86,9 @@ export interface Body {
 /** An opening in a wall running north to south, at columns x0..x1 and rows y0..y1. */
 const gap = (name: string, x0: number, x1: number, y0: number, y1: number): Opening => ({ name, rect: [x0, y0, x1, y1], width: y1 - y0 + 1 });
 
-/** A preset map of the grid demo (72 × 44 cells). */
-function demo(id: string): Pick<Scenario, 'w' | 'h' | 'paint' | 'start'> {
-  const p = presetOf(id);
+/** A lab preset (72 × 44 cells). */
+function demo(id: keyof typeof DEMO_MAPS): Pick<Scenario, 'w' | 'h' | 'paint' | 'start'> {
+  const p = DEMO_MAPS[id];
   return {
     w: 72, h: 44, paint: m => p.paint(m),
     start: p.start ?? [(SPAWN[0] + SPAWN[2] + 1) / 2, (SPAWN[1] + SPAWN[3] + 1) / 2],
