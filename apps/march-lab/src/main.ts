@@ -9,7 +9,7 @@ import currentJson from '../current.json';
 import type { ClassAtOpenings, Metrics } from './metrics.js';
 import { NO_PLACE, type Frame } from './record.js';
 import { CELL, DT } from './runner.js';
-import { SCENARIOS, scenarioOf } from './scenarios.js';
+import { SCENARIOS, scenarioOf, type Scenario } from './scenarios.js';
 import type { FromWorker, ToWorker } from './worker.js';
 import './style.css';
 
@@ -21,6 +21,8 @@ const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(s
 const canvas = $<HTMLCanvasElement>('#map');
 const ctx = canvas.getContext('2d')!;
 const select = $<HTMLSelectElement>('#scenario');
+const variantSel = $<HTMLSelectElement>('#variant');
+const variantField = $('#variant-field');
 const playBtn = $<HTMLButtonElement>('#play');
 const speedSel = $<HTMLSelectElement>('#speed');
 const zoomSel = $<HTMLSelectElement>('#zoom');
@@ -36,16 +38,33 @@ const show = {
   openings: $<HTMLInputElement>('#show-openings'),
 };
 
-// Scenarios by group (`Scenario.step`), each under its topic
-const GROUPS = ['', 'Width, bends and narrow crossings', 'Turning back', 'Cohesion and units standing apart', 'Narrow places', 'Scattered obstacles', 'Openings close together', 'Combined', 'Speed changes from the game', 'Meeting what the column cannot keep clear of'];
+// Scenarios by family (`Scenario.family`, or one of its own), the families by group (`Scenario.step` of their first
+// scenario), each group under its topic; the first choice picks a family, the second its variant
+const GROUPS = ['', 'Width, bends and narrow crossings', 'Turning back', 'Cohesion and units standing apart', 'Narrow places', 'Scattered obstacles', 'Openings close together', 'The grand tour', 'Speed changes from the game', 'Meeting what the column cannot keep clear of'];
+const familyOf = (sc: Scenario): string => sc.family ?? sc.id;
+const families = new Map<string, Scenario[]>();
+for (const sc of SCENARIOS) {
+  const members = families.get(familyOf(sc));
+  if (members) members.push(sc);
+  else families.set(familyOf(sc), [sc]);
+}
 for (let s = 1; s < GROUPS.length; s++) {
   const group = document.createElement('optgroup');
   group.label = GROUPS[s];
-  for (const sc of SCENARIOS.filter(x => x.step === s)) group.append(new Option(sc.name, sc.id));
+  for (const [key, [first]] of families) if (first.step === s) group.append(new Option(first.family ?? first.name, key));
   select.append(group);
 }
+
+/** Shows the scenario's family and its variant in the two choices; the variant choice only for a family of several. */
+function pick(sc: Scenario): void {
+  const members = families.get(familyOf(sc))!;
+  select.value = familyOf(sc);
+  variantSel.replaceChildren(...members.map(m => new Option(m.variant ?? m.name, m.id)));
+  variantSel.value = sc.id;
+  variantField.hidden = members.length < 2;
+}
 const wanted = new URLSearchParams(location.search).get('s');
-if (wanted && scenarioOf(wanted)) select.value = wanted;
+pick((wanted && scenarioOf(wanted)) || SCENARIOS[0]);
 
 $('#legend').replaceChildren(...ARMY.classes.map(c => {
   const li = document.createElement('li');
@@ -138,7 +157,11 @@ function load(id: string): void {
   };
   worker.postMessage({ type: 'run', id } satisfies ToWorker);
 }
-select.addEventListener('change', () => load(select.value));
+select.addEventListener('change', () => {
+  pick(families.get(select.value)![0]);
+  load(variantSel.value);
+});
+variantSel.addEventListener('change', () => load(variantSel.value));
 
 function showStatus(): void {
   if (!run || failure) return;
@@ -567,5 +590,5 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
-load(select.value);
+load(variantSel.value);
 requestAnimationFrame(frame);

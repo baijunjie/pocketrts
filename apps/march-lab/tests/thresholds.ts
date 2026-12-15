@@ -45,8 +45,6 @@ export const STEP1: Record<string, { max: Bound; min?: Bound }> = {
   'bridge-1-short': { max: { finishRatio: 3.75, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 60, overSpeedMax: 5.6, formationS: 87.4 } },
   'bridge-1-long': { max: { finishRatio: 3.21, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 60, overSpeedMax: 5.6, formationS: 222.4 } },
   'bridge-2-short': { max: { finishRatio: 2.33, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 40, overSpeedMax: 3.03, formationS: 38.4 } },
-  'bridge-2-long': { max: { finishRatio: 2.08, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 20, overSpeedMax: 3.03, formationS: 59.7 } },
-  'bridge-4-short': { max: { finishRatio: 1.62, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 1.72, formationS: 23.1 } },
   'bridge-4-long': { max: { finishRatio: 1.54, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 1.73, formationS: 23.1 } },
   'bridge-1-short-quarter': { max: { finishRatio: 1.64, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 60, overSpeedMax: 5.72, formationS: 5.4 } },
   'gate-narrow': { max: { finishRatio: 1.91, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 1.56, formationS: 23.6 } },
@@ -82,12 +80,11 @@ export const STEP1: Record<string, { max: Bound; min?: Bound }> = {
  * An army asked to face back the way it comes in swaps ends at the goal, its ranks passing through each other on
  * their places (arrive-facing-back's overlapping pairs on places), and one ordered to a goal within the ground it
  * stands on, or behind its column and nearer than the group is across, walks straight to its spots, with no march
- * (reroute-back). A column turned by 60° to 90° pivots about its middle and keeps going; at a quarter turn its
- * members crowd through its middle (turn-90's overlapping pairs). Under 45° it wheels (turn-45).
+ * (reroute-back). A column turned by more than 45° pivots about its middle and keeps going; at a quarter turn its
+ * members crowd through its middle (turn-90's overlapping pairs). Up to 45° it wheels (turn-45).
  */
 export const STEP2: Record<string, { max: Bound }> = {
   'turn-45': { max: { finishRatio: 1.42, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioP95: 1.4, heavyOverlapPairsMax: 75 } },
-  'turn-60': { max: { finishRatio: 1.2, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioP95: 1.4, heavyOverlapPairsMax: 95 } },
   'turn-90': { max: { finishRatio: 1.26, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioP95: 1.45, heavyOverlapPairsMax: 315 } },
   'turn-135': { max: { finishRatio: 1.2, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioMax: 1.95, walkRatioP95: 1.67, heavyOverlapPairsMax: 500, heavyOverlapPairS: 3350 } },
   'turn-180': { max: { finishRatio: 1.18, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioMax: 2.2, walkRatioP95: 1.9, heavyOverlapPairsMax: 340, heavyOverlapPairS: 3100 } },
@@ -101,7 +98,7 @@ export const STEP2: Record<string, { max: Bound }> = {
 };
 
 /** The scenarios added after the baseline was written: they have no baseline entry. */
-export const NO_BASELINE: readonly string[] = ['room-door-ahead-free', 'dead-end-1wide', 'room-too-small', 'reroute-side', 'same-order-twice', 'edge-wind-up', 'bridge-1-far', 'turn-45', 'turn-60', 'arrive-facing-back', 'reroute-back', 'reroute-back-in-gate', 'mud-strip', 'mud-bend', 'slow-class', 'weather', 'strung-out', 'split-two', 'split-three', 'stragglers', 'gate-scattered', 'door-before-goal', 'gate-formation-switch', 'room-corner', 'room-door-ahead', 'gate-against', 'gates-close-3', 'gates-close-2', 'gates-close-single', 'gates-apart', 'gates-far', 'grand-tour', 'grand-tour-north'];
+export const NO_BASELINE: readonly string[] = ['room-door-ahead-free', 'dead-end-1wide', 'room-too-small', 'reroute-side', 'same-order-twice', 'edge-wind-up', 'bridge-1-far', 'turn-45', 'arrive-facing-back', 'reroute-back', 'reroute-back-in-gate', 'mud-strip', 'mud-bend', 'slow-class', 'weather', 'strung-out', 'split-two', 'split-three', 'stragglers', 'gate-scattered', 'door-before-goal', 'gate-formation-switch', 'room-corner', 'room-door-ahead', 'gate-against', 'gates-close-3', 'gates-close-2', 'gates-close-single', 'gates-apart', 'gates-far', 'grand-tour', 'grand-tour-north'];
 
 /**
  * Behind a narrow place the column flows out as one block and lays itself out rank by rank: how far members are from
@@ -112,8 +109,6 @@ export const EXIT: Record<string, Bound> = {
   'bridge-1-short': { leaveLateralMax: 1.5, leaveDistMax: 5.5 },
   'bridge-1-long': { leaveLateralMax: 6, leaveDistMax: 9.5 },
   'bridge-2-short': { leaveLateralMax: 1.5, leaveDistMax: 6.3 },
-  'bridge-2-long': { leaveLateralMax: 1.5, leaveDistMax: 6.1 },
-  'bridge-4-short': { leaveLateralMax: 1.5, leaveDistMax: 6.5 },
   'bridge-4-long': { leaveLateralMax: 1.5, leaveDistMax: 6.5 },
   'bridge-1-far': { leaveLateralMax: 1.5, leaveDistMax: 5.5 },
   'bridge-1-short-quarter': { leaveLateralMax: 0.5, leaveDistMax: 3 },
@@ -207,11 +202,10 @@ export const ARRIVE: Record<string, Bound> = {
  * (`laneOutS`), no sheared ranks while it forms up (`formSlantShare`), no holes in a block (`holeShareMax`), and no
  * place going over to its spot further from the goal than one and a half formation widths (`deployFarMax`).
  * The exceptions: a way too short to fold the column for, or a loose formation, is walked in the formation, wider
- * than the lane (bend-corridor-45, turn-60, turn-90, arrive-loose).
+ * than the lane (bend-corridor-45, turn-90, arrive-loose).
  */
 export const SHAPE: Record<string, Bound> = {
   'bend-corridor-45': { laneOutS: 24 },
-  'turn-60': { laneOutS: 7 },
   'turn-90': { laneOutS: 7 },
   'arrive-loose': { laneOutS: 18 },
 };
@@ -288,7 +282,6 @@ export const BLOCKS: Record<string, Bound> = {
   'demo-corridor': { marchOverlapPairsMax: 62 },
   'bridge-1-short': { marchOverlapPairsMax: 6 },
   'bridge-1-long': { marchOverlapPairsMax: 8 },
-  'bridge-4-short': { formationS: 25.5 },
   'bridge-4-long': { formationS: 25.5, rankHomeInversions: 1 },
   'bridge-1-far': { rankHomeInversions: 1 },
   'bridge-1-short-quarter': { formationS: 6.9 },
@@ -298,7 +291,6 @@ export const BLOCKS: Record<string, Bound> = {
   'reroute-side': { marchOverlapPairsMax: 5 },
   'edge-wind-up': { frontSpeedChange: 0.1 },
   'turn-45': { marchOverlapPairsMax: 6 },
-  'turn-60': { laneOutS: 8.5, heavyOverlapPairsMax: 130 },
   'turn-135': { walkRatioMax: 2.05 },
   'turn-180': { marchOverlapPairsMax: 5, walkRatioMax: 2.25, heavyOverlapPairsMax: 385 },
   'turn-180-corridor': { marchOverlapPairsMax: 5, walkRatioMax: 2.06, heavyOverlapPairsMax: 385 },
@@ -308,7 +300,6 @@ export const BLOCKS: Record<string, Bound> = {
   'forest-dense': { marchOverlapPairsMax: 6, rankHomeInversions: 1 },
   'town-3-gates': { rankHomeInversions: 1 },
   'demo-gates': { deployPaceMax: 1.35 },
-  'combined': { frontSpeedChange: 0.11 },
 };
 
 /**
@@ -386,8 +377,6 @@ export const QUEUE: Record<string, { max: Bound; min?: Bound }> = {
   'bridge-1-short': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 0.95 } },
   'bridge-1-long': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 0.9 } },
   'bridge-2-short': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 0.8 } },
-  'bridge-2-long': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 0.7 } },
-  'bridge-4-short': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 0.75 } },
   'bridge-4-long': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 0.6 } },
   'bridge-1-far': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 1 } },
   'bridge-1-short-quarter': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 2, placeSideSpeedMax: 1 }, min: { openShareMin: 0.9 } },
@@ -560,7 +549,6 @@ const FUNNEL_MOVED: Record<string, { max?: Bound; min?: Bound }> = {
   'bridge-1-long': { max: { offPlaceMaxS: 5.2, entryWaitMaxS: 1 } },
   'bridge-1-far': { max: { entryWaitMaxS: 0.8 } },
   'bridge-1-short-quarter': { max: { classMixShare: 0.032, entryWaitMaxS: 0.95, formationS: 7 } },
-  'bridge-4-short': { max: { marchOverlapPairsMax: 5, rankHomeInversions: 1 } },
   'bridge-4-long': { max: { marchOverlapPairsMax: 5 } },
   'dead-end-1wide': { max: { heavyOverlapPairsMax: 128 } },
   'edge-wind-up': { max: { marchOverlapPairsMax: 9, deployPaceMax: 4.8 } },
@@ -573,7 +561,6 @@ const FUNNEL_MOVED: Record<string, { max?: Bound; min?: Bound }> = {
   'gates-apart': { max: { frontSpeedChange: 0.102, finishRatio: 1.5, holeShareMax: 0.125 } },
   'demo-gates': { max: { deployPaceMax: 1.7, finishRatio: 1.56, frontSpeedChange: 0.185 } },
   'room-door-ahead': { max: { restOffRowUnits: 12 } },
-  'combined': { max: { frontSpeedChange: 0.118 } },
   'mud-strip': { min: { placeGapMin: 0.93 } },
 };
 
@@ -729,12 +716,12 @@ export const SIDE_STEPS: Record<string, number> = {
   'demo-corridor': 130, 'bridge-1-short': 110, 'bridge-1-long': 125, 'bridge-1-far': 110, 'bridge-1-short-quarter': 45,
   'reroute-back-in-gate': 55, 'split-three': 105, 'room-corner': 50, 'room-door-ahead': 35, 'room-door-ahead-free': 60,
   'forest-dense': 140, 'boulders': 75, 'pillars': 385, 'gates-close-2': 95, 'gates-apart': 85,
-  'demo-gates': 230, 'combined': 90, 'grand-tour': 440, 'grand-tour-north': 515,
+  'demo-gates': 230, 'grand-tour': 440, 'grand-tour-north': 515,
 };
 
 /** The most unit-seconds members stand on the far side of an obstacle from their places (`farSideUnitS`), in the scenarios with trees or rocks on the way: about a third over what was measured; and in two with a gate, where it is the members waiting beside the gate's wall for their places to come through. */
 export const FAR_SIDE: Record<string, number> = {
-  'forest-dense': 200, 'forest-sparse': 30, 'boulders': 5, 'pillars': 5, 'combined': 70, 'grand-tour': 150, 'grand-tour-north': 250,
+  'forest-dense': 200, 'forest-sparse': 30, 'boulders': 5, 'pillars': 5, 'grand-tour': 150, 'grand-tour-north': 250,
   'gate-scattered': 130, 'reroute-back-in-gate': 135,
 };
 
@@ -743,7 +730,7 @@ export const FAR_SIDE: Record<string, number> = {
  * from open ground (`placeCrossings`) and the most place-seconds a body on the place may reach into one
  * (`placeBodyS`). The march lays its places over single trees and lets the members step round them, so both are far
  * from zero among trees; every scenario is held to what it measured when the metrics were added, about a tenth over
- * (measured: forest-sparse 774 and 1815.8, forest-dense 3415 and 9323.6, combined 1323 and 3135.3, grand-tour 2815
+ * (measured: forest-sparse 774 and 1815.8, forest-dense 3415 and 9323.6, grand-tour 2815
  * and 7604.1, grand-tour-north 3689 and 9294.8; without crossings boulders 50.8, pillars 137.8, demo-corridor 34.5,
  * demo-gates 49.7, gates-close-3 74.8, gates-close-2 42.5, gates-apart 23.8, scattered 17.5, meet-pillar 15.9,
  * split-three 9.2, room-door-ahead-free 2.4, and 0.5 or less in the other scenarios listed), and a scenario not
@@ -751,7 +738,7 @@ export const FAR_SIDE: Record<string, number> = {
  */
 export const PLACE_THROUGH: Record<string, { placeCrossings?: number; placeBodyS: number }> = {
   'forest-sparse': { placeCrossings: 850, placeBodyS: 2000 }, 'forest-dense': { placeCrossings: 3750, placeBodyS: 10250 },
-  'combined': { placeCrossings: 1450, placeBodyS: 3450 }, 'grand-tour': { placeCrossings: 3100, placeBodyS: 8400 },
+  'grand-tour': { placeCrossings: 3100, placeBodyS: 8400 },
   'grand-tour-north': { placeCrossings: 4050, placeBodyS: 10250 },
   'boulders': { placeBodyS: 56 }, 'pillars': { placeBodyS: 152 }, 'demo-corridor': { placeBodyS: 38 }, 'demo-gates': { placeBodyS: 55 },
   'gates-close-3': { placeBodyS: 83 }, 'gates-close-2': { placeBodyS: 47 }, 'gates-apart': { placeBodyS: 27 }, 'scattered': { placeBodyS: 20 },

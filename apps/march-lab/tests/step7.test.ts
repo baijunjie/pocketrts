@@ -19,8 +19,8 @@ async function costOf(id: string): Promise<number[]> {
   return [...cost].sort((a, b) => a - b);
 }
 
-// Each combined scenario (group 7) runs to its end twice with the same checksum (the march is deterministic over a
-// route through every terrain), has a baseline entry (but those in `NO_BASELINE`), keeps the rules every
+// Each scenario of group 7 (the grand tours, and room-door-ahead-free) runs to its end twice with the same checksum (the
+// march is deterministic over a route through every terrain), has a baseline entry (but those in `NO_BASELINE`), keeps the rules every
 // scenario keeps and meets its thresholds (`TOUR`)
 it.each(SCENARIOS.filter(s => s.step === 7).map(s => [s.id, s] as const))('%s', async (_, sc) => {
   const cost: number[] = [];

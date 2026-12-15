@@ -32,3 +32,6 @@ td.better { color: #2f6b33; font-weight: 650 }
 .cue { font-size: .8em }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 tr.group td { font-weight: 700; color: #36533e; padding-top: 10px }
+#variant-field { display: flex; gap: .5rem; align-items: center }
+#variant-field[hidden] { display: none }
+#variant-field select { flex: 1; width: auto; min-width: 0 }
