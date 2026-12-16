@@ -501,7 +501,7 @@ function parted(g: March, M: MarchRules): void {
       if (Math.abs(h[e + 4]) < Math.abs(KNOWN[K_E * j + 3])) KNOWN[K_E * j + 3] = h[e + 4];
     }
   }
-  const W = g.width, hw = W / 2;
+  const W = g.width, hw = W / 2, wing = hw + (g.open - g.wide);
   // How the column is shared out over the ways, per cross-section: every file to the way nearest it (the obstacles'
   // middles part them), but no way more of the column's width than it is wide, or than its share of all the ways
   // where they cannot take everybody. First the way the trail runs through keeps no more than that, about its own
@@ -561,12 +561,19 @@ function parted(g: March, M: MarchRules): void {
     for (let k = c; k > j; k--) if (thin(k) && NEAREST[k] > SHARE_AT[k]) SHARE_AT[k] = NEAREST[k] < SHARE_AT[k + 1] ? NEAREST[k] : SHARE_AT[k + 1];
     for (let k = 0; k < c; k++) {
       const e = o + 1 + H_E * k, tells = c + (h[e + 7] ? 100 : 0);
-      h[e + 9] = SHARE_AT[k + 1];
+      // A file can still be outside the column after passing another obstacle. Opening a split at the column
+      // edge would sweep it out across open ground. Where the outer way has no share, leave the file room to
+      // return, up to the near face and only by the room the inner way has to spare after fitting a whole wing
+      // (including the largest member's radius). Keep the allocation between occupied ways intact.
+      let split = SHARE_AT[k + 1];
+      if (split === -hw) split -= Math.max(0, Math.min(-h[e + 1], WAYS[k + 1]) - wing);
+      else if (split === hw) split += Math.max(0, Math.min(h[e], WAYS[k]) - wing);
+      h[e + 9] = split;
       let q = 0;
       while (q < ids && KNOWN[K_E * q] !== h[e + 3]) q++;
       if (q < ids && tells > KNOWN[K_E * q + 5]) {
         KNOWN[K_E * q + 5] = tells;
-        KNOWN[K_E * q + 6] = SHARE_AT[k + 1];
+        KNOWN[K_E * q + 6] = split;
       }
     }
   }
