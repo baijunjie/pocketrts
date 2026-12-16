@@ -6,9 +6,9 @@ import {
   rerouteMarch, STEER, STEER_APART, STEER_IDLE, STEER_KEEP, STEER_LEAVE, STEER_PUSH, steerMember, updateMarches,
   type Formation, type FormationOptions, type FormationUnit, type March, type MarchGround, type MarchMembers, type MarchRules,
 } from '../src/index.js';
-import { CHOKE, END, chokeAt, endAt, onSolid, porousCell } from '../src/marchChoke.js';
+import { BESIDE, CHOKE, END, besideWalk, chokeAt, endAt, onSolid, porousCell } from '../src/marchChoke.js';
 import { SLOT_AHEAD, marchSlotAhead } from '../src/marchFollow.js';
-import { TRAIL } from '../src/marchTrail.js';
+import { addPoint, layTrail, TRAIL, usable, widthAt } from '../src/marchTrail.js';
 import { plain, rankSpan, rankSpeeds, type TestGrid } from './helpers.js';
 
 const CELL = 32, N = 60, DT = 1 / 30;
@@ -1049,6 +1049,61 @@ describe('a march along a wall', () => {
 });
 
 describe('a column rounding the end of a wall', () => {
+  it.each([false, true])('walks clear of a receding wall without swerving past its next cells (transpose %s)', transpose => {
+    // Leaving a tight bend, the probe is still closer to the wall than a full rank can stand. Its straight
+    // walk to the waypoint is already taking it clear. A fresh corner along that walk still needs a turn.
+    const scan = (across: number, gap = -1, corner = false, sign = 1) => {
+      const wall: number[][] = [];
+      for (let y = 10; y < 50; y++) {
+        const cell = sign > 0 ? y : N - 1 - y;
+        if (y !== gap) wall.push(transpose ? [cell, 29] : [29, cell]);
+        if (corner && y >= 23) wall.push(transpose ? [cell, 30] : [30, cell]);
+      }
+      // The trailing edge lies exactly on grid line 18 (or its reflection).
+      const along = (sign > 0 ? 20.375 : N - 20.375) * CELL;
+      const [x, y] = transpose ? [along, mid(33)] : [mid(33), along];
+      const dx = (transpose ? 9 * sign : across) * CELL, dy = (transpose ? across : 9 * sign) * CELL;
+      const game = new Game(plain(N, wall), 96, x, y);
+      const g = game.order(x + dx, y + dy);
+      const len = Math.hypot(dx, dy), clear = 4.75 * CELL;
+      g.phx = transpose ? sign * Math.sqrt(0.75) : 0.5;
+      g.phy = transpose ? 0.5 : sign * Math.sqrt(0.75);
+      besideWalk(game.gr, g, x, y, dx / len, dy / len, len, clear);
+      return BESIDE.left + BESIDE.right;
+    };
+    expect(scan(2)).toBe(0);
+    for (const sign of [-1, 1]) {
+      expect(scan(2, 17, false, sign)).toBe(0);
+      expect(scan(2, 18, false, sign)).toBeGreaterThan(0);
+    }
+    expect(scan(2, 19)).toBeGreaterThan(0); // Still clearing a jamb behind the probe
+    expect(scan(2, 21)).toBeGreaterThan(0); // A new wall ahead
+    expect(scan(2, -1, true)).toBeGreaterThan(0); // A corner sticking out of the wall
+    expect(scan(0.5)).toBeGreaterThan(0);
+    expect(scan(-1)).toBeGreaterThan(0);
+  });
+
+  it('checks a long wall in one pass as the walk draws clear of it', () => {
+    const n = 320, grid = plain(n, Array.from({ length: n }, (_, i) => [29, i]));
+    const fields = new FlowFields(n, n, [grid]);
+    const gr = new GridGround({ w: n, h: n, cellSize: CELL, block: grid.block, fields });
+    const game = new Game(plain(N), 96, mid(33), mid(20));
+    const g = game.order(mid(34), mid(48));
+    const steps = 256, len = Math.hypot(1, steps);
+    const walk = () => besideWalk(gr, g, mid(33), mid(20), 1 / len, steps / len, len * CELL, 4.5 * CELL);
+    walk(); // Warm the separate cache that classifies obstacles as solid or porous.
+    const solid = gr.solid.bind(gr);
+    let checks = 0;
+    gr.solid = c => {
+      checks++;
+      return solid(c);
+    };
+    walk();
+    expect(BESIDE.left + BESIDE.right).toBe(0);
+    // A strip nine cells wide, its end caps and a constant number of checks per wall cell.
+    expect(checks).toBeLessThan(steps * 20);
+  });
+
   it('keeps half its width clear of the wall end: no rank moves over as it passes', () => {
     // A wall from the map's northern edge down to row 30; the column starts west of it and is ordered north-east,
     // round its end
@@ -1750,6 +1805,55 @@ describe('forming up along the route', () => {
 });
 
 describe('wheeling round a bend', () => {
+  // Measure along a trail on open ground so that a change of pace cannot hide a second contraction.
+  function bendTrail(parts: [number, number][], count = 180) {
+    const game = new Game(plain(N), count, mid(16), mid(16));
+    const g = game.order(mid(50), mid(50));
+    let x = mid(16), y = mid(16), angle = 0;
+    layTrail(g, M, x, y, 1, 0, false);
+    const front: number[] = [];
+    for (const [steps, turn] of parts) {
+      for (let i = 0; i < steps; i++) {
+        angle += turn;
+        g.phx = Math.cos(angle);
+        g.phy = Math.sin(angle);
+        x += M.trailStep * g.phx;
+        y += M.trailStep * g.phy;
+        addPoint(game.gr, g, M, x, y, -1, false);
+        usable(g, M);
+        front.push(widthAt(g, M, g.ahead));
+      }
+    }
+    const total = front.length;
+    const width = (step: number) => widthAt(g, M, g.rec + (total - step) * M.trailStep);
+    return { g, width, total, front };
+  }
+
+  it.each([-1, 1])('draws in without reopening on the short straight before a hairpin (direction %s)', dir => {
+    const straight = 36, gentle = 10, gap = 12, entry = straight + gentle + gap;
+    const { g, width, front } = bendTrail([[straight, 0], [gentle, 0.05 * dir], [gap, 0], [28, 0.1 * dir], [straight, 0]], 96);
+    expect(width(0)).toBeCloseTo(g.width + 2 * soldier.radius);
+    // Check the front as the probe discovers the turn as well as later ranks on the completed trail.
+    // Here the probe sees less than two widths ahead, so the first ranks have only part of the arc to go by.
+    expect(g.ahead).toBeLessThan(2 * g.width);
+    const lead = Math.round(g.ahead / M.trailStep);
+    for (let step = straight; step < entry; step++) {
+      expect(front[lead + step]).toBeLessThanOrEqual(front[lead + step - 1] + 1e-6);
+      expect(width(step + 1)).toBeLessThanOrEqual(width(step) + 1e-6);
+    }
+    expect(width(straight + gentle)).toBeGreaterThan(width(entry) + 2 * soldier.radius);
+  });
+
+  it.each([0, 0.05])('keeps its files together between tight arcs (turn %s per step) and opens out afterwards', middle => {
+    const leg = 16, between = 8, straight = 36;
+    const { g, width, total } = bendTrail([[leg, 0.1], [between, middle], [leg, 0.1], [straight, 0]]);
+    const tight = width(leg / 2);
+    expect(tight).toBeLessThan(g.width / 2);
+    // Less than one extra file before the second arc, then back to marching width.
+    for (let step = leg; step <= leg + between; step++) expect(width(step) - tight).toBeLessThan(2 * soldier.radius);
+    expect(width(total)).toBeCloseTo(g.width + 2 * soldier.radius);
+  });
+
   it('rounds the end of the wall while members keep up with their places', () => {
     const wall: number[][] = [];
     for (let x = 1; x <= 30; x++) wall.push([x, 30]);

@@ -436,20 +436,55 @@ function porousKnown(gr: MarchGround, g: March, cx: number, cy: number): boolean
   return was;
 }
 
+/** The cell at the trailing edge of a rank projected on one axis. On a grid line take the cell ahead. */
+function trailingCell(at: number, half: number, dir: number, size: number): number {
+  return dir < 0 ? Math.ceil((at + half) / size) - 1 : Math.floor((at - half) / size);
+}
+
+/** Length already checked from the trailing edge along each solid row and column in one walk. */
+let ROW_RUN = new Int32Array(0), COL_RUN = new Int32Array(0);
+
+/** Whether the wall continues from the rank's trailing edge to this cell. Check only the part not yet seen. */
+function wallAlong(gr: MarchGround, cx: number, cy: number, back: number, column: boolean, index: number): boolean {
+  const runs = column ? COL_RUN : ROW_RUN, end = column ? cy : cx, step = end < back ? -1 : 1;
+  const length = Math.abs(end - back);
+  while (runs[index] < length) {
+    const i = back + step * runs[index];
+    if (!solidCell(gr, column ? cx : i, column ? i : cy)) return false;
+    runs[index]++;
+  }
+  return true;
+}
+
 /** Result of `besideWalk`: how far the walk has to turn to the right, and to the left, to keep clear of what stands beside it (radians, 0: nothing there). */
 export const BESIDE = { right: 0, left: 0, both: false };
 
 /**
- * What stands beside the straight walk from (x, y) along the unit vector (dx, dy) for `len`, nearer than `clear` to
+ * What stands beside the straight walk from (x, y) along the unit vector (dx, dy) for `len` and up to `clear`
+ * past its end (the waypoint may lie just short of the corner the route then rounds), nearer than `clear` to
  * its line and ahead of its start: for each side the turn that takes the walk past it at `clear`, into `BESIDE`
  * (an obstacle on the left asks for a turn to the right). Of an obstacle the start is already nearer to than `clear`,
- * the turn is the one that brings the walk no nearer. Only continuous obstacles count: porous ground (`porousCell`)
+ * the turn is the one that brings the walk no nearer. A wall the walk leaves clear by the waypoint asks for no
+ * turn where it runs alongside the whole rank. Only continuous obstacles count: porous ground (`porousCell`)
  * lies under the column's lane. `BESIDE.both` is whether anything solid, porous or not, stands that near on both sides,
  * counting what the start has passed by less than `clear` as well (the jambs of a gate it has just come through).
  */
 export function besideWalk(gr: MarchGround, g: March, x: number, y: number, dx: number, dy: number, len: number, clear: number): void {
   porousFor(gr, g);
   const T = gr.cellSize, half = T / 2, n = Math.ceil(clear / half), mw = gr.w, mh = gr.h;
+  // The back edge of the rank projected along each wall. A jamb still alongside part of the rank
+  // counts as a corner until the whole rank is past it.
+  const backX = trailingCell(x, Math.abs(g.phy) * clear, dx, T);
+  const backY = trailingCell(y, Math.abs(g.phx) * clear, dy, T);
+  // Only walls we are walking away from need a run. They are all on the same side of each axis and
+  // within `clear` of the start, so their distance in cells identifies the row or column.
+  const startX = Math.floor(x / T), startY = Math.floor(y / T);
+  if (COL_RUN.length <= n) {
+    COL_RUN = new Int32Array(n + 1);
+    ROW_RUN = new Int32Array(n + 1);
+  }
+  COL_RUN.fill(0, 0, n + 1);
+  ROW_RUN.fill(0, 0, n + 1);
   let right = 0, left = 0, onLeft = false, onRight = false;
   // (the samples are half a cell apart, so most cells are met several times: what a cell adds depends on the cell
   // alone, and it is looked at only the first time)
@@ -458,7 +493,7 @@ export function besideWalk(gr: MarchGround, g: March, x: number, y: number, dx: 
     WALK_STAMP = 1;
   }
   if (WALK_SEEN.length < mw * mh) WALK_SEEN = new Int32Array(mw * mh);
-  for (let s = -clear; s <= len; s += half) {
+  for (let s = -clear; s <= len + clear; s += half) {
     const sx = x + dx * s, sy = y + dy * s;
     for (let k = -n; k <= n; k++) {
       const cx = Math.floor((sx - dy * k * half) / T), cy = Math.floor((sy + dx * k * half) / T);
@@ -476,6 +511,11 @@ export function besideWalk(gr: MarchGround, g: March, x: number, y: number, dx: 
       else onRight = true;
       if (along <= 0) continue;
       if (cx >= 0 && cy >= 0 && cx < gr.w && cy < gr.h && porousKnown(gr, g, cx, cy)) continue;
+      // Coming out of a bend the probe can already be walking away from the wall beside it. If the
+      // waypoint gives the whole rank room, let it walk there: steering round each cell of the same face
+      // as if it were another corner would turn the column back across its own heading.
+      if (qx * dx < 0 && Math.abs(qx - dx * len) >= clear && wallAlong(gr, cx, cy, backY, true, Math.abs(cx - startX))) continue;
+      if (qy * dy < 0 && Math.abs(qy - dy * len) >= clear && wallAlong(gr, cx, cy, backX, false, Math.abs(cy - startY))) continue;
       const far = Math.sqrt(along * along + side * side);
       // (the tangent from the start to the circle of `clear` about the point, against the direction to the point)
       const turn = (far > clear ? dmath.atan2(clear, Math.sqrt(far * far - clear * clear)) : Math.PI / 2) - dmath.atan2(side, along);

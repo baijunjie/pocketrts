@@ -687,8 +687,7 @@ function keepClear(gr: MarchGround, g: March, M: MarchRules, aim: number, tx: nu
   if (clear <= 0) return 0;
   const dx = tx - g.px, dy = ty - g.py, len = Math.sqrt(dx * dx + dy * dy);
   if (len < 1e-6) return 0;
-  // (and that far past the point: the route's next point in sight may lie just short of the wall end it then rounds)
-  besideWalk(gr, g, g.px, g.py, dx / len, dy / len, len + clear, clear);
+  besideWalk(gr, g, g.px, g.py, dx / len, dy / len, len, clear);
   if (BESIDE.both) return 0;
   let turn = BESIDE.right - BESIDE.left;
   if (turn === 0) return 0;

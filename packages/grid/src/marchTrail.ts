@@ -627,6 +627,48 @@ function parted(g: March, M: MarchRules): void {
 }
 
 /**
+ * How far a rank can reach on either side through a bend. Read the trail both ways: in marching order (towards
+ * point zero) to let the last files clear the bend before opening out, and back from the bend so the approaching
+ * ranks draw in early. Each pass carries only its own bend limit, never a wall's width or the other pass's limit.
+ */
+function bendWidths(g: March, M: MarchRules, dir: 1 | -1): void {
+  const t = g.trail, cap = g.cap, big = g.open - g.wide, half = g.width / 2 + big;
+  const rate = (dir === 1 ? M.narrowIn : M.narrowOut) * M.trailStep, near2 = g.width * g.width;
+  const behind = Math.round(2 * g.width / M.trailStep), ahead = Math.round(g.width / M.trailStep);
+  let bend = Infinity;
+  for (let n = dir === 1 ? 0 : cap - 1; n >= 0 && n < cap; n += dir) {
+    const o = pt(g, n), gx = t[o] - g.destX, gy = t[o + 1] - g.destY;
+    if (gx * gx + gy * gy > near2) {
+      const a = pt(g, n < cap - 1 ? n + 1 : n), b = pt(g, n > 0 ? n - 1 : n);
+      // The sine stands in for the turn between neighbouring headings, up to a right angle.
+      const c = t[a + 2] * t[b + 3] - t[a + 3] * t[b + 2];
+      const sin = t[a + 2] * t[b + 2] + t[a + 3] * t[b + 3] > 0 ? Math.abs(c) : 1;
+      const steps = n > 0 && n < cap - 1 ? 2 : 1;
+      if (bend < half) {
+        // Look two widths back towards the restriction and one further along this pass. As the net turn grows
+        // from a quarter to a half turn, spend more of the lateral step on the distance the outer file sweeps.
+        const from = pt(g, dir === 1 ? Math.max(0, n - behind) : Math.min(cap - 1, n + behind));
+        const to = pt(g, dir === 1 ? Math.min(cap - 1, n + ahead) : Math.max(0, n - ahead));
+        const dot = t[from + 2] * t[to + 2] + t[from + 3] * t[to + 3];
+        // Count the sweep here or the mean over the next width, whichever is greater. The latter bridges a
+        // short straight between arcs: the end of a half-width spoke moves a chord of one width times sin(θ/2).
+        const future = t[o + 2] * t[to + 2] + t[o + 3] * t[to + 3];
+        const sweep = Math.max((sin * g.width) / (2 * steps), M.trailStep * Math.sqrt(Math.max(0, (1 - future) / 2)));
+        // On approach the probe may still be rounding the bend. Compare the heading chord per recorded
+        // step with the same thresholds over the whole window. Its squared length is 2 * (1 - dot).
+        const fraction = dir === 1 && n < behind ? (n + ahead) / (behind + ahead) : 1;
+        const turn = fraction < 1 ? (1 - dot) / (fraction * fraction) - 1 : -dot;
+        bend += Math.max(0, rate - sweep * smooth(turn));
+      }
+      if (bend >= half) bend = Infinity;
+      // Leave room for at least two of the largest members on either side even on a very tight turn.
+      if (sin > 1e-6) bend = Math.min(bend, Math.max(4 * big, (M.bendShare * steps * M.trailStep) / sin));
+    } else bend = Infinity;
+    if (dir === 1 || bend < BEND[n]) BEND[n] = bend;
+  }
+}
+
+/**
  * The usable widths of the whole trail: the room along each cross-section, within what the bends and the marching
  * width allow, narrowing gradually ahead of a place with less (`narrowIn` per unit of travel) and widening gradually
  * behind it (`narrowOut`), so that the ranks' ends do not jump where a cross-section sweeps past the end of a wall
@@ -649,13 +691,16 @@ export function usable(g: March, M: MarchRules): void {
   // `narrowOut`
   const wc = g.width + 2 * big, ww = g.wide + 2 * big, rin = (ww - wc) / 2 / M.narrowIn;
   if (ROOM.length < 2 * cap) {
+    BEND = new Float64Array(cap);
     ROOM = new Float64Array(2 * cap);
     HALF = new Float64Array(2 * cap);
     SHORT = new Float64Array(2 * cap);
     EASE = new Float64Array(2 * cap);
   }
-  for (let n = 0; n < cap; n++) {
-    const o = pt(g, n), a = pt(g, n < cap - 1 ? n + 1 : n), b = pt(g, n > 0 ? n - 1 : n);
+  bendWidths(g, M, 1);
+  bendWidths(g, M, -1);
+  for (let n = cap - 1; n >= 0; n--) {
+    const o = pt(g, n);
     let ql = t[o + T_QL], qr = t[o + T_QR];
     const gx = t[o] - g.destX, gy = t[o + 1] - g.destY, d2 = gx * gx + gy * gy;
     // The width allowed: the formation's where the column formed up and near the goal, the marching width elsewhere,
@@ -675,23 +720,9 @@ export function usable(g: March, M: MarchRules): void {
       if (m < h0 && to > (m > -h0 ? m : -h0)) wr += to - (m > -h0 ? m : -h0);
     }
     // (what each side has at the most: its half, within what the bend allows)
-    let hl = wl, hr = wr;
-    if (d2 > near2) {
-      // Turning: the sine stands in for the angle between the two headings, and a turn of a right angle or more
-      // between them counts as one
-      const c = t[a + 2] * t[b + 3] - t[a + 3] * t[b + 2];
-      const sin = t[a + 2] * t[b + 2] + t[a + 3] * t[b + 3] > 0 ? Math.abs(c) : 1;
-      if (sin > 1e-6) {
-        // Never less than two of the largest members either side: a column winding tight between rocks keeps a few
-        // files, whose ends hardly sweep round faster than their middle
-        let lim = (M.bendShare * (n > 0 && n < cap - 1 ? 2 : 1) * M.trailStep) / sin;
-        if (lim < 4 * big) lim = 4 * big;
-        if (ql > lim) ql = lim;
-        if (qr > lim) qr = lim;
-        if (hl > lim) hl = lim;
-        if (hr > lim) hr = lim;
-      }
-    }
+    const bend = BEND[n], hl = Math.min(wl, bend), hr = Math.min(wr, bend);
+    if (ql > bend) ql = bend;
+    if (qr > bend) qr = bend;
     // (what the way would be without them, for a rank that is not laid out in parts: see `partsAt`)
     let plain = ql + qr;
     if (plain > w0) plain = ql >= h0 && qr >= h0 ? w0 : ql < qr ? (w0 - ql < qr ? w0 : ql + qr) : w0 - qr < ql ? w0 : ql + qr;
@@ -823,6 +854,9 @@ const SHARE_AT = new Float64Array(RAW_MAX + 3), NEAREST = new Float64Array(RAW_M
 
 /** Scratch for `crossAt`: how wide the ways between and beyond the obstacles of a cross-section are, from the left. */
 const WAYS = new Float64Array(RAW_MAX + 2);
+
+/** Scratch for `bendWidths`: the reach on each side after both passes, per trail point. */
+let BEND = new Float64Array(0);
 
 /** Scratch for `usable`, left and right of every trail point: the room before it is spread along the trail, the half of the width allowed, how far the room is short of it within what the bend allows, and how much of that the rows do not go by (`eased`). */
 let ROOM = new Float64Array(0), HALF = new Float64Array(0), SHORT = new Float64Array(0), EASE = new Float64Array(0);
