@@ -5,11 +5,12 @@
  *
  * A group ordered somewhere marches as a column (the march system: `createMarch`, `updateMarches`, `steerMember`) at
  * the pace of its slowest unit, or, for a goal within the ground it stands on, has every unit walk straight to its
- * spot. Units ordered together that do not stand together are taken by where they stand: those near each other
- * gather and march as one column, those far from the others as columns of their own, a unit far from everybody
- * walks alone, and all of them form the one formation at the goal. Everything about how a unit moves is decided
- * here: keeping its place, coming up with it at its own full
- * speed, walking to its spot on its own (straight, by the ground's detour, or along the flow field), leaving a
+ * spot. By default, neighbours gather and march as one column, separate bodies march independently and isolated
+ * units walk alone. They form one formation at the goal. MoveOrder.assembly keeps them together from the start
+ * and can require everyone to take their places before the column sets off.
+ *
+ * Everything about how a unit moves is decided here: keeping its place, coming up with it at its own full speed,
+ * walking to its spot on its own (straight, by the ground's detour, or along the flow field), leaving a
  * column it cannot keep up with, giving up on a spot it cannot reach, gathering and shedding speed, and friendly
  * units overlapping softly: they pass through each other where their ways cross and settle apart where they stand.
  * Obstacles of the ground stay hard. What is specific to a game (which units give way to which, which may not be
@@ -22,10 +23,13 @@ import { BucketGrid } from './buckets.js';
 import { DIR_NONE } from './dirs.js';
 import type { FlowField } from './flowfield.js';
 import type { FormationOptions, FormationUnit } from './formation.js';
-import { updateMarches } from './march.js';
+import { leadsOn, occupies, onwardPassage, type Passage } from './motionPassage.js';
+import { readSections, sections, travel } from './motionCohesion.js';
+import { wings } from './marchTrail.js';
+import { updateMarches, type occupiedTrail } from './march.js';
 import { FOLLOW, SLOT, STEER, STEER_APART, STEER_KEEP, STEER_LEAVE, STEER_PUSH, steerMember } from './marchFollow.js';
 import { MEMBER_FREE, type March, type MarchGround, type MarchMembers, type MarchRules } from './marchTypes.js';
-import { dropFromGroup, halt, live, walk } from './motionOrder.js';
+import { clearDetour, dropFromGroup, halt, live, walk } from './motionOrder.js';
 import { MOVE_HOME, MOVE_IDLE, MOVE_WALK, canMoveFrom, drive, fullSpeed, seek, separate, tryMove, walkSpeed } from './motionWalk.js';
 
 export { MOVE_HOME, MOVE_IDLE, MOVE_MARCH, MOVE_WALK } from './motionWalk.js';
@@ -54,9 +58,8 @@ export interface MotionRules {
    */
   push: number;
   /**
-   * A member of a column further than this from its place that has come no nearer to it for `stuck` seconds leaves
-   * the column and walks on to its spot alone, at its own full speed: the column does not wait for it. Defaults 256,
-   * 2.
+   * On a default order, a member farther than this from its place without gaining on it for `stuck` seconds
+   * leaves the column and walks on alone. Explicit assembly orders keep the member. Defaults 256 and 2.
    */
   detach: number;
   stuck: number;
@@ -151,10 +154,17 @@ export interface MoveOrder {
   layer?: number;
   /** Whether a column halts while enough of its members are engaged. Default false. */
   hold?: boolean;
+  /**
+   * Keep the selection together as one column. Formed ranks can set off straight ahead.
+   * On a sharp change of bearing members take their new places at their own speed before advancing.
+   * Ask scattered members to gather first. A change of formation always gathers the new ranks.
+   * Omit to let separate bodies march independently.
+   */
+  assembly?: 'formed' | 'gather';
 }
 
 /**
- * The units given one order together. Units that stand apart march as several columns (`columns`); `Motion.marchOf`
+ * The units given one order together. By default, units that stand apart march as several columns (`columns`); `Motion.marchOf`
  * tells each unit's, `march` is the group's main one.
  */
 export interface MoveGroup {
@@ -166,8 +176,13 @@ export interface MoveGroup {
   layer: number;
   /** The column the group marches as, the one of most units among those still on their way where there are several; null when its units walk to their spots on their own. */
   march: March | null;
-  /** The group's columns on their way, in the order of their first units in `units`: one for units that stand together, one per body of units for units that stand apart. One that has ended is taken out on the next step. */
+  /** The group's columns on their way, in the order of their first units in `units`: one if kept together, otherwise one per body of neighbouring units. One that has ended is taken out on the next step. */
   columns: March[];
+  /** Whether the order keeps the units in one column. */
+  together: boolean;
+  /** The facing as requested (zero for automatic), before solving the route. */
+  requestX: number;
+  requestY: number;
   /** The goal, the cell it is in, and the goal's flow field (kept in use while the group is alive). */
   destX: number;
   destY: number;
@@ -239,15 +254,36 @@ export interface Motion {
   /** Working state. */
   readonly work: {
     members: Omit<MarchMembers, 'n'> & { n: number };
+    sections: ReturnType<typeof sections>;
     buckets: BucketGrid;
     reach: number;
     best: Float32Array; since: Int32Array; lagRef: Float32Array; lagSince: Int32Array; stalled: Uint8Array;
     /** Per march: the group it was made for, and whether a member of it is still coming to its place while it gathers. */
     owner: number[]; waited: number[];
+    /** At most one pending fallback search per column. */
+    assemblySearch: (FlowField | undefined)[];
+    /** Per member, a route to the last reachable stretch of a moving rank. */
+    regroup: (FlowField | undefined)[];
+    /** Travelling places to resume after the terrain-constrained ranks assemble. */
+    resume: ({ x: Float64Array; y: Float64Array; trail: ReturnType<typeof occupiedTrail> } | undefined)[];
+    /** Members whose new places cannot be reached on this side of a wall. */
+    rejoin: Uint8Array;
+    /** Per march, passages occupied on a forward change of goal. */
+    passages: (Passage[] | undefined)[];
+    /** Per member, the passage it is committed to until it can rejoin ahead. */
+    passage: (Passage | undefined)[];
+    /** A clear local adjustment ends at the assembly positions. */
+    local: ('shift' | 'form' | 'arrive' | undefined)[];
+    /** The ground the ranks are forming on stays put while orders change. */
+    rallyX: number[]; rallyY: number[];
+    /** Displacement for this shape and direction only, relative to the fixed rally point. */
+    rallyOffset: ({ x: number; y: number } | undefined)[];
     wayX: Float32Array; wayY: Float32Array; wayAt: Int32Array; hasWay: Uint8Array;
     /** The most a unit walking to its spot moves at, before the ground's factors: the pace of the column it arrived with, Infinity for its own full speed. */
     walkTop: Float32Array;
     fromX: Float32Array; fromY: Float32Array; wantX: Float32Array; wantY: Float32Array; pushX: Float32Array; pushY: Float32Array; easeX: Float32Array; easeY: Float32Array;
+    /** The eased push can still carry pressure from the previous file. */
+    filePush: Uint8Array;
     firm: Uint8Array; path: Int32Array;
     tick: number; dt: number;
   };
@@ -277,12 +313,13 @@ export function createMotion(options: MotionOptions): Motion {
         state: options.memberState ?? (() => 0),
         speed: i => speed[i] * factor[i],
       },
+      sections: sections(N),
       // Buckets two cells across: a unit's neighbours are within its radius and the largest one's
       buckets: new BucketGrid(Math.ceil(gr.w / 2), Math.ceil(gr.h / 2), gr.cellSize * 2, N),
       reach: 0,
-      best: f(), since: new Int32Array(N), lagRef: f(), lagSince: new Int32Array(N), stalled: new Uint8Array(N), owner: [], waited: [],
+      best: f(), since: new Int32Array(N), lagRef: f(), lagSince: new Int32Array(N), stalled: new Uint8Array(N), owner: [], waited: [], assemblySearch: [], regroup: [], resume: [], rejoin: new Uint8Array(N), passage: [], passages: [], local: [], rallyX: [], rallyY: [], rallyOffset: [],
       wayX: f(), wayY: f(), wayAt: new Int32Array(N), hasWay: new Uint8Array(N), walkTop: new Float32Array(N).fill(Infinity),
-      fromX: f(), fromY: f(), wantX: f(), wantY: f(), pushX: f(), pushY: f(), easeX: f(), easeY: f(),
+      fromX: f(), fromY: f(), wantX: f(), wantY: f(), pushX: f(), pushY: f(), easeX: f(), easeY: f(), filePush: new Uint8Array(N),
       firm: new Uint8Array(N), path: new Int32Array(4096),
       tick: 0, dt: 1 / 30,
     },
@@ -330,8 +367,11 @@ function freshSlot(mo: Motion, i: number): void {
   w.best[i] = w.since[i] = w.lagRef[i] = w.lagSince[i] = w.stalled[i] = 0;
   w.wayX[i] = w.wayY[i] = w.wayAt[i] = w.hasWay[i] = 0;
   w.walkTop[i] = Infinity;
-  w.fromX[i] = w.fromY[i] = w.wantX[i] = w.wantY[i] = w.pushX[i] = w.pushY[i] = w.easeX[i] = w.easeY[i] = 0;
+  w.fromX[i] = w.fromY[i] = w.wantX[i] = w.wantY[i] = w.pushX[i] = w.pushY[i] = w.easeX[i] = w.easeY[i] = w.filePush[i] = 0;
   w.firm[i] = 0;
+  w.passage[i] = undefined;
+  w.regroup[i] = undefined;
+  w.rejoin[i] = 0;
 }
 
 /**
@@ -339,6 +379,7 @@ function freshSlot(mo: Motion, i: number): void {
  * Its index is free for the next `addUnit`: the game drops whatever it keeps under that index.
  */
 export function removeUnit(mo: Motion, i: number): void {
+  mo.work.regroup[i] = undefined;
   mo.alive[i] = 0;
   mo.state[i] = MOVE_IDLE;
   mo.marchOf[i] = -1;
@@ -374,7 +415,28 @@ function marchStep(mo: Motion, gr: MarchGround, i: number): void {
     return;
   }
   const top = fullSpeed(mo, gr, i), free = ((mo.options.memberState?.(i) ?? 0) & MEMBER_FREE) !== 0;
-  const what = steerMember(gr, g, mo.rules, mo.row[i], mo.col[i], x, y, mo.spotX[i], mo.spotY[i], top, free);
+  if (g.gather && G.together && !free && !g.blocked && !g.loose) {
+    const slot = g.rowStart[mo.row[i]] + mo.col[i];
+    g.mSpotX[slot] = mo.spotX[i];
+    g.mSpotY[slot] = mo.spotY[i];
+    if (w.local[g.id] === 'arrive') {
+      g.mX[slot] = mo.spotX[i];
+      g.mY[slot] = mo.spotY[i];
+    }
+    const tx = g.mX[slot], ty = g.mY[slot];
+    const off = dmath.hypot(tx - x, ty - y);
+    if (off > mo.radius[i]) w.waited[g.id] = 1;
+    else mo.inRank[i] = w.resume[g.id] ? 2 : 1;
+    mo.steered[i] = STEER_KEEP;
+    const shift = w.local[g.id] === 'shift';
+    if (shift) w.walkTop[i] = g.speed;
+    seek(mo, gr, i, shift ? walkSpeed(mo, gr, i) : top, tx, ty);
+    return;
+  }
+  const travelling = G.together && !free && g.alive && !g.arrived && !g.tail && !g.blocked && !g.loose && g.opposedT <= 0;
+  const what = travelling ? travel(mo, gr, g, i, top)
+    : steerMember(gr, g, mo.rules, mo.row[i], mo.col[i], x, y, mo.spotX[i], mo.spotY[i], top, free);
+  if (!travelling || what !== STEER_APART) w.regroup[i] = undefined;
   mo.steered[i] = what;
   if (what === STEER_LEAVE) {
     walk(mo, i);
@@ -386,29 +448,138 @@ function marchStep(mo: Motion, gr: MarchGround, i: number): void {
     return;
   }
   if (what === STEER_KEEP || what === STEER_APART) {
-    // Left behind for good: further from its place than `detach` and no nearer to it for `stuck` seconds. It walks
-    // on to its spot alone
-    const d = dmath.hypot(SLOT.x - x, SLOT.y - y);
-    if (d < w.lagRef[i] - mo.moves.scale) {
-      w.lagRef[i] = d;
-      w.lagSince[i] = w.tick;
-      w.stalled[i] = 0;
-    } else if ((w.tick - w.lagSince[i]) * w.dt > mo.moves.stuck) {
-      if (d > mo.moves.detach) {
-        walk(mo, i);
-        walkStep(mo, gr, i);
+    let passage = w.passage[i];
+    const passages = w.passages[g.id];
+    if (!passage && passages && G.field && !g.tail) {
+      const cell = gr.cellAt(x, y);
+      for (const p of passages) if (occupies(gr, p, cell) && leadsOn(gr, p, G.field, cell)) {
+        passage = w.passage[i] = p;
+        break;
+      }
+    }
+    // A wing can enter a different street on the very first order.
+    // If its moving place crosses the wall, check the route from the
+    // member's cell before letting it detour back to the entrance.
+    // A visible place can also fall behind a file already in the
+    // street. Check the same exit before steering back out of it.
+    // Test the eligible street axes separately, just as passageAt
+    // does. A lateral step can hide a retreat on the occupied axis.
+    const backing = g.split && ((Math.abs(g.hx) >= 0.5 && STEER.vx * g.hx < 0)
+      || (Math.abs(g.hy) >= 0.5 && STEER.vy * g.hy < 0));
+    if (!passage && !w.rejoin[i] && travelling && G.field && (what === STEER_APART || backing)) {
+      passage = w.passage[i] = onwardPassage(gr, g, G.field, x, y);
+    }
+    // At an elbow the straight heading would run into the far wall.
+    // Discard any detour to the old rank and follow the route around
+    // the corner until the moving file is reachable on this side.
+    if (passage?.bend && !g.tail && x * passage.dx + y * passage.dy >= passage.exit) {
+      w.passage[i] = passage = undefined;
+      clearDetour(mo, i);
+      w.rejoin[i] = 1;
+    }
+    if (passage && g.tail) {
+      // The front has stopped, but the last files may still be inside.
+      // Let them reach their spots at marching pace rather than backing
+      // up to an approaching rank at the entrance.
+      const { dx, dy, exit } = passage;
+      if (x * dx + y * dy < exit && mo.spotX[i] * dx + mo.spotY[i] * dy >= exit) {
+        seek(mo, gr, i, walkSpeed(mo, gr, i, g.speed), mo.spotX[i], mo.spotY[i]);
         return;
       }
-      w.lagRef[i] = d;
-      w.lagSince[i] = w.tick;
-      w.stalled[i] = 1;
     }
-    // A column that gathers stands for as long as a member is still coming to its place: off it by more than its
-    // radius, and nearer to it than `stuck` seconds ago
-    if (g.gather && d > mo.radius[i] && !w.stalled[i]) w.waited[g.id] = 1;
+    if (passage && !g.tail) {
+      const { dx, dy, exit } = passage;
+      const ahead = (SLOT.x - x) * dx + (SLOT.y - y) * dy;
+      const visible = !gr.lineBlocked(x, y, SLOT.x, SLOT.y);
+      const remaining = exit - (x * dx + y * dy);
+      const inside = remaining > -mo.radius[i];
+      const clearTo = Math.max(gr.cellSize, remaining);
+      // A step in a bank or a side opening can put the old exit behind
+      // rock. Do not alternate a blind step forward with a detour back.
+      if (gr.lineBlocked(x, y, x + dx * clearTo, y + dy * clearTo)
+        || (!inside && visible && ahead >= -mo.radius[i])) w.passage[i] = undefined;
+      else if ((!visible || ahead < -mo.radius[i] || what === STEER_APART || STEER.vx * dx + STEER.vy * dy < 0)
+        && (mo.spotX[i] - x) * dx + (mo.spotY[i] - y) * dy > 0) {
+        // Follow the stream until the moving rank can be reached on this
+        // side. Ease off beyond the exit so the rank can catch up.
+        // The front can slow to deploy while the rear ranks still advance.
+        // Close only the gap along this passage, at most at marching speed.
+        const close = inside && g.v > 0 && ahead > 0
+          ? Math.min(walkSpeed(mo, gr, i, g.speed), ahead / mo.rules.leadTime) : 0;
+        const pace = Math.min(top, Math.max(close, g.v * (inside ? 1 : 0.5)));
+        w.lagSince[i] = w.tick;
+        drive(mo, gr, i, dx * pace, dy * pace);
+        return;
+      }
+    }
+    if (w.rejoin[i] && !g.tail) {
+      // The moving rank is a rendezvous, not a destination across a
+      // wall. Follow the route to the goal until the two paths meet.
+      const ahead = (SLOT.x - x) * SLOT.hx + (SLOT.y - y) * SLOT.hy;
+      const visible = !gr.lineBlocked(x, y, SLOT.x, SLOT.y);
+      if (!visible || ahead < -mo.radius[i]) {
+        w.lagSince[i] = w.tick;
+        if (visible) drive(mo, gr, i, 0, 0);
+        else {
+          // The head may slow to turn while the rear is still filing
+          // through. Close a real gap at up to ordinary marching pace.
+          const close = g.v > 0 && ahead > 0
+            ? Math.min(walkSpeed(mo, gr, i, g.speed), ahead / mo.rules.leadTime) : 0;
+          seek(mo, gr, i, Math.min(top, Math.max(g.v, close)), mo.spotX[i], mo.spotY[i]);
+        }
+        return;
+      }
+      w.rejoin[i] = 0;
+    }
+    if (travelling && what === STEER_APART) {
+      // Seek the occupied trail even when the detour takes several seconds.
+      const open = gr.standable(SLOT.x, SLOT.y);
+      // An extrapolated rear can have both its file and centre outside
+      // the map. Hold the last fitted place until the trail reaches it.
+      // An off-map cell index can alias a different aisle or the goal.
+      if (!open && !gr.standable(SLOT.cx, SLOT.cy)) {
+        w.hasWay[i] = 0;
+        w.regroup[i] = undefined;
+        drive(mo, gr, i, 0, 0);
+      } else seek(mo, gr, i, top, open ? SLOT.x : SLOT.cx, open ? SLOT.y : SLOT.cy, true);
+      return;
+    }
+    if (!G.together) {
+      // Left behind for good: further from its place than `detach` and no nearer to it for `stuck` seconds. It walks
+      // on to its spot alone
+      const d = dmath.hypot(SLOT.x - x, SLOT.y - y);
+      if (d < w.lagRef[i] - mo.moves.scale) {
+        w.lagRef[i] = d;
+        w.lagSince[i] = w.tick;
+        w.stalled[i] = 0;
+      } else if ((w.tick - w.lagSince[i]) * w.dt > mo.moves.stuck) {
+        if (d > mo.moves.detach) {
+          walk(mo, i);
+          walkStep(mo, gr, i);
+          return;
+        }
+        w.lagRef[i] = d;
+        w.lagSince[i] = w.tick;
+        w.stalled[i] = 1;
+      }
+      // A column that gathers stands for as long as a member is still coming to its place: off it by more than its
+      // radius, and nearer to it than `stuck` seconds ago
+      if (g.gather && d > mo.radius[i] && !w.stalled[i]) w.waited[g.id] = 1;
+    }
     if (what === STEER_KEEP) {
       mo.inRank[i] = dmath.hypot(FOLLOW.x - x, FOLLOW.y - y) <= mo.radius[i] ? 1 : 0;
-      drive(mo, gr, i, STEER.vx, STEER.vy);
+      let vx = STEER.vx, vy = STEER.vy;
+      // A file merging on a wing shifts all the places behind it in one step. A member on its place
+      // takes up the change of forward pace over a share of its following time. Keep the sidestep
+      // immediate, and let anyone off the place, gathering or coming home steer directly.
+      const span = wings(g, mo.rules);
+      if (span > 0 && !g.gather && !g.tail && !SLOT.onLine && !STEER.apart && mo.inRank[i]) {
+        const t = mo.rules.leadTime * (span / g.width);
+        const delta = ((mo.vx[i] - vx) * SLOT.hx + (mo.vy[i] - vy) * SLOT.hy) * t / (t + w.dt);
+        vx += delta * SLOT.hx;
+        vy += delta * SLOT.hy;
+      }
+      drive(mo, gr, i, vx, vy);
     } else if (gr.standable(SLOT.x, SLOT.y)) seek(mo, gr, i, top, SLOT.x, SLOT.y);
     // Cut off from its place and its rank, it makes for its place by a way round, or for the middle of its rank when
     // the place itself is in an obstacle, and only where neither can be stood on for its spot at the goal
@@ -481,7 +652,16 @@ export function stepMotion(mo: Motion, dt: number, tick: number): void {
       for (const i of G.units) if (mo.marchOf[i] === g.id) halt(mo, i);
     }
   }
+  for (const g of mo.marches) {
+    const moving = w.resume[g.id];
+    if (moving && !g.gather) {
+      g.mX.set(moving.x);
+      g.mY.set(moving.y);
+      w.resume[g.id] = undefined;
+    }
+  }
   updateMarches(mo.marches, grounds, w.members, mo.rules, dt, tick);
+  readSections(mo);
   w.fromX.set(x);
   w.fromY.set(y);
   mo.inRank.fill(0);
@@ -492,11 +672,6 @@ export function stepMotion(mo: Motion, dt: number, tick: number): void {
     if (mo.marchOf[i] >= 0) marchStep(mo, gr, i);
     else if (state[i] === MOVE_WALK) walkStep(mo, gr, i);
     else if (state[i] === MOVE_IDLE && (vx[i] || vy[i])) drive(mo, gr, i, 0, 0);
-  }
-  // A column that gathered sets off once nobody is still coming to its place
-  for (const g of mo.marches) {
-    if (g.alive && g.gather && !w.waited[g.id]) g.gather = false;
-    w.waited[g.id] = 0;
   }
   for (let i = 0; i < N; i++) w.firm[i] = state[i] === MOVE_HOME ? 2 : mo.inRank[i];
   w.buckets.build(N, x, y, mo.alive);
@@ -509,7 +684,7 @@ export function stepMotion(mo: Motion, dt: number, tick: number): void {
       const pl = dmath.hypot(w.pushX[i], w.pushY[i]), k = 1 + mo.radius[i] / pl;
       if (!gr.blocked(gr.cellAt(x[i] + w.pushX[i] * k, y[i] + w.pushY[i] * k)) || gr.blocked(gr.cellAt(x[i], y[i]))) {
         tryMove(mo, gr, i, x[i] + w.pushX[i], y[i] + w.pushY[i]);
-      } else w.easeX[i] = w.easeY[i] = 0;
+      } else w.easeX[i] = w.easeY[i] = w.filePush[i] = 0;
     }
     // Nobody moves further in a step than its full speed takes it, pushes included: what is beyond that is left for
     // the next steps. The step is cut short along its line, which stays clear: both ends were
@@ -531,9 +706,30 @@ export function stepMotion(mo: Motion, dt: number, tick: number): void {
         }
       }
     }
+    // A push or a clipped step can leave a member outside its place again.
+    const g = mo.marches[mo.marchOf[i]];
+    if (g?.gather && !w.waited[g.id] && mo.groups[w.owner[g.id]].together && mo.inRank[i]) {
+      const j = g.rowStart[mo.row[i]] + mo.col[i];
+      if (dmath.hypot(x[i] - g.mX[j], y[i] - g.mY[j]) > mo.radius[i]) w.waited[g.id] = 1;
+    }
     if (state[i] === MOVE_IDLE) {
       mo.spotX[i] = x[i];
       mo.spotY[i] = y[i];
     }
+  }
+  // A column that gathered sets off once nobody is still coming to its place
+  for (const g of mo.marches) {
+    if (g.alive && g.gather && !w.waited[g.id]) {
+      g.gather = false;
+      if (w.local[g.id]) {
+        g.arrived = true;
+        for (const i of mo.groups[w.owner[g.id]].units) if (mo.marchOf[i] === g.id) {
+          walk(mo, i);
+          w.walkTop[i] = g.speed;
+        }
+      }
+      w.local[g.id] = undefined;
+    }
+    w.waited[g.id] = 0;
   }
 }

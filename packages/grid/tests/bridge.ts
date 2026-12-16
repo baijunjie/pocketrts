@@ -146,7 +146,8 @@ export class BridgeGame {
     const cost = Uint16Array.from(block, b => b ? 0 : 10);
     this.ff = new FlowFields(W, H, [{ cost, canStep: () => true, canStepDiag: (a, b) => cornerFree(block, W, a, b) }]);
     this.ground = new BridgeGround({ w: W, h: H, cellSize: CELL, block, fields: this.ff }, dx, dy);
-    this.M = marchRules(1, rules);
+    // This fixture measures a column 7.5 cells wide on a bridge 3.1 cells wide.
+    this.M = marchRules(1, { widthMax: 240, ...rules });
     ARMY.forEach((count, k) => {
       for (let j = 0; j < count; j++) this.units.push(classes[k]);
     });

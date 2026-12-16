@@ -1,7 +1,22 @@
 import { bodyClear, formationShape, lineFormation } from '@pocketrts/grid';
 import { expect, it } from 'vitest';
-import { sim } from '../src/sim.js';
-import { block, CELL, cellAt, MAPS, presetOf } from '../src/map.js';
+import { createSim, sim } from '../src/sim.js';
+import { block, CELL, cellAt, GridMap, H, MAPS, presetOf, W } from '../src/map.js';
+
+it.each(MAPS)('fits the entire starting column on $id without moving anyone around a wall', preset => {
+  const s = createSim(new GridMap(W, H), sim.army);
+  s.loadMap(preset);
+  s.setFormation('column');
+  const { units, ground } = s.inside;
+  const row = lineFormation(units, 0, 0, 1, 0, null, formationShape('column', s.army.scale));
+  // The entire column can shift to clear the map border. Its members keep their relative positions.
+  const dx = s.ux[0] - row.sx[0], dy = s.uy[0] - row.sy[0];
+  for (let i = 0; i < s.N; i++) {
+    expect(s.ux[i] - row.sx[i]).toBeCloseTo(dx, 3);
+    expect(s.uy[i] - row.sy[i]).toBeCloseTo(dy, 3);
+    expect(bodyClear(ground, s.ux[i], s.uy[i], units[i].radius)).toBe(true);
+  }
+});
 
 it.each(MAPS.map(m => m.id))('loads %s with the army standing still until it is ordered', id => {
   sim.loadMap(presetOf(id));

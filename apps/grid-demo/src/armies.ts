@@ -27,7 +27,7 @@ const BASE_CELL = 32;
 /**
  * A mixed army of 549 units, large enough that its column is wider than most gates and streets of the preset maps.
  * Per unit class: name, rank class, radius and speed against `BASE_CELL`, how many of them, and a colour. The unit
- * classes that share a rank class stand side by side in its ranks and march one behind the other, in this order.
+ * classes sharing a rank stand and march side by side unless a frontage limit folds their ranks.
  */
 const CLASSES: readonly (readonly [string, number, number, number, number, string])[] = [
   ['Heavy cavalry', 0, 9, 105, 86, '#ef4444'],

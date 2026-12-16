@@ -223,7 +223,7 @@ export interface Metrics {
   unitSpeedMax: number;
   /** The highest step speed of a unit in a march or leaving it for its spot ÷ the march pace. */
   unitPaceMax: number;
-  /** Stop-and-go of the front rank on its way (before arrival): times its speed fell below `STOP_LO` of the march pace after having been above `STOP_HI` of it, and the mean change of its speed per second ÷ the march pace. */
+  /** Stop-and-go of the front rank on its way (before arrival, excluding ordered halts to assemble): times its speed fell below `STOP_LO` of the march pace after having been above `STOP_HI` of it, and the mean change of its speed per second ÷ the march pace. */
   frontStopGo: number;
   frontSpeedChange: number;
   unitOverSpeedTicks: number;

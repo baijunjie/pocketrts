@@ -8,7 +8,7 @@ import {
 } from '../src/index.js';
 import { BESIDE, CHOKE, END, besideWalk, chokeAt, endAt, onSolid, porousCell } from '../src/marchChoke.js';
 import { SLOT_AHEAD, marchSlotAhead } from '../src/marchFollow.js';
-import { addPoint, layTrail, TRAIL, usable, widthAt } from '../src/marchTrail.js';
+import { addPoint, layTrail, PARTS, partsAt, TRAIL, usable, widthAt } from '../src/marchTrail.js';
 import { plain, rankSpan, rankSpeeds, type TestGrid } from './helpers.js';
 
 const CELL = 32, N = 60, DT = 1 / 30;
@@ -303,10 +303,24 @@ describe('createMarch', () => {
       'id', 'trail', 'holes', 'rowA', 'rowW', 'rowD', 'rowSp', 'rowN', 'rowRad', 'rowRun', 'rowStart', 'rowClass', 'runAt', 'runN', 'runRun', 'blockRun', 'blockK', 'blockAt', 'order', 'flowAt', 'flowFile',
       'mLat', 'mKind', 'mRank', 'mRun', 'mB', 'mT', 'mX', 'mY', 'mHx', 'mHy', 'mCx', 'mCy', 'mHalf', 'mLag', 'mNear', 'mHome', 'mSpotX', 'mSpotY', 'mVx', 'mVy', 'mSlow', 'mWait', 'mStood', 'mBlock', 'mMember', 'mEmpty',
       'alive', 'layer', 'destX', 'destY', 'destCell', 'speed', 'hold', 'engaged', 'free', 'cEngaged', 'cFree', 'cOpposed', 'fx', 'fy',
-      'arrived', 'blocked', 'loose', 'opposedT', 'n', 'cnt', 'sx', 'sy', 'cap', 'width', 'wide', 'depth', 'open',
-      'ahead', 'rows', 'runs', 'blocks', 'tail', 'gather', 'deploy', 'laid', 'rear', 'vMax', 'squeeze', 'flow', 'flowAlong', 'probeIn', 'pace', 'drawn', 'ease', 'cEase', 'odo', 'odoWide', 'laidOdo',
+      'arrived', 'blocked', 'loose', 'opposedT', 'n', 'cnt', 'sx', 'sy', 'cap', 'width', 'turnWidth', 'departure', 'wide', 'depth', 'open',
+      'ahead', 'rows', 'runs', 'blocks', 'tail', 'gather', 'deploy', 'laid', 'rear', 'vMax', 'squeeze', 'flow', 'flowAlong', 'probeIn', 'pace', 'drawn', 'ease', 'cEase', 'split', 'splitLag', 'odo', 'odoWide', 'laidOdo',
       'x', 'y', 'hx', 'hy', 'px', 'py', 'phx', 'phy', 'head', 'rec', 'v', 'lead', 'pDone', 'pBarred', 'narrowB', 'endB', 'past', 'windUp', 'field',
     ]);
+  });
+
+  it('keeps even the smallest rank finite when the trail samples are farther apart than its reach', () => {
+    const walls: number[][] = [];
+    for (let y = 1; y < 48; y++) walls.push([28, y], [40, y]);
+    for (let y = 12; y < N - 1; y++) walls.push([34, y]);
+    const units = Array<FormationUnit>(32).fill(soldier);
+    units.push(...Array<FormationUnit>(2).fill({ row: 1, radius: 1, speed: 30 }));
+    const game = new Game(plain(N, walls), units.length, mid(16), mid(30));
+    const g = game.order(mid(45), mid(30), false, { gap: 0, aspect: 40 }, units);
+    expect(g.turnWidth).toBe(M.lookMin);
+    expect(g.mB.every(Number.isFinite)).toBe(true);
+    expect(g.mX.every(Number.isFinite)).toBe(true);
+    expect(g.mY.every(Number.isFinite)).toBe(true);
   });
 
   it('in the open the places are the formation, moved to the front rank', () => {
@@ -329,7 +343,7 @@ describe('a folded column in the open', () => {
   it('marches the unit classes that share ranks one behind the other, each a solid block of its own', () => {
     // One rank class, two unit classes side by side in every rank of the formation
     const units = [...Array<FormationUnit>(110).fill({ row: 0, kind: 3, radius: 6, speed: 90 }), ...Array<FormationUnit>(70).fill({ row: 0, kind: 5, radius: 6, speed: 90 })];
-    const game = new Game(plain(N), units.length, mid(8), mid(30));
+    const game = new Game(plain(N), units.length, mid(8), mid(30), 1, { widthMax: 240 });
     const g = game.order(mid(52), mid(30), false, {}, units);
     expect(g.wide).toBeGreaterThan(g.width);
     for (let r = 0; r < g.rows - 1; r++) {
@@ -368,7 +382,7 @@ describe('a folded column in the open', () => {
     // Two rank classes of different sizes, in a formation wider than the column marches, ordered far enough to form
     // up folded
     const units = [...Array<FormationUnit>(200).fill({ row: 0, radius: 6, speed: 90 }), ...Array<FormationUnit>(63).fill({ row: 1, radius: 9, speed: 90 })];
-    const game = new Game(plain(N), units.length, mid(8), mid(30));
+    const game = new Game(plain(N), units.length, mid(8), mid(30), 1, { widthMax: 240 });
     const g = game.order(mid(52), mid(30), false, {}, units);
     expect(g.wide).toBeGreaterThan(g.width);
     // (until the whole column has narrowed from its formation to the marching width)
@@ -534,7 +548,8 @@ describe('a march through a gate', () => {
     h.typed(g.trail);
     // (a member following its place past an obstacle keeps clear of it by its rank's largest radius and a little more,
     // and steps aside by as little as the obstacle a cell on the way its place moves asks)
-    expect(h.digest()).toBe(1342278045);
+    // Both ground-query paths look ahead across the full span of the rank as it narrows.
+    expect(h.digest()).toBe(2686566875);
   });
 });
 
@@ -548,7 +563,7 @@ describe('a column whose rows are not a power of two files wide, through a long 
   const rider: FormationUnit = { row: 0, radius: 9, speed: 90 };
 
   it('files through with no depth left empty: twelve files in the open, rows of four a spacing apart in the passage', () => {
-    const game = new Game(passage(), 72, mid(8), mid(29));
+    const game = new Game(passage(), 72, mid(8), mid(29), 1, { widthMax: 240 });
     const g = game.order(mid(54), mid(29), false, {}, Array<FormationUnit>(72).fill(rider));
     expect(g.blockK[0]).toBe(12);
     const d = g.rowD[0], inside: number[] = [];
@@ -576,7 +591,7 @@ describe('a column narrowing towards a gate and widening behind it', () => {
    * open before it comes to the gate (`open`).
    */
   const funnel = (count: number, radius: number): { files: number; loose: number; open: number; least: number } => {
-    const game = new Game(gate(30, [28, 29, 30]), count, mid(8), mid(29));
+    const game = new Game(gate(30, [28, 29, 30]), count, mid(8), mid(29), 1, { widthMax: 240 });
     const g = game.order(mid(52), mid(29), false, {}, Array<FormationUnit>(count).fill({ row: 0, radius, speed: 90 }));
     const sp = g.rowSp[0], near = [0, 0, 0, 0];
     let sum = 0, n = 0, openSum = 0, openN = 0, least = Infinity;
@@ -634,13 +649,14 @@ describe('a column with something in its way that it can pass on both sides', ()
    * least distance between two places ÷ the units' diameter while the column passes, and how many steps a member
    * took against the direction of travel (by more than a twentieth of its full speed) while the column marched.
    */
-  const pass = (grid: TestGrid, at: number, split: number): { north: number; south: number; inside: number; step: number; least: number; back: number; game: Game } => {
-    const count = 128, game = new Game(grid, count, mid(8), mid(29));
+  const pass = (grid: TestGrid, at: number, split: number): { north: number; south: number; inside: number; step: number; least: number; back: number; divided: boolean; game: Game } => {
+    const count = 128, game = new Game(grid, count, mid(8), mid(29), 1, { widthMax: 240 });
     const g = game.order(mid(52), mid(29));
     const seen = new Uint8Array(count), px = new Float64Array(count), py = new Float64Array(count), ux = new Float64Array(count);
-    let north = 0, south = 0, inside = 0, step = 0, least = Infinity, back = 0;
+    let north = 0, south = 0, inside = 0, step = 0, least = Infinity, back = 0, divided = false;
     game.run(1500, () => {
       if (g.arrived || g.tail) return;
+      if (g.split) divided = true;
       for (let i = 0; i < count; i++) {
         const x = g.mX[i], y = g.mY[i];
         if (game.tick > 60) {
@@ -670,8 +686,55 @@ describe('a column with something in its way that it can pass on both sides', ()
       }
     });
     expect(g.arrived).toBe(true);
-    return { north, south, inside, step, least: least / 12, back, game };
+    return { north, south, inside, step, least: least / 12, back, divided, game };
   };
+
+  it('looks past the ordinary sampling window when a wide front folds into a bend', () => {
+    const walls = [];
+    for (let y = 1; y < 48; y++) walls.push([28, y], [40, y]);
+    for (let y = 12; y < N - 1; y++) walls.push([34, y]);
+    const game = new Game(plain(N, walls), 32, mid(16), mid(30));
+    const g = game.order(mid(45), mid(30), false, { gap: 0, aspect: 40 });
+    // The outer files sample the changing width beyond four trail steps.
+    // Repeating the width at the fourth step understates the stagger.
+    expect(Math.max(...g.mB) - Math.min(...g.mB)).toBeCloseTo(2.023, 2);
+  });
+
+  it('keeps ordinary pace control when unused side gates flank a single stream', () => {
+    const walls = [];
+    for (let x = 25; x <= 26; x++) for (let y = 1; y < N - 1; y++) {
+      const d = Math.abs(y - 30);
+      if ((d >= 3 && d < 5) || d > 7) walls.push([x, y]);
+    }
+    const game = new Game(plain(N, walls), 3, mid(20), mid(30));
+    const g = game.order(mid(50), mid(30), false, { aspect: 35 });
+    game.run(240, () => {
+      expect(g.mY.every(y => Math.abs(y - mid(30)) < 2.5 * CELL)).toBe(true);
+      expect(g.split).toBe(false);
+    });
+    expect(Math.min(...g.mX)).toBeGreaterThan(mid(26));
+  });
+
+  it('stops counting the split when only a single rear file is still at the gates', () => {
+    const game = new Game(gate(30, [26, 27, 31, 32]), 17, mid(8), mid(29), 1, { widthMax: 240 });
+    const g = game.order(mid(52), mid(29), false, { aspect: 40 });
+    expect(g.blockK[0]).toBe(16);
+    let divided = false, last = false;
+    game.run(400, () => {
+      if (g.split) divided = true;
+      if (!divided) return;
+      let inside = 0;
+      for (const slot of g.order) {
+        partsAt(g, game.M, g.mB[slot]);
+        if (PARTS.n) inside++;
+      }
+      if (inside === 1 && PARTS.n) {
+        last = true;
+        expect(g.split).toBe(false);
+      }
+    });
+    expect(last).toBe(true);
+  });
 
   it('parts round a rock in the open, each member by the nearer side, and closes up behind it', () => {
     const rock: number[][] = [];
@@ -703,6 +766,7 @@ describe('a column with something in its way that it can pass on both sides', ()
 
   it('two gates with less wall between them than the column is wide take half of it each, as two blocks', () => {
     const r = pass(gate(30, [26, 27, 31, 32]), 30, 29.5);
+    expect(r.divided).toBe(true);
     // (64 and 64 measured: the nearer gate for each, and no more through either than its share of the two)
     expect(r.north + r.south).toBe(128);
     expect(Math.min(r.north, r.south)).toBeGreaterThanOrEqual(56);
@@ -1043,7 +1107,8 @@ describe('a march along a wall', () => {
   it('keeps every place reachable beside a wall and through a thin-walled corridor', () => {
     const wall = along(M);
     expect(wall.cutOff).toBe(0);
-    expect(wall.trail).toBe(2833915905);
+    // The full span also sets how early the rank closes up beside the wall.
+    expect(wall.trail).toBe(1565002358);
     expect(along(M, [25, 31], 100).cutOff).toBe(0);
   });
 });
@@ -1293,7 +1358,7 @@ describe('the room beside a wall', () => {
    * the points where the room along the cross-section does reach beyond both. `turn` is the smallest cosine between
    * the cross-sections of neighbouring points, on either side of the trail. The wall runs down to row `end`.
    */
-  const round = (count: number, end = 30): { inWall: number; jump: number; gap: number; past: number; held: number; turn: number } => {
+  const round = (count: number, end = 30): { inWall: number; jump: number; gap: number; width: number; past: number; held: number; turn: number } => {
     const wall: number[][] = [];
     for (let y = 1; y <= end; y++) wall.push([30, y], [31, y]);
     const grid = plain(N, wall);
@@ -1347,7 +1412,7 @@ describe('the room beside a wall', () => {
       }
     }
     expect(g.arrived).toBe(true);
-    return { inWall, jump, gap: gap / n, past, held, turn };
+    return { inWall, jump, gap: gap / n, width: g.width, past, held, turn };
   };
 
   it('ranks rounding the end of a wall keep within the room along their own line, without a jump, without standing in it and without reaching past the centre of the turn', () => {
@@ -1356,7 +1421,7 @@ describe('the room beside a wall', () => {
     expect(r.jump).toBeLessThanOrEqual(M.narrowOut * M.trailStep + 1e-6);
     // The column narrows for the bend (`bendShare`) rather than fill the room beside the wall end, but it does not
     // keep further from the wall than its marching width leaves
-    expect(r.gap).toBeLessThan(M.widthMax);
+    expect(r.gap).toBeLessThan(r.width);
     expect(r.past).toBeLessThanOrEqual(1e-9);
     // Neither half of a rank swings more than this from one trail point to the next, the half that stays on the wall
     // end included
@@ -1506,7 +1571,8 @@ describe('the ground\'s speed factors and barred cells', () => {
 describe('marchRules', () => {
   it('scales the distances and leaves the rest', () => {
     const r = marchRules(0.5, { leadTime: 0.2 });
-    expect([r.scale, r.turnR, r.trailStep, r.chokeMin, r.lookMin, r.probePad, r.widthMax]).toEqual([0.5, 20, 6, 16, 160, 24, 120]);
+    expect([r.scale, r.turnR, r.trailStep, r.chokeMin, r.lookMin, r.probePad, r.widthMax]).toEqual([0.5, 20, 6, 16, 160, 24, Infinity]);
+    expect(marchRules(0.5, { widthMax: 120 }).widthMax).toBe(120);
     expect([r.narrowIn, r.bendShare, r.leadTime, r.axisFrom, r.axisFull, r.pushAhead]).toEqual([M.narrowIn, M.bendShare, 0.2, 0.5, 0.3, Infinity]);
     expect(marchRules(1)).toEqual({ ...M });
   });

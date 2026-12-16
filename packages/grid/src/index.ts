@@ -11,7 +11,7 @@ export * from './chain.js';
 export * from './formation.js';
 export * from './formationFit.js';
 export * from './marchTypes.js';
-export * from './march.js';
+export { createMarch, rerouteMarch, updateMarches, type MarchOrder } from './march.js';
 export * from './marchGround.js';
 export * from './motion.js';
 // For games that draw the column or steer members their own way: a point of a march's trail, a member's place, and

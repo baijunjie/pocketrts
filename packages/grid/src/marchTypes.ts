@@ -26,8 +26,9 @@ export interface MarchRules {
   /** While opposed, members this far ahead of their place may push on along their own route. Infinity keeps them in formation. */
   pushAhead: number;
   /**
-   * The column's turning radius is at least this, and half of it within one width of the goal; above it, the radius
-   * follows from the column's width (`bendShare`) and the width across its route. Default 40.
+   * Minimum turning radius. The column takes wider turns as its width (`bendShare`) and the room across the route
+   * allow. It turns at half this radius on the final approach, within one marching width of the goal or the
+   * greater of `lookMin` and the turning diameter, whichever is shorter. Default 40.
    */
   turnR: number;
   /** While the heading still turns, the probe may walk at most this far off it, so the ranks sidestep onto the route. Default 0.6. */
@@ -55,9 +56,8 @@ export interface MarchRules {
   /** A place counts as narrow when the widths across the route on its two sides add up to less than this share of the column's width. Default 0.95. */
   narrow: number;
   /**
-   * The widest the column marches, however wide its formation: a larger army grows in depth, not in width (Age of
-   * Empires IV keeps 16 files of infantry). Wider ranks fold to it, and unfold into the formation only near the goal.
-   * Default 240 (16 members of about 12 across, with their spacing).
+   * The most frontage allowed on open ground. By default (Infinity) the ranks keep their formation, narrowing
+   * locally for bends and obstacles. Set a finite width to march in a narrower column until near the goal.
    */
   widthMax: number;
   /**
@@ -122,7 +122,7 @@ export const DEFAULT_MARCH_RULES: Readonly<MarchRules> = Object.freeze({
   scale: 1,
   pushAhead: Infinity, turnR: 40, slide: 0.6, lookK: 0.75, lookMin: 320, probePad: 48,
   holdEngaged: 0.15, trailStep: 12, narrowIn: 0.5, narrowOut: 0.5, chokePad: 1, chokeMin: 32, narrow: 0.95,
-  widthMax: 240, bendShare: 1 / 3, axisFrom: 0.5, axisFull: 0.3, pivotCos: Math.SQRT1_2, reverseCos: -0.3420201433256687,
+  widthMax: Infinity, bendShare: 1 / 3, axisFrom: 0.5, axisFull: 0.3, pivotCos: Math.SQRT1_2, reverseCos: -0.3420201433256687,
   opposedLinger: 5, leadTime: 0.4, closeUp: 4, catchUp: 3, spread: 1.1,
 });
 
@@ -312,6 +312,10 @@ export interface March {
   rec: number;
   /** The column's marching width (its formation's width, at most `widthMax`), and the formation's width and depth unfolded. */
   width: number;
+  /** Steering span on a confined return. The ranks keep their own full width wherever it fits. */
+  turnWidth?: number | undefined;
+  /** Straight ranks at departure, before the approach to a confined bend. */
+  departure?: { x: number; y: number; hx: number; hy: number; scale: number; start: number; length: number } | undefined;
   wide: number;
   depth: number;
   /** The usable width recorded on each side where nothing was measured: the whole width plus the largest member radius, so a rank has room to move over. */
@@ -453,4 +457,8 @@ export interface March {
    */
   ease: number;
   cEase: number;
+  /** Whether any rank currently spans separate paths around an obstacle. */
+  split?: boolean;
+  /** Largest mean forward shortfall of an assembled rank on separate paths, in world units. */
+  splitLag?: number;
 }

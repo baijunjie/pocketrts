@@ -10,7 +10,7 @@
  */
 import { dmath, smooth } from '@pocketrts/determinism';
 import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
-import type { March, MarchGround, MarchRules } from './marchTypes.js';
+import type { March, MarchCrossSection, MarchGround, MarchRules } from './marchTypes.js';
 
 /** The four directions a cross-section is looked for in (east–west, the two diagonals, north–south), two numbers each. */
 const AXES = [1, 0, Math.SQRT1_2, Math.SQRT1_2, 0, 1, -Math.SQRT1_2, Math.SQRT1_2];
@@ -215,8 +215,8 @@ export const GAPS = { n: 0, end: 0, wall: false, a: new Float64Array(GAPS_MAX), 
 const BEYOND = new WeakMap<March, Map<string, number>>();
 const BEYOND_MAX = 4096;
 
-/** For `wayBeyond`: how wide the passage through the free cell (cx, cy) is, the least over the four directions a line of free cells through it runs in, no more than `cap`. */
-function passage(gr: MarchGround, cx: number, cy: number, cap: number): number {
+/** How wide the passage through the free cell (cx, cy) is, the least over the four directions a line of free cells through it runs in, no more than `cap`. */
+export function passageWidth(gr: MarchGround, cx: number, cy: number, cap: number): number {
   const T = gr.cellSize;
   let least = cap;
   for (let a = 0; a < 4; a++) {
@@ -253,7 +253,7 @@ function wayBeyond(gr: MarchGround, g: March, x: number, y: number, px: number, 
       wide = 0;
       break;
     }
-    const d = f.dirs[cy * gr.w + cx], w = passage(gr, cx, cy, g.width);
+    const d = f.dirs[cy * gr.w + cx], w = passageWidth(gr, cx, cy, g.width);
     if (w < wide) wide = w;
     if (d === DIR_HERE) break;
     if (d === DIR_NONE) {
@@ -576,9 +576,9 @@ function wallRuns(gr: MarchGround, g: March, M: MarchRules, x: number, y: number
  * each side still records its own clearance. The widths are less the clearance `chokePad`,
  * and at a narrow place add up to less than `narrow` times the column's width.
  */
-export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, tx: number, ty: number): void {
+export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, tx: number, ty: number, occupied?: MarchCrossSection): void {
   chokeClear(g);
-  const section = gr.crossSection?.(x, y, tx, ty);
+  const section = gr.crossSection?.(x, y, tx, ty) ?? occupied;
   if (section) {
     CHOKE.own = 1;
     const { axisX, axisY, positive, negative } = section;

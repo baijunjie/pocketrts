@@ -4,7 +4,7 @@
  */
 import { smooth } from '@pocketrts/determinism';
 import type { March, MarchGround, MarchRules } from './marchTypes.js';
-import { rankBehind } from './marchFlow.js';
+import { frontReach, rankBehind } from './marchFlow.js';
 import { TP, trailAt } from './marchTrail.js';
 
 /**
@@ -17,6 +17,11 @@ import { TP, trailAt } from './marchTrail.js';
  * whether it has come to its rank's line (`stands`: with a narrow place ahead of it still, it will not pass it).
  */
 export const SLOT = { x: 0, y: 0, hx: 0, hy: 0, cx: 0, cy: 0, b: 0, l: 0, half: 1, v: 0, vx: 0, vy: 0, rad: 0, d: 0, home: false, onLine: false, empty: 0, stands: false };
+
+/** Fraction of the backward correction to suppress while waiting for a moving place. */
+export function reverseBrake(ahead: number, spacing: number): number {
+  return 1 - smooth((ahead - spacing / 4) / (0.75 * spacing));
+}
 
 /**
  * The place right now of the member in rank r, place c of the rank; the result goes to `SLOT`. The places are laid
@@ -42,7 +47,7 @@ export function marchSlot(g: March, r: number, c: number): void {
   S.home = g.mHome[i] === 1;
   S.onLine = g.mNear[i] >= 1;
   S.empty = g.mEmpty[i];
-  S.stands = g.endB < Infinity && S.b <= g.endB + rankBehind(g, r, false) - rankBehind(g, 0, false);
+  S.stands = g.endB < Infinity && S.b <= g.endB + rankBehind(g, r, false) - (rankBehind(g, 0, false) + frontReach(g));
 }
 
 /** Result of `marchSlotAhead`: a position and the direction of travel there. */
@@ -75,7 +80,7 @@ function discClear(gr: MarchGround, x: number, y: number, r: number): boolean {
 }
 
 /** Whether a member of radius r walking straight from (ax, ay) to (bx, by) would brush an obstacle: its middle line and the two lines along its sides. */
-function sweepBlocked(gr: MarchGround, ax: number, ay: number, bx: number, by: number, r: number): boolean {
+export function sweepBlocked(gr: MarchGround, ax: number, ay: number, bx: number, by: number, r: number): boolean {
   if (gr.lineBlocked(ax, ay, bx, by)) return true;
   const dx = bx - ax, dy = by - ay, d = Math.sqrt(dx * dx + dy * dy);
   if (d < 1e-6) return false;
@@ -249,8 +254,16 @@ export function marchRelease(gr: MarchGround, g: March, M: MarchRules, ux: numbe
   // A spot this side of it (behind the narrow place as the trail passes it) and in plain sight is reached straight
   // away rather than by filing through the narrow place and back. (However far it is: a spot beside a room's door,
   // further from the member than the door, had its member led in through the door and back out against the column)
+  return spotBeforeNarrowing(gr, g, M, ux, uy, dx, dy);
+}
+
+/** Judge the entrance side by the trail at the throat, even on a turning approach. */
+export function spotBeforeNarrowing(gr: MarchGround, g: March, M: MarchRules, ux: number, uy: number, dx: number, dy: number, approaching = false): boolean {
   if (g.narrowB === Infinity) return false;
   trailAt(g, M, g.narrowB);
+  // On a wide front even the edge of an open destination narrows
+  // the trail. Only break ranks there early for a tight channel.
+  if (approaching && g.narrowB < gr.cellSize && TP.L + TP.R > 2 * gr.cellSize) return false;
   return (dx - TP.x) * TP.hx + (dy - TP.y) * TP.hy < 0 && !gr.lineBlocked(ux, uy, dx, dy);
 }
 
@@ -315,7 +328,10 @@ export function steerMember(gr: MarchGround, g: March, M: MarchRules, row: numbe
   }
   g.mBlock[g.rowStart[row] + col] = barred ? 1 : 0;
   if (barred && SLOT.stands) return STEER_LEAVE;
-  if ((SLOT.home || (!barred && g.mNear[g.rowStart[row] + col] > 0)) && (!gr.standable(SLOT.x, SLOT.y) || gr.lineBlocked(ux, uy, SLOT.x, SLOT.y))) return STEER_LEAVE;
+  // The approach to a distant spot can begin while this file is still
+  // inside a gate. A wall across the moving place calls for a temporary
+  // detour, not a permanent departure from the rank.
+  if ((SLOT.home || (g.tail && !barred && g.mNear[g.rowStart[row] + col] > 0)) && (!gr.standable(SLOT.x, SLOT.y) || gr.lineBlocked(ux, uy, SLOT.x, SLOT.y))) return STEER_LEAVE;
   // Passing its own spot: the spot is no longer ahead of the member along its rank's direction of travel, it is near
   // and in plain sight, and no point its place reaches further along the trail is nearer to the spot than the member
   // is now (round a bend the spot is behind the member for a moment and ahead of it again after the turn). Keeping its
@@ -352,7 +368,7 @@ export function steerMember(gr: MarchGround, g: March, M: MarchRules, row: numbe
   // (not while the column stands or gathers: its places stand for good then, and the members come onto them)
   const back = vx * SLOT.hx + vy * SLOT.hy, ahead = -(ex * SLOT.hx + ey * SLOT.hy);
   if (mode === FOLLOW_SLOT && (g.v > 0 || g.tail) && !g.gather && back < 0 && SLOT.v >= -0.05 * speed && ahead > 0 && ahead < SLOT.d) {
-    const keep = 1 - smooth((ahead - SLOT.d / 4) / (0.75 * SLOT.d));
+    const keep = reverseBrake(ahead, SLOT.d);
     vx -= back * keep * SLOT.hx;
     vy -= back * keep * SLOT.hy;
   }

@@ -4,17 +4,86 @@
  * demo uses one of 72 × 44 cells, `map`. Showcase terrain changes belong in `MAPS`. The shared grid
  * and cost constants also govern the lab's regression checksums.
  */
-import { chamferDistance } from '@pocketrts/grid';
+import { chamferDistance, cornerFree, DIRX, DIRY } from '@pocketrts/grid';
 import { RNG } from '@pocketrts/determinism';
 
 export const CELL = 16;
 const COST_PLAIN = 10, COST_MUD = 30;
 /**
- * Extra cost of a cell one, two, three, four and five cells from a wall: next to a wall a cell costs five times a
- * plain one. Routes then run down the middle of a way up to ten cells wide and round a wall end in a wide curve,
- * which a formation can follow, instead of scraping along walls and turning on the spot.
+ * Extra cost one to five cells from a wall. Prefer room to turn where
+ * available, but discount clearance that neither side can offer.
  */
 const COST_NEAR = [40, 32, 24, 16, 8];
+
+/**
+ * Measure how persistently each cell is flanked by walls. A single
+ * corner leaves room to swing out. In a long confined stretch, charging
+ * full clearance on every step can send a file far out of its way.
+ */
+function enclosure(block: Uint8Array, w: number, h: number, dist: Float32Array): Float32Array {
+  const extent = COST_NEAR.length, n = w * h;
+  const across = new Float32Array(n), pressure = new Float32Array(n);
+  for (const stride of [1, w]) {
+    // The solid outer ring stops both searches before the row or column ends.
+    for (let c = 0; c < n; c++) {
+      if (block[c]) continue;
+      let l = 1, r = 1;
+      while (l <= extent && !block[c - stride * l]) l++;
+      while (r <= extent && !block[c + stride * r]) r++;
+      across[c] = Math.min(1, (COST_NEAR[Math.max(l, r) - 1] ?? 0) / COST_NEAR[2]);
+    }
+    const step = stride === 1 ? w : 1;
+    for (let c = 0; c < n; c++) {
+      if (!across[c]) continue;
+      const pos = step === 1 ? c % w : Math.floor(c / w), size = step === 1 ? w : h;
+      let sum = 0;
+      for (let k = Math.max(1 - extent, -pos); k <= Math.min(extent - 1, size - 1 - pos); k++) sum += across[c + k * step];
+      pressure[c] = Math.max(pressure[c], sum / (2 * extent - 1));
+    }
+  }
+
+  measureBends(block, w, dist, pressure);
+  return pressure;
+}
+
+// A passage can turn before either straight scan sees its full length.
+function measureBends(block: Uint8Array, w: number, dist: Float32Array, pressure: Float32Array): void {
+  const extent = COST_NEAR.length, n = block.length;
+  // Count reachable cells on each side, using the field's diagonal rule.
+  // A single open side is enough to swing wide around an isolated corner.
+  const span = 2 * extent + 1, half = extent * span;
+  const narrow = 0.41, open = 0.6;
+  const queue = new Int32Array(span * span), seen = new Int32Array(n);
+  cells: for (let c = 0; c < n; c++) {
+    if (block[c] || pressure[c] === 1 || Math.round(dist[c]) > extent) continue;
+    const x = c % w, y = Math.floor(c / w);
+    let head = 0, end = 1, west = 0, east = 0, north = 0, south = 0;
+    seen[c] = c;
+    queue[0] = c;
+    for (let k = 0; k < extent; k++) {
+      const stop = end;
+      while (head < stop) {
+        const from = queue[head++];
+        for (let d = 0; d < 8; d++) {
+          const to = from + DIRX[d] + DIRY[d] * w;
+          if (block[to] || seen[to] === c || ((d & 1) && !cornerFree(block, w, from, to))) continue;
+          seen[to] = c;
+          queue[end++] = to;
+          const tx = to % w, ty = Math.floor(to / w);
+          if (tx < x) west++;
+          if (tx > x) east++;
+          if (ty < y) north++;
+          if (ty > y) south++;
+          if (Math.max(west, east, north, south) >= open * half) continue cells;
+        }
+      }
+    }
+    // Ease the penalty as the best side falls from 60% reachable
+    // to 41%. Keep the straight measurement for long, even passages.
+    const share = Math.max(west, east, north, south) / half;
+    pressure[c] = Math.max(pressure[c], Math.min(1, (open - share) / (open - narrow)));
+  }
+}
 
 export type CellKind = 'wall' | 'mud' | 'plain';
 
@@ -49,10 +118,14 @@ export class GridMap {
   /** Recompute the costs from walls and mud. */
   readonly refresh = (): void => {
     const { w, h, block, mud, flat, cost } = this;
-    const dist = chamferDistance(block, w, h);
+    const dist = chamferDistance(block, w, h), pressure = enclosure(block, w, h, dist);
     for (let c = 0; c < w * h; c++) {
       flat[c] = block[c] ? 0 : COST_PLAIN;
-      cost[c] = block[c] ? 0 : (mud[c] ? COST_MUD : COST_PLAIN) + (COST_NEAR[Math.round(dist[c]) - 1] ?? 0);
+      const margin = COST_NEAR[Math.round(dist[c]) - 1] ?? 0;
+      // A brief squeeze earns little discount. Keep a tenth of the
+      // margin even at full pressure so paths still favour the middle.
+      const p = pressure[c] * pressure[c];
+      cost[c] = block[c] ? 0 : (mud[c] ? COST_MUD : COST_PLAIN) + Math.round(margin * (1 - 0.9 * p * p));
     }
   };
 
@@ -82,6 +155,14 @@ export interface MapPreset {
   start?: readonly [number, number];
 }
 
+/** Starting centre in cells, shared by the interactive demo and its scripted replays. */
+export function presetStart(preset: MapPreset): readonly [number, number] {
+  return preset.start ?? [(SPAWN[0] + SPAWN[2] + 1) / 2, (SPAWN[1] + SPAWN[3] + 1) / 2];
+}
+
+/** Inclusive rows of the openings in Several gates. */
+export const GATE_ROWS = [[3, 4], [8, 10], [14, 15], [19, 21], [24, 26], [30, 31], [35, 37], [40, 41]] as const;
+
 interface DemoPreset extends MapPreset {
   demoGoal: {
     cell: readonly [column: number, row: number];
@@ -100,7 +181,7 @@ export const MAPS: readonly DemoPreset[] = [
       // of wall lie under the column's lane like trees, and the column goes through the gates within its width side
       // by side
       m.rect(35, 1, 36, 42, 'wall');
-      for (const [y0, y1] of [[3, 4], [8, 10], [14, 15], [19, 21], [24, 26], [30, 31], [35, 37], [40, 41]]) m.rect(35, y0, 36, y1, 'plain');
+      for (const [y0, y1] of GATE_ROWS) m.rect(35, y0, 36, y1, 'plain');
     },
   },
   {
@@ -143,14 +224,15 @@ export const MAPS: readonly DemoPreset[] = [
   {
     id: 'corridor',
     name: 'Winding corridor',
-    demoGoal: { cell: [29, 25], facing: [1, 0] },
+    demoGoal: { cell: [35, 25], facing: [1, 0] },
     paint(m) {
-      // Walls reaching alternately from the top and the bottom leave one long way through
-      m.rect(22, 1, 23, 34, 'wall');
-      m.rect(34, 9, 35, 42, 'wall');
-      m.rect(46, 1, 47, 36, 'wall');
-      m.rect(58, 7, 59, 42, 'wall');
-      m.rect(48, 14, 57, 20, 'mud');
+      // Leave 27 cells west of the first wall for the full column. The four walls alternate
+      // from the top and bottom to leave one winding way through.
+      m.rect(28, 1, 29, 34, 'wall');
+      m.rect(40, 9, 41, 42, 'wall');
+      m.rect(52, 1, 53, 36, 'wall');
+      m.rect(64, 7, 65, 42, 'wall');
+      m.rect(54, 14, 63, 20, 'mud');
     },
   },
   {

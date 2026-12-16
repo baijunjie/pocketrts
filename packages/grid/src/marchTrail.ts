@@ -13,7 +13,38 @@
 import { dmath, smooth } from '@pocketrts/determinism';
 import { CHOKE, END, GAPS, GAPS_MAX, barredNew, chokeAt, chokeClear, endAt, gapsAt, onSolid } from './marchChoke.js';
 import { DIRX, DIRY } from './dirs.js';
-import type { March, MarchGround, MarchRules } from './marchTypes.js';
+import type { March, MarchCrossSection, MarchGround, MarchRules } from './marchTypes.js';
+
+/**
+ * The span of both wings outside the part that turns together. A formation as deep as it is wide can
+ * follow the files ahead. Inside the final turning range even a shallow formation can wheel as one.
+ * Beyond both, a little change of bearing or a single file merging can swing a whole rank about.
+ */
+export function wings(g: March, M: MarchRules): number {
+  return Math.max(0, g.width - Math.max(g.depth, approachRange(M, g.width)));
+}
+
+/**
+ * How much of a rank can still follow its original files. Each edge folds in by half the lost
+ * frontage. Once it has moved a whole member radius, the marching files set the alignment.
+ */
+export function fileAlignment(g: March): number {
+  const fold = (g.wide - g.width) / 2, radius = g.open - g.wide;
+  return fold <= 0 ? 1 : fold >= radius ? 0 : 1 - fold / radius;
+}
+
+/**
+ * Span that can advance in parallel and needs a steady bearing. Even a deep formation has files
+ * abreast across its full front until the frontage limit folds them into the ranks behind.
+ */
+export function parallelSpan(g: March, M: MarchRules): number {
+  return Math.max(wings(g, M), g.width * fileAlignment(g));
+}
+
+/** Range for the final turn. Even with no minimum look-ahead, leave room for the probe to turn back. */
+export function approachRange(M: MarchRules, width: number): number {
+  return Math.min(width, Math.max(M.lookMin, 2 * M.turnR));
+}
 
 /**
  * Numbers per trail point: position, heading, width left and right across the route (after the envelope), direction
@@ -47,7 +78,7 @@ export const TRAIL_MAX = 2048;
  * of the way there), how wide the ways on its left and on its right are, whether the point is level with the
  * obstacle, how wide the ways the cross-section crosses are together, and the offset that parts the column there
  * as this cross-section alone has it (`parted`). First as measured at the point (up to twice `GAPS_MAX`), then as the ranks go by them
- * (`parted`, up to `PART_MAX`).
+ * (`parted`, up to `PART_MAX`). In the latter the sixth number holds the distance to the obstacle along the trail.
  */
 const RAW_MAX = 2 * GAPS_MAX, PART_MAX = 6, H_E = 10, H_PART = 1 + H_E * RAW_MAX;
 const H_WIDE = H_PART + 1 + H_E * PART_MAX;
@@ -63,14 +94,20 @@ function hp(g: March, k: number): number {
  * obstacle the stretch across the trail nobody's middle may stand in less its own radius (`a` to `b`, offsets from
  * the trail, positive to the right), the offset that parts those who pass it on the left from those who pass it
  * on the right (`m`: the middle of the whole obstacle across the trail), and the offset of the edge of the way
- * beyond it (`far`).
+ * beyond it (`far`). `ahead` is the approach still left before the nearest cross-section that
+ * meets it, zero alongside and after it.
  */
-export const PARTS = { n: 0, wide: 0, a: new Float64Array(2 * PART_MAX), b: new Float64Array(2 * PART_MAX), m: new Float64Array(2 * PART_MAX), far: new Float64Array(2 * PART_MAX) };
+export const PARTS = {
+  n: 0, wide: 0,
+  a: new Float64Array(2 * PART_MAX), b: new Float64Array(2 * PART_MAX), m: new Float64Array(2 * PART_MAX),
+  ahead: new Float64Array(2 * PART_MAX), far: new Float64Array(2 * PART_MAX),
+};
 
 /**
  * The obstacles the ranks part round at the point of the trail `b` behind the probe, into `PARTS`: between two trail
  * points each obstacle runs straight from what it is at the one to what it is at the other, and one that only one
- * of them has closes to nothing at its parting offset towards the other.
+ * of them has closes to nothing at its parting offset towards the other. In that last interval
+ * its remaining approach is estimated from the one point that still sees it.
  */
 export function partsAt(g: March, M: MarchRules, b: number): void {
   PARTS.n = 0;
@@ -84,7 +121,7 @@ export function partsAt(g: March, M: MarchRules, b: number): void {
   let c = 0;
   for (let i = 0; i < n; i++) {
     const e = o + 1 + H_E * i;
-    let a = h[e], to = h[e + 1], m = h[e + 2];
+    let a = h[e], to = h[e + 1], m = h[e + 2], ahead = h[e + 5];
     let j = 0;
     while (j < n2 && h[o2 + 1 + H_E * j + 3] !== h[e + 3]) j++;
     if (j < n2) {
@@ -92,6 +129,7 @@ export function partsAt(g: March, M: MarchRules, b: number): void {
       a += (h[e2] - a) * f;
       to += (h[e2 + 1] - to) * f;
       m += (h[e2 + 2] - m) * f;
+      ahead += (h[e2 + 5] - ahead) * f;
     } else {
       a += (m - a) * f;
       to += (m - to) * f;
@@ -100,6 +138,7 @@ export function partsAt(g: March, M: MarchRules, b: number): void {
     PARTS.a[c] = a;
     PARTS.b[c] = to;
     PARTS.m[c] = m;
+    PARTS.ahead[c] = ahead;
     PARTS.far[c++] = h[e + 4];
   }
   for (let j = 0; j < n2; j++) {
@@ -112,22 +151,25 @@ export function partsAt(g: March, M: MarchRules, b: number): void {
     PARTS.a[c] = a;
     PARTS.b[c] = to;
     PARTS.m[c] = m;
+    PARTS.ahead[c] = h[e2 + 5];
     PARTS.far[c++] = h[e2 + 4];
   }
   // From the left
   for (let i = 1; i < c; i++) {
-    const a = PARTS.a[i], to = PARTS.b[i], m = PARTS.m[i], far = PARTS.far[i];
+    const a = PARTS.a[i], to = PARTS.b[i], m = PARTS.m[i], far = PARTS.far[i], ahead = PARTS.ahead[i];
     let j = i - 1;
     for (; j >= 0 && PARTS.a[j] > a; j--) {
       PARTS.a[j + 1] = PARTS.a[j];
       PARTS.b[j + 1] = PARTS.b[j];
       PARTS.m[j + 1] = PARTS.m[j];
       PARTS.far[j + 1] = PARTS.far[j];
+      PARTS.ahead[j + 1] = PARTS.ahead[j];
     }
     PARTS.a[j + 1] = a;
     PARTS.b[j + 1] = to;
     PARTS.m[j + 1] = m;
     PARTS.far[j + 1] = far;
+    PARTS.ahead[j + 1] = ahead;
   }
   PARTS.n = c;
 }
@@ -135,6 +177,28 @@ export function partsAt(g: March, M: MarchRules, b: number): void {
 /** Index in the buffer of trail point k (0 is the newest). */
 function pt(g: March, k: number): number {
   return ((g.head + k) % g.cap) * TRAIL;
+}
+
+/**
+ * How far to close the gap in a single passage. Look half a frontage each way
+ * so the files stay close through both mouths. A sustained constriction counts
+ * in full after two wall thicknesses. A rank that can pass in two
+ * half-rows keeps the usual stagger, as it does at a split or a short gap.
+ */
+export function passage(g: March, M: MarchRules, b: number): number {
+  const q = (b - g.rec) / M.trailStep, n = g.width / (2 * M.trailStep);
+  const wall = Math.max(1, M.chokeMin / M.trailStep);
+  const limit = g.width * Math.min(0.5, M.narrow);
+  let run = 0, longest = 0;
+  for (let k = Math.max(0, Math.ceil(q - n)); k <= q + n && k < g.cap; k++) {
+    const o = pt(g, k);
+    if (g.trail[o + T_RL] + g.trail[o + T_RR] < limit && !g.holes[hp(g, k) + H_PART]) {
+      run += Math.min(1, n - Math.abs(k - q));
+      if (run >= 2 * wall) return 1;
+      if (run > longest) longest = run;
+    } else run = 0;
+  }
+  return Math.max(0, longest / wall - 1);
 }
 
 /**
@@ -269,7 +333,7 @@ export function layTrail(g: March, M: MarchRules, x: number, y: number, hx: numb
  * envelope; a narrow place found sets its distance from the probe (`g.rec` must be up to date). The usable widths
  * are left to `usable`, which the caller runs once it has added its points.
  */
-export function addPoint(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, cell: number, measure: boolean): void {
+export function addPoint(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, cell: number, measure: boolean, section?: MarchCrossSection): void {
   const t = g.trail;
   const prev = g.head * TRAIL;
   g.head = (g.head + g.cap - 1) % g.cap;
@@ -290,7 +354,7 @@ export function addPoint(gr: MarchGround, g: March, M: MarchRules, x: number, y:
       tx = g.phx;
       ty = g.phy;
     }
-    chokeAt(gr, g, M, x, y, tx, ty);
+    chokeAt(gr, g, M, x, y, tx, ty, section);
   } else chokeClear(g);
   if (CHOKE.L + CHOKE.R < g.width * M.narrow) g.narrowB = g.rec;
   if (measure) scout(gr, g, M, x, y);
@@ -342,7 +406,7 @@ function crossAt(gr: MarchGround, g: March, M: MarchRules, o: number): void {
   if (t[o + T_HAS]) {
     // On the same side as the line square to the heading, so the transition never flips
     const ax = t[o + T_AX], ay = t[o + T_AY], d = ax * hlx + ay * hly, sg = d >= 0 ? 1 : -1;
-    const narrow = smooth((M.axisFrom - (t[o + T_L] + t[o + T_R]) / g.width) / (M.axisFrom - M.axisFull));
+    const narrow = smooth((M.axisFrom - (t[o + T_L] + t[o + T_R]) / (g.turnWidth ?? g.width)) / (M.axisFrom - M.axisFull));
     // A narrow place's direction may run nearly along this point's heading (carried here from a narrow place further
     // on, measured while the heading lags the travel, or given by the ground): the nearer it is to the heading the
     // less it is followed, and near enough not at all. Otherwise a rank would stand along the route, and end for end
@@ -372,7 +436,7 @@ function crossAt(gr: MarchGround, g: March, M: MarchRules, o: number): void {
   t[o + T_LY] = END.y;
   t[o + T_QR] = END.room;
   // What the two halves of the cross-section cross short of the edge of the way
-  const W = g.width;
+  const W = g.turnWidth ?? g.width;
   // From the left: the obstacles, and the ways between them and beyond them (one more than the obstacles), each no
   // wider than the column needs
   let c = 0;
@@ -381,7 +445,7 @@ function crossAt(gr: MarchGround, g: March, M: MarchRules, o: number): void {
     // cross the wall it has just passed)
     const ex = sg * lx, ey = sg * ly;
     const q = t[o + (sg < 0 ? T_QL : T_QR)], room = q + M.chokePad;
-    gapsAt(gr, g, M, t[o], t[o + 1], ex, ey, t[o + 2], t[o + 3], room < g.width ? room : g.width);
+    gapsAt(gr, g, M, t[o], t[o + 1], ex, ey, t[o + 2], t[o + 3], Math.min(room, W));
     const n = GAPS.n, inner = n ? GAPS.a[0] : GAPS.wall ? GAPS.end : W;
     if (sg < 0) WAYS[RAW_MAX] = inner;
     else WAYS[c] += inner;
@@ -501,7 +565,7 @@ function parted(g: March, M: MarchRules): void {
       if (Math.abs(h[e + 4]) < Math.abs(KNOWN[K_E * j + 3])) KNOWN[K_E * j + 3] = h[e + 4];
     }
   }
-  const W = g.width, hw = W / 2, wing = hw + (g.open - g.wide);
+  const W = g.width, hw = W / 2, wing = hw + (g.open - g.wide), foldedIn = (g.wide - W) / 2;
   // How the column is shared out over the ways, per cross-section: every file to the way nearest it (the obstacles'
   // middles part them), but no way more of the column's width than it is wide, or than its share of all the ways
   // where they cannot take everybody. First the way the trail runs through keeps no more than that, about its own
@@ -561,11 +625,15 @@ function parted(g: March, M: MarchRules): void {
     for (let k = c; k > j; k--) if (thin(k) && NEAREST[k] > SHARE_AT[k]) SHARE_AT[k] = NEAREST[k] < SHARE_AT[k + 1] ? NEAREST[k] : SHARE_AT[k + 1];
     for (let k = 0; k < c; k++) {
       const e = o + 1 + H_E * k, tells = c + (h[e + 7] ? 100 : 0);
+      // Balance the load only among files facing the obstacle. Sending a file already facing an open way across
+      // the obstacle to another way pulls whole wings out of formation long before they reach the wall. A wing
+      // folded in by a frontage limit can reach back out by the distance it folded.
+      let split = SHARE_AT[k + 1];
+      if (WAYS[k] > 0 && WAYS[k + 1] > 0) split = Math.max(h[e] - foldedIn, Math.min(split, h[e + 1] + foldedIn));
       // A file can still be outside the column after passing another obstacle. Opening a split at the column
       // edge would sweep it out across open ground. Where the outer way has no share, leave the file room to
       // return, up to the near face and only by the room the inner way has to spare after fitting a whole wing
-      // (including the largest member's radius). Keep the allocation between occupied ways intact.
-      let split = SHARE_AT[k + 1];
+      // (including the largest member's radius).
       if (split === -hw) split -= Math.max(0, Math.min(-h[e + 1], WAYS[k + 1]) - wing);
       else if (split === hw) split += Math.max(0, Math.min(h[e], WAYS[k]) - wing);
       h[e + 9] = split;
@@ -618,6 +686,7 @@ function parted(g: March, M: MarchRules): void {
             h[q + 2] = m;
             h[q + 3] = id;
             h[q + 4] = edge;
+            h[q + 5] = Math.max(0, sg * far * st);
             h[p] = cnt + 1;
           }
         }
@@ -631,14 +700,14 @@ function parted(g: March, M: MarchRules): void {
  * point zero) to let the last files clear the bend before opening out, and back from the bend so the approaching
  * ranks draw in early. Each pass carries only its own bend limit, never a wall's width or the other pass's limit.
  */
-function bendWidths(g: March, M: MarchRules, dir: 1 | -1): void {
-  const t = g.trail, cap = g.cap, big = g.open - g.wide, half = g.width / 2 + big;
-  const rate = (dir === 1 ? M.narrowIn : M.narrowOut) * M.trailStep, near2 = g.width * g.width;
-  const behind = Math.round(2 * g.width / M.trailStep), ahead = Math.round(g.width / M.trailStep);
+function bendWidths(g: March, M: MarchRules, dir: 1 | -1, deploy: number): void {
+  const t = g.trail, cap = g.cap, big = g.open - g.wide, span = g.turnWidth ?? g.width, half = span / 2 + big;
+  const rate = (dir === 1 ? M.narrowIn : M.narrowOut) * M.trailStep;
+  const behind = Math.round(2 * span / M.trailStep), ahead = Math.round(span / M.trailStep);
   let bend = Infinity;
   for (let n = dir === 1 ? 0 : cap - 1; n >= 0 && n < cap; n += dir) {
-    const o = pt(g, n), gx = t[o] - g.destX, gy = t[o + 1] - g.destY;
-    if (gx * gx + gy * gy > near2) {
+    const o = pt(g, n);
+    if (n > deploy) {
       const a = pt(g, n < cap - 1 ? n + 1 : n), b = pt(g, n > 0 ? n - 1 : n);
       // The sine stands in for the turn between neighbouring headings, up to a right angle.
       const c = t[a + 2] * t[b + 3] - t[a + 3] * t[b + 2];
@@ -653,7 +722,7 @@ function bendWidths(g: March, M: MarchRules, dir: 1 | -1): void {
         // Count the sweep here or the mean over the next width, whichever is greater. The latter bridges a
         // short straight between arcs: the end of a half-width spoke moves a chord of one width times sin(θ/2).
         const future = t[o + 2] * t[to + 2] + t[o + 3] * t[to + 3];
-        const sweep = Math.max((sin * g.width) / (2 * steps), M.trailStep * Math.sqrt(Math.max(0, (1 - future) / 2)));
+        const sweep = Math.max((sin * span) / (2 * steps), M.trailStep * Math.sqrt(Math.max(0, (1 - future) / 2)));
         // On approach the probe may still be rounding the bend. Compare the heading chord per recorded
         // step with the same thresholds over the whole window. Its squared length is 2 * (1 - dot).
         const fraction = dir === 1 && n < behind ? (n + ahead) / (behind + ahead) : 1;
@@ -675,7 +744,7 @@ function bendWidths(g: March, M: MarchRules, dir: 1 | -1): void {
  * and the column narrows ahead of a bend, not in it.
  * - On a bend each side counts no further than `bendShare` of the trail's turning radius there, so neither end of a
  *   rank walks backwards and the outer end walks at most (1 + `bendShare`) times as far as the rank's middle. Not
- *   within one marching width of the goal, where the probe turns onto the goal as sharply as it must.
+ *   within one marching width of the goal: the ranks need room to deploy, including through the final turn.
  * - The two sides together count no more than the marching width (and the largest member radius on each side), except
  *   where the column keeps its formation's width: where it formed up, and within `deploy` of the goal.
  *
@@ -685,7 +754,7 @@ function bendWidths(g: March, M: MarchRules, dir: 1 | -1): void {
 export function usable(g: March, M: MarchRules): void {
   parted(g, M);
   const t = g.trail, cap = g.cap, si = M.narrowIn * M.trailStep, so = M.narrowOut * M.trailStep;
-  const near2 = g.width * g.width, big = g.open - g.wide;
+  const big = g.open - g.wide;
   // The marching width and the formation's (each with the largest member radius on both sides), and the stretches
   // over which the column narrows from the formation to the marching width and widens back, at `narrowIn` and
   // `narrowOut`
@@ -697,12 +766,17 @@ export function usable(g: March, M: MarchRules): void {
     SHORT = new Float64Array(2 * cap);
     EASE = new Float64Array(2 * cap);
   }
-  bendWidths(g, M, 1);
-  bendWidths(g, M, -1);
+  // A bend can pass close to the destination on the other side of a
+  // wall. Count the distance along the trail before making room to deploy.
+  const remaining = dmath.hypot(g.px - g.destX, g.py - g.destY);
+  // A wide formation may span another turn. Keep that turn narrow
+  // even when the goal is less than one deployed frontage away.
+  const deploy = ((g.turnWidth ?? g.width) - remaining - g.rec) / M.trailStep;
+  bendWidths(g, M, 1, deploy);
+  bendWidths(g, M, -1, deploy);
   for (let n = cap - 1; n >= 0; n--) {
     const o = pt(g, n);
     let ql = t[o + T_QL], qr = t[o + T_QR];
-    const gx = t[o] - g.destX, gy = t[o + 1] - g.destY, d2 = gx * gx + gy * gy;
     // The width allowed: the formation's where the column formed up and near the goal, the marching width elsewhere,
     // and between them the narrowing and the widening. It is kept to the side with less room where the other has
     // more than its half
@@ -719,10 +793,24 @@ export function usable(g: March, M: MarchRules): void {
       if (m > -h0 && (m < h0 ? m : h0) > a) wl += (m < h0 ? m : h0) - a;
       if (m < h0 && to > (m > -h0 ? m : -h0)) wr += to - (m > -h0 ? m : -h0);
     }
-    // (what each side has at the most: its half, within what the bend allows)
-    const bend = BEND[n], hl = Math.min(wl, bend), hr = Math.min(wr, bend);
-    if (ql > bend) ql = bend;
-    if (qr > bend) qr = bend;
+    // Only the inside files can cross the centre of curvature. On a
+    // return bend let the outside use the aisle and walk the longer arc.
+    // Measure the turn over an aisle, including the straight at its tip.
+    let left = BEND[n], right = left;
+    if (g.turnWidth && left < g.turnWidth / 2) {
+      const span = Math.ceil(g.turnWidth / (2 * M.trailStep));
+      const a = pt(g, Math.min(cap - 1, n + span)), b = pt(g, Math.max(0, n - span));
+      const turn = t[a + 2] * t[b + 3] - t[a + 3] * t[b + 2];
+      // A file at offset d has to walk (1 + d / radius) times
+      // the centre arc. Give the outside twice the inner allowance,
+      // bounded by the aisle, so it cannot fan out before the exit.
+      const outer = Math.min(g.turnWidth / 2, 2 * left);
+      if (turn > 0) left = outer;
+      else if (turn < 0) right = outer;
+    }
+    const hl = Math.min(wl, left), hr = Math.min(wr, right);
+    if (ql > left) ql = left;
+    if (qr > right) qr = right;
     // (what the way would be without them, for a rank that is not laid out in parts: see `partsAt`)
     let plain = ql + qr;
     if (plain > w0) plain = ql >= h0 && qr >= h0 ? w0 : ql < qr ? (w0 - ql < qr ? w0 : ql + qr) : w0 - qr < ql ? w0 : ql + qr;
@@ -733,8 +821,8 @@ export function usable(g: March, M: MarchRules): void {
     HALF[2 * n] = wl;
     HALF[2 * n + 1] = wr;
     // (how far each side is short of its half there; only on the march, where the rows keep their files)
-    SHORT[2 * n] = ks <= 0 && d2 > near2 && ql < hl ? hl - ql : 0;
-    SHORT[2 * n + 1] = ks <= 0 && d2 > near2 && qr < hr ? hr - qr : 0;
+    SHORT[2 * n] = ks <= 0 && n > deploy && ql < hl ? hl - ql : 0;
+    SHORT[2 * n + 1] = ks <= 0 && n > deploy && qr < hr ? hr - qr : 0;
     g.holes[hp(g, n) + H_WIDE] = plain;
   }
   eased(g, M);
@@ -939,6 +1027,9 @@ export function cutAhead(gr: MarchGround, g: March, M: MarchRules): void {
     t[o + T_ODO] = t[oldTail + T_ODO];
     g.holes[(o / TRAIL) * HOLES] = 0;
   }
+  // Return to the same distance as the retained trail. Counting the discarded look-ahead again
+  // on every order would let the front march farther past the goal without taking a step.
+  g.odo -= g.lead;
   g.rec = g.rec + k0 * st - g.lead;
   g.head = (g.head + k0) % cap;
   const hl = dmath.hypot(g.hx, g.hy) || 1;

@@ -6,6 +6,7 @@
 import { dmath } from '@pocketrts/determinism';
 import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
 import type { MarchGround } from './marchTypes.js';
+import { sweepBlocked } from './marchFollow.js';
 import type { Motion } from './motion.js';
 
 /** What a unit is doing: nothing (it stands, and gives way to whoever overlaps it), marching in a column, walking to its spot on its own, or standing on its spot. */
@@ -130,11 +131,11 @@ export function fullSpeed(mo: Motion, gr: MarchGround, i: number): number {
 
 /**
  * The speed unit i walks to its spot at: its full speed, or the pace of the column it arrived with where that is less
- * (`walkTop`), on the ground it stands on. Its full speed and the pace both count the game's factor on the unit
+ * (`walkTop` by default), on the ground it stands on. Its full speed and the pace both count the game's factor on the unit
  * (`Motion.speedFactor`), and the ground's factors come on top of either.
  */
-export function walkSpeed(mo: Motion, gr: MarchGround, i: number): number {
-  const full = fullSpeed(mo, gr, i), top = mo.work.walkTop[i], own = mo.speed[i] * mo.speedFactor[i];
+export function walkSpeed(mo: Motion, gr: MarchGround, i: number, top = mo.work.walkTop[i]): number {
+  const full = fullSpeed(mo, gr, i), own = mo.speed[i] * mo.speedFactor[i];
   return top >= own ? full : (full / own) * top;
 }
 
@@ -181,11 +182,22 @@ function walkTo(mo: Motion, gr: MarchGround, i: number, x: number, y: number, to
 
 /**
  * One step of unit i on its own way to (tx, ty) at up to `top`: straight when the line is clear, else for the
- * furthest cell in sight on a way round (`MarchGround.detour`), else along the flow field to its group's goal.
+ * furthest cell in sight on a way round (`MarchGround.detour`), else along a field to the rank or goal.
+ * A detached file seeking the moving ranks uses their field just as it does during assembly.
  */
-export function seek(mo: Motion, gr: MarchGround, i: number, top: number, tx: number, ty: number): void {
+export function seek(mo: Motion, gr: MarchGround, i: number, top: number, tx: number, ty: number, regroup = false): void {
   const w = mo.work, x = mo.x[i], y = mo.y[i];
-  if (!gr.lineBlocked(x, y, tx, ty)) {
+  const group = mo.groups[mo.group[i]];
+  const g = group?.together && (group.march?.gather || regroup) ? group.march : null;
+  const route = w.regroup[i];
+  w.regroup[i] = undefined;
+  // Leave a small tolerance at tangency for bodies sliding along a wall.
+  const radius = Math.min(mo.radius[i], BODY_MOST * gr.cellSize) - 1e-6 * gr.cellSize;
+  // A final approach along a grid line can be clear to the centre
+  // while the leading edge hits the flat face of a wall. Allow a game
+  // to request a final spot touching the wall, as canMoveFrom does.
+  const sweep = g || (mo.state[i] === MOVE_WALK && bodyClear(gr, tx, ty, radius));
+  if (sweep ? !sweepBlocked(gr, x, y, tx, ty, radius) : !gr.lineBlocked(x, y, tx, ty)) {
     walkTo(mo, gr, i, tx, ty, top, true);
     return;
   }
@@ -197,7 +209,9 @@ export function seek(mo: Motion, gr: MarchGround, i: number, top: number, tx: nu
     // The way runs from the target back to the unit: head for the furthest cell in plain sight
     for (let k = 0; k < len && !w.hasWay[i]; k++) {
       const c = w.path[k], cx = (c % gr.w + 0.5) * T, cy = (((c / gr.w) | 0) + 0.5) * T;
-      if (!gr.lineBlocked(x, y, cx, cy)) {
+      // Where the centre line grazes a corner, the body can get trapped
+      // short of its stationary rank. Choose a nearer visible waypoint.
+      if (sweep ? !sweepBlocked(gr, x, y, cx, cy, radius) : !gr.lineBlocked(x, y, cx, cy)) {
         w.wayX[i] = cx;
         w.wayY[i] = cy;
         w.hasWay[i] = 1;
@@ -208,7 +222,37 @@ export function seek(mo: Motion, gr: MarchGround, i: number, top: number, tx: nu
     walkTo(mo, gr, i, w.wayX[i], w.wayY[i], top, false);
     return;
   }
-  const f = mo.groups[mo.group[i]]?.field, dir = f ? f.dirs[cell] : DIR_NONE;
+  // Outside the local search budget (or without a detour provider),
+  // keep approaching a visible spot. A shorter search may succeed later.
+  if (!g && sweep && !gr.lineBlocked(x, y, tx, ty)) {
+    walkTo(mo, gr, i, tx, ty, top, true);
+    return;
+  }
+  // A distant member must route to its rank, even if the final
+  // destination is in the opposite direction beyond a different passage.
+  let f = group?.field;
+  // A budgeted search can take longer than the front takes to cross
+  // a cell. Follow its result until a direct or local route opens up,
+  // or until we reach the old waypoint and need a new one.
+  if (regroup && route && !route.dead && !gr.stale?.(route) && route.cell !== cell
+    && (route.pending || route.dirs[cell] !== DIR_NONE)) {
+    f = route;
+    w.regroup[i] = route;
+  } else if (g) {
+    // Share a route to the front while it leads round the same obstacle.
+    // Let the normal search budget fill these fields, even for distant units.
+    const shared = !gr.lineBlocked(g.x, g.y, tx, ty) && gr.lineBlocked(x, y, g.x, g.y);
+    const target = shared ? gr.cellAt(g.x, g.y) : gr.cellAt(tx, ty);
+    const search = w.assemblySearch[g.id];
+    if (search?.pending && !search.dead && search.cell !== target) {
+      drive(mo, gr, i, 0, 0);
+      return;
+    }
+    f = gr.field(target);
+    w.assemblySearch[g.id] = f.pending ? f : undefined;
+    if (regroup && f.pending) w.regroup[i] = f;
+  }
+  const dir = f && !(g && f.pending) ? f.dirs[cell] : DIR_NONE;
   if (dir !== DIR_NONE && dir !== DIR_HERE) {
     const c = cell + DIRX[dir] + DIRY[dir] * gr.w;
     walkTo(mo, gr, i, (c % gr.w + 0.5) * T, (((c / gr.w) | 0) + 0.5) * T, top, false);
@@ -220,8 +264,8 @@ export function seek(mo: Motion, gr: MarchGround, i: number, top: number, tx: nu
  * then on their place in a column, then any other. A unit gives way to nobody less firm than itself, by the whole
  * overlap to anyone firmer, and to an equal by its share (the smaller unit more); a unit on its spot gives way to
  * nobody. Where several overlaps add up, the push is no longer than the deepest of them, so nobody is thrown past the
- * gap. A unit that walks is only pushed sideways: what points along its way is left out, so friendly units pass
- * through each other and are never held up, and sort themselves apart as they go. Whatever it does, a unit moves
+ * gap. Walking friends can cross by giving way sideways. Files taking a gate together can also give way along
+ * their path to keep space between ranks. Whatever it does, a unit moves
  * apart no faster than `push` of its full speed. Pairs the game calls solid push in full.
  */
 export function separate(mo: Motion, dt: number): void {
@@ -230,10 +274,26 @@ export function separate(mo: Motion, dt: number): void {
     pushX[i] = pushY[i] = 0;
     if (!mo.alive[i]) continue;
     if (firm[i] === 2 && !C) {
-      w.easeX[i] = w.easeY[i] = 0;
+      w.easeX[i] = w.easeY[i] = w.filePush[i] = 0;
       continue;
     }
     const ri = radius[i], r2 = ri * ri;
+    const march = mo.marches[mo.marchOf[i]];
+    // A bend also shortens ranks. Fade out longitudinal yielding as
+    // files gain a body width of slack or the path opens from two cells
+    // to three. Leave room to cross at a door close to the goal.
+    let compression = 0;
+    // Rows folded to the marching width already file one behind another.
+    // Their original headcount overstates pressure even when they part
+    // around a tree. Apply file pressure only to unfolded ranks.
+    const unfolded = march && march.width >= march.wide;
+    if (unfolded && !march.gather && ri > 0) {
+      const r = mo.row[i], half = march.mHalf[march.rowStart[r] + mo.col[i]];
+      const room = 2 * half / mo.options.grounds(mo.layer[i]).cellSize;
+      const runOut = march.pDone ? (march.narrowB - march.width) / march.rowD[r] : 1;
+      compression = march.split ? 1 : Math.max(0, Math.min(1, march.rowN[r] - half / ri, 3 - room, runOut));
+    }
+    let streamX = 0, streamY = 0;
     let px = 0, py = 0, deepest = 0, hx = 0, hy = 0, hard = 0;
     w.buckets.forEachNear(x[i], y[i], ri + w.reach, j => {
       if (j === i) return;
@@ -257,29 +317,50 @@ export function separate(mo: Motion, dt: number): void {
         hy += (oy / dd) * ov;
         if (ov > hard) hard = ov;
       } else {
-        px += (ox / dd) * ov;
-        py += (oy / dd) * ov;
+        const dx = (ox / dd) * ov, dy = (oy / dd) * ov;
+        // A follower in a compressed file cannot make room sideways.
+        // Keep only this pair's forward push, even in a crossing crowd.
+        if (compression && mo.marchOf[i] === mo.marchOf[j] && wantX[i] * wantX[j] + wantY[i] * wantY[j] > 0) {
+          streamX += dx;
+          streamY += dy;
+        }
+        px += dx;
+        py += dy;
         if (ov > deepest) deepest = ov;
       }
     });
-    let l = dmath.hypot(px, py);
+    const yieldWeight = streamX !== 0 || streamY !== 0 ? compression : 0;
+    const wl = dmath.hypot(wantX[i], wantY[i]);
+    const walking = wl > 0 && mo.state[i] !== MOVE_IDLE && mo.state[i] !== MOVE_HOME;
+    // Resolve the lateral push and the full file push independently.
+    // Crossing traffic must never cancel the follower's forward push
+    // before its limit is applied, even when the raw forces sum to zero.
+    let fx = px, fy = py;
+    const l = dmath.hypot(px, py);
     if (l > 0) {
-      // Half of the overlap a step, no more than the deepest
       const k = (Math.min(l, deepest) / l) * RELAX;
       px *= k;
       py *= k;
-      const wl = dmath.hypot(wantX[i], wantY[i]);
-      if (wl > 0 && mo.state[i] !== MOVE_IDLE && mo.state[i] !== MOVE_HOME) {
+      if (walking) {
         const on = (px * wantX[i] + py * wantY[i]) / (wl * wl);
         px -= on * wantX[i];
         py -= on * wantY[i];
       }
-      l = dmath.hypot(px, py);
-      const most = mo.moves.push * mo.speed[i] * mo.speedFactor[i] * dt;
-      if (l > most) {
-        px *= most / l;
-        py *= most / l;
-      }
+    }
+    if (yieldWeight > 0 && walking) {
+      w.filePush[i] = 1;
+      const on = ((fx - streamX) * wantX[i] + (fy - streamY) * wantY[i]) / (wl * wl);
+      fx -= on * wantX[i];
+      fy -= on * wantY[i];
+      const length = dmath.hypot(fx, fy);
+      const k = length > deepest ? deepest / length : 1;
+      px = (1 - yieldWeight) * px + yieldWeight * (fx * k);
+      py = (1 - yieldWeight) * py + yieldWeight * (fy * k);
+    }
+    const push = dmath.hypot(px, py), most = mo.moves.push * mo.speed[i] * mo.speedFactor[i] * dt;
+    if (push > most) {
+      px *= most / push;
+      py *= most / push;
     }
     const hl = dmath.hypot(hx, hy);
     if (hl > hard) {
@@ -289,18 +370,27 @@ export function separate(mo: Motion, dt: number): void {
     // Eased in over many steps: pushes that pull a unit to and fro between its neighbours cancel out, and it does
     // not shake. Once it overlaps nobody the push is over at once, or it would carry the unit on past the gap
     if (deepest > 0) {
-      w.easeX[i] += (px - w.easeX[i]) * PUSH_EASE;
-      w.easeY[i] += (py - w.easeY[i]) * PUSH_EASE;
-    } else w.easeX[i] = w.easeY[i] = 0;
+      // In a file, ease sooner than the steering response so the next
+      // rank can yield before its place catches the rank ahead.
+      const ease = PUSH_EASE + yieldWeight * (dt / (dt + mo.rules.leadTime / 8) - PUSH_EASE);
+      w.easeX[i] += (px - w.easeX[i]) * ease;
+      w.easeY[i] += (py - w.easeY[i]) * ease;
+    } else w.easeX[i] = w.easeY[i] = w.filePush[i] = 0;
     let ex = w.easeX[i], ey = w.easeY[i];
-    // A unit on its own way: what the easing keeps of earlier steps is left out along this step's way too. Its way
-    // may turn from step to step (round a corner, into a pocket beside a unit on its spot), and the pushes of its
-    // earlier ways would otherwise hold it back
-    const wl = dmath.hypot(wantX[i], wantY[i]);
-    if (wl > 0 && (ex || ey) && mo.state[i] === MOVE_WALK) {
+    // A unit gathering or walking to its spot may pass through the
+    // previous file. Keep old pushes from opposing its new direction.
+    const gathering = march?.gather && (unfolded || w.filePush[i]);
+    if (wl > 0 && (ex || ey) && (mo.state[i] === MOVE_WALK || gathering)) {
       const on = (ex * wantX[i] + ey * wantY[i]) / (wl * wl);
       ex -= on * wantX[i];
       ey -= on * wantY[i];
+      if (gathering) {
+        w.easeX[i] = ex;
+        w.easeY[i] = ey;
+        // A lateral remainder can oppose the next turn. Keep the
+        // flag until the entire contact or eased push is gone.
+        if (!ex && !ey) w.filePush[i] = 0;
+      }
     }
     pushX[i] = ex + hx;
     pushY[i] = ey + hy;

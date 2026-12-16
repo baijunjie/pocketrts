@@ -87,6 +87,25 @@ describe('a march set going in one that has ended', () => {
   });
 });
 
+it('does not add the same approach twice when a short column order is repeated', () => {
+  const { gr } = ground(), x = mid(15), y = mid(30), destCell = gr.cellAt(x, y);
+  const formation = lineFormation(Array(100).fill(soldier), x, y, 1, 0, null, { aspect: 0.3 });
+  const g = createMarch([], gr, M, {
+    layer: 0, x: mid(9), y, destX: x, destY: y, destCell, hold: false, fx: 1, fy: 0, formation,
+  });
+  expect(g.depth).toBeGreaterThan(g.wide);
+  expect(g.pDone).toBe(true);
+  expect(g.lead).toBeGreaterThan(0);
+  expect(g.lead).toBeLessThan(g.wide);
+  const distance = g.odo, front = g.x;
+  for (let i = 0; i < 3; i++) {
+    rerouteMarch(gr, g, M, x, y, destCell, false, 1, 0);
+    expect(g.x).toBeCloseTo(front);
+    expect(g.odo).toBeCloseTo(distance);
+    expect(g.laidOdo).toBeCloseTo(distance);
+  }
+});
+
 describe('a column turned round', () => {
   it('forgets what its places held for their members: each place now belongs to another member', () => {
     const w = ground(), marches: March[] = [];

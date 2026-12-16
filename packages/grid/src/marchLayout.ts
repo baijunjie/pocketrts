@@ -6,8 +6,8 @@
  */
 import { smooth } from '@pocketrts/determinism';
 import type { March, MarchRules } from './marchTypes.js';
-import { blockRank, edge, groups, lineOver, rankBehind, zip } from './marchFlow.js';
-import { PARTS, PRESS_ALL, PRESS_MOST, TP, partsAt, trailAt } from './marchTrail.js';
+import { blockRank, edge, frontReach, groups, lineOver, rankBehind, zip } from './marchFlow.js';
+import { PARTS, PRESS_ALL, PRESS_MOST, TP, fileAlignment, parallelSpan, partsAt, passage, trailAt } from './marchTrail.js';
 
 /**
  * The fractional numbers the layout passes between its functions. They are fields of one object, not module-level
@@ -26,8 +26,9 @@ const NUM = {
   /** Set by `seat`: the point of the scratch the place stands at, and the stretch of flow it takes. */
   TAU: 0,
   LEN: 1,
-  /** The spacing of the block being laid out and the column's marching width, for `way`. */
+  /** The spacing and look-ahead of the block being laid out, and the column's marching width. */
   BLOCK_SP: 1,
+  BLOCK_REACH: 0,
   BLOCK_W: 1,
   /** The closest the files of the block being laid out may stand where every other one of them drops back into the gaps between the rows (`least`). */
   BLOCK_LEAST: 1,
@@ -64,6 +65,8 @@ const NUM = {
   P_SP: 1,
   P_RAD: 0,
   P_WHOLE: 0,
+  /** Span available for parallel streams, set once per layout. */
+  P_FREE: 0,
   /** Arguments of `ease` (see there). */
   E_L: 0,
   E_R: 0,
@@ -158,7 +161,7 @@ function fit(room: number, tilt: number, tight: number, sp: number, K: number): 
  * the second `stagger` behind their mates in the first and the next line that much further back, each half laid
  * out the same way in turn. How far behind goes by three things, whichever asks for most:
  * - the room where the flow has got to at the place itself (it stands no further back than that);
- * - the way ahead of the head of its line, the less the further ahead (up to LOOK spacings), so that the places drop
+ * - the way ahead of the head of its line, the less the further ahead (at least LOOK spacings of look-ahead), so that the places drop
  *   back gradually before the line reaches a narrower stretch. All the places of a line go by the same, and agree on
  *   how they stand to each other;
  * - the way behind the place, the less the further behind, so that they close up gradually after it too.
@@ -182,8 +185,12 @@ function seat(g: March, M: MarchRules, rad: number, d: number, tight: number, sp
       AHEAD_ROW[level] = head;
       AHEAD_BEHIND[level] = behind;
       let most = 0;
-      const reach = LOOK * d;
+      const reach = NUM.BLOCK_REACH;
       if (head !== scanned) {
+        // Use the same cross-section for obstacles and room even when the wings look farther
+        // ahead than the table. The head on the next level can be earlier than the last one.
+        const first = FLOWS[head] + behind - (Math.ceil(reach / NUM.WAY_STEP) - 1) * NUM.WAY_STEP;
+        extendWay(g, first);
         scanned = head;
         scans = 0;
         for (let far = 0; far < reach; far += NUM.WAY_STEP) {
@@ -256,6 +263,18 @@ const EASE = 0.6;
 const BACKS = new Float64Array(32);
 /** How many spacings ahead of a line, and behind a place, a narrower way tells on how the places stand (see `seat`). */
 const LOOK = 2.5;
+
+/**
+ * Forward reach of the row, in world units. Start closing up earlier across a wide front: for a
+ * sideways span s, allow enough advance to shift one spacing d sideways on an arc of radius s.
+ * Its forward projection is √(s² − (s − d)²). Count only the wings that this row reaches.
+ */
+function rowReach(g: March, bk: number): number {
+  const r = blockRank(g, bk), d = g.rowD[r];
+  const span = Math.min(NUM.P_FREE, (g.blockK[bk] - 1) * g.rowSp[r]);
+  return Math.sqrt(Math.max((LOOK * d) ** 2, d * (2 * span - d)));
+}
+
 /** Scratch for `seat`: the files that fit and the file pitch at BEHIND points behind the place. */
 const BEHIND = 4, BEHIND_K = new Float64Array(BEHIND), BEHIND_PITCH = new Float64Array(BEHIND);
 /** Scratch for `seat`, per size of line: the head of the line last looked ahead from and how far behind the flow, and what was found. */
@@ -267,7 +286,8 @@ let SCAN_K = new Float64Array(16), SCAN_PITCH = new Float64Array(16);
  * obstacles (those in `PARTS`), with room for its places' middles from `lo` to `hi` across the trail and each of
  * them keeping `rad` from an obstacle: into `PART_N` parts, from the left, each with its room (`PART_LO` to
  * `PART_HI`) and its files (from `PART_FROM` of the part up to that of the next). Returns the room the row has as
- * a whole: what its files, standing evenly, would need for the most pressed part to fit.
+ * a whole. Files marching in depth keep together at the pace of the most pressed part. Files still abreast can
+ * make use of the spare room in parallel parts, up to the number of files actually going through each.
  *
  * Every file goes by the side of an obstacle that is the shorter way round for it from where its place stands
  * (`ROW_T`, the row's places as last laid out; before the column was ever laid out, where the file stands in the
@@ -283,7 +303,7 @@ let SCAN_K = new Float64Array(16), SCAN_PITCH = new Float64Array(16);
  */
 function parts(K: number): void {
   const sp = NUM.P_SP, rad = NUM.P_RAD;
-  let n = 0, from = NUM.P_LO, hi = NUM.P_HI, first = 0;
+  let ahead = Infinity, n = 0, from = NUM.P_LO, hi = NUM.P_HI, first = 0;
   PART_FROM[0] = 0;
   // (the outermost part on the far side of an obstacle has the room the ground has there, whatever the column's own
   // way is wide: it goes round by itself)
@@ -299,6 +319,7 @@ function parts(K: number): void {
     if (a < from) {
       // (no room on its near side: it is part of what bounds the part on that side, and parts no files)
       from = b;
+      ahead = PARTS.ahead[i];
       continue;
     }
     let c = 0;
@@ -311,33 +332,52 @@ function parts(K: number): void {
     c = c < first ? first : c > K ? K : c;
     PART_LO[n] = from;
     PART_HI[n] = a;
+    PART_AHEAD[n] = Math.min(ahead, PARTS.ahead[i]);
+    ahead = PARTS.ahead[i];
     PART_FROM[++n] = first = c;
     from = b;
   }
   if (from <= hi || n === 0) {
     PART_LO[n] = from;
     PART_HI[n] = hi;
+    PART_AHEAD[n] = ahead === Infinity ? 0 : ahead;
     n++;
   }
   PART_FROM[n] = K;
   PART_N = n;
-  let least = Infinity;
+  let least = Infinity, available = 0;
   for (let j = 0; j < n; j++) {
     const files = PART_FROM[j + 1] - PART_FROM[j], room = PART_HI[j] - PART_LO[j];
     if (files <= 0) continue;
     const k = ((room > 0 ? room : 0) / sp + 1) / files;
     if (k < least) least = k;
+    // A spare file in one stream cannot take someone else's place in a different stream.
+    available += Math.min(files, k * files);
   }
   NUM.P_WHOLE = least === Infinity ? 0 : (least * K - 1) * sp;
+  if (least < 1 && NUM.P_FREE > 0) NUM.P_WHOLE = Math.min((available - 1) * sp, NUM.P_WHOLE + NUM.P_FREE);
 }
 
 /** How far across the trail a place may move per unit it moves along it (see `lay`). */
 const GLIDE = 0.75;
 /** Set by `parts`. */
 let PART_N = 0;
+/** Distance to the nearer obstacle bounding each part, zero past the approach. */
+const PART_AHEAD = new Float64Array(16);
 const PART_LO = new Float64Array(16), PART_HI = new Float64Array(16), PART_FROM = new Int32Array(17);
 /** The files of the block being laid out, for `way` (its spacing: `NUM.BLOCK_SP`). */
 let BLOCK_K = 1;
+
+/** The part containing all occupied files, or -1 when they span separate paths. */
+function singlePart(K: number, count: number): number {
+  // The last row fills the centre first, leaving any odd spare file on the left.
+  const first = Math.ceil((K - count) / 2);
+  for (let q = 0; q < PART_N; q++) {
+    if (PART_FROM[q + 1] > first) return PART_FROM[q + 1] >= first + count ? q : -1;
+  }
+  return -1;
+}
+
 /** For `parts`: how far across the trail each place of the row being laid out stood when the column was last laid out (`ROW_N` of them; 0: not known), and the row they are of. */
 let ROW_T = new Float64Array(64), ROW_N = 0, ROW_AT = -1;
 /** `ROW_T` sorted, its NaNs (left of nothing) left out: `ROW_SN` of them. */
@@ -416,6 +456,17 @@ function deployed(g: March, M: MarchRules, r: number, K: number, n: number, all:
   return w < 0 ? 0 : w < 1 ? w : 1;
 }
 
+/** In a tight return the inside files bunch up and the outer files
+ * have further to walk. Give back the open-ground gaps gradually as
+ * the headings on the two sides of the rank turn away from each other. */
+function closeAtBend(g: March, M: MarchRules, b: number): number {
+  const span = 1.25 * g.width;
+  trailAt(g, M, b + span);
+  const hx = TP.hx, hy = TP.hy;
+  trailAt(g, M, Math.max(0, b - span));
+  return smooth(-(hx * TP.hx + hy * TP.hy));
+}
+
 /**
  * Lay the column out with the front rank `g.lead` behind the probe: every place's position goes to the march
  * (`mB`, `mT`, `mX`, `mY`, …), with the column's rear, how far it is squeezed, and (with `dt` > 0) each place's
@@ -448,6 +499,7 @@ function deployed(g: March, M: MarchRules, r: number, K: number, n: number, all:
  */
 export function layout(g: March, M: MarchRules, dt: number, scale = 1): void {
   NUM.SCALE = scale;
+  NUM.P_FREE = parallelSpan(g, M);
   // Every few steps, first with the front rank a little further on, only to see how far along the trail each place
   // moves for it: the place that moves furthest sets the column's squeeze
   const probe = g.probeIn <= 0;
@@ -465,6 +517,8 @@ export function layout(g: March, M: MarchRules, dt: number, scale = 1): void {
     lay(g, M, dt, g.lead + to, false);
   }
   MEASURE = probe;
+  g.split = false;
+  g.splitLag = undefined;
   lay(g, M, dt, g.lead, true);
   g.probeIn = probe ? PROBE_EVERY - 1 : g.probeIn - 1;
   if (!probe) return;
@@ -520,10 +574,43 @@ function groupFirst(g: March, k: number): number {
   return k;
 }
 
+/**
+ * Extra depth per place in the row's stagger order. A long rank can lose several files
+ * at once in a bend. Changing the number of rows in whole steps would send everyone
+ * behind it backwards. Instead average the extra rows needed over the approaching and
+ * departing files, giving most weight to the room here. Loose ranks spend spare space
+ * before drawing out, leaving a fifth of a row for the outer files to steer.
+ */
+function staggerStep(g: March, M: MarchRules, from: number, rad: number, K: number, sp: number, d: number, diameter: number): number {
+  const pitch = Math.min(sp, 1.25 * diameter), loose = pitch < sp;
+  // A tight rank starts folding up to half a frontage ahead. A loose one
+  // has space between neighbours to absorb a short pinch locally.
+  const reach = Math.max(3 * d, loose ? Math.min(K * sp / 3, g.width / 6) : Math.min(K * sp / 2, g.width / 3));
+  let sum = 0, weight = 0;
+  const steps = Math.floor(reach / M.trailStep);
+  extendWay(g, from - steps * M.trailStep);
+  for (let k = -steps; k <= steps; k++) {
+    const a = k * M.trailStep;
+    way(g, M, from + a, rad);
+    const w = 1 - Math.abs(a) / reach;
+    // Loose files share the available capacity. Tight files must allow
+    // depth for the extra rows at each cross-section, even a short one.
+    sum += w * (loose ? Math.min(K, NUM.WAY_ROOM / pitch + 1) : Math.max(0, K * pitch / (NUM.WAY_ROOM + pitch) - 1));
+    weight += w;
+  }
+  const rows = loose ? Math.max(0, K * weight / sum - 1) : sum / weight;
+  return 1.2 * d * (pitch / sp) * rows / (K - 1);
+}
+
 /** Lay the column out with the front rank `lead` behind the probe: into the march with `real`, else only how far behind the probe and how far across the trail each place stands, into `AHEAD_B` and `AHEAD_T`. */
 function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): void {
   const { mB, mT, mX, mY, mHx, mHy, mCx, mCy, mHalf, mVx, mVy, mLat, order, flowAt, flowFile } = g;
   const per = dt > 0 && g.laid ? 1 / dt : 0;
+  const alignment = fileAlignment(g);
+  const launch = g.departure;
+  const travel = launch ? Math.max(0, g.odo - lead - launch.start) : 0;
+  const blend = launch ? Math.max(0, 1 - travel / launch.length) : 0;
+  if (real && launch && !blend) g.departure = undefined;
   let rearAll = lead, vMax = 0, lagBlock = 0, drawn = 0;
   // How much further behind the probe a place stands than on the last step without having moved back along the
   // trail: as far as the probe has walked since. A place does not move back by a little (`slack`): where the room
@@ -537,12 +624,13 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
   // (winding up, the front rank stands and only the ranks behind come up: the points stay where they are, for the
   // look a little further on as well, or that look would see every place move by as much as the points do)
   NUM.WAY_BASE = g.rec + Math.floor(((g.tail ? g.lead : lead) - g.rec) / NUM.WAY_STEP) * NUM.WAY_STEP;
+  // Reserve the ordinary look-ahead. A line reaching further extends the table at its head.
   for (let far = 0; far < 8 && NUM.WAY_BASE - NUM.WAY_STEP >= g.rec; far++) NUM.WAY_BASE -= NUM.WAY_STEP;
   WAY_HAVE = 0;
   // Where the block being laid out begins; and of the blocks of one rank class (its unit classes, one behind the
   // other) where the first began, the rearmost place so far, and how far the block before stands formed up
   let from = lead - g.past, groupFrom = from, groupRear = from, groupFormed = 0;
-  const line0 = rankBehind(g, 0, false), rin = (g.wide - g.width) / 2 / M.narrowIn;
+  const line0 = rankBehind(g, 0, false) + frontReach(g), rin = (g.wide - g.width) / 2 / M.narrowIn;
   // The stretch before its rank's line over which a place goes over to its member's spot: as long as the formation is
   // deep or wide, whichever is more
   const over = g.deploy > g.wide ? g.deploy : g.wide;
@@ -554,6 +642,7 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
     BLOCK_K = K;
     NUM.BLOCK_W = g.width;
     NUM.BLOCK_SP = sp;
+    NUM.BLOCK_REACH = rowReach(g, bk);
     NUM.BLOCK_LEAST = least(2 * g.rowRad[r] + (sp - 2 * g.rowRad[r]) / 4, d);
     ROW_N = 0;
     ROW_AT = -1;
@@ -564,7 +653,25 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
     }
     // How close files may stand while the way is narrower than they need a spacing apart: their members clear of each
     // other by a quarter of the gap between them
-    const tight = 2 * g.rowRad[r] + (sp - 2 * g.rowRad[r]) / 4;
+    const diameter = 2 * g.rowRad[r], tight = diameter + (sp - diameter) / 4;
+    // Folded ranks already feed a narrower set of files. Only the original
+    // files need room for the odd group left after pairing neighbours.
+    const uneven = alignment > 0 && groups(K) > 3;
+    const folding = g.turnWidth !== undefined && n === K && K > 1;
+    const next = bk + 1 < g.blocks ? blockRank(g, bk + 1) : r, space = (d + g.rowD[next]) / 2;
+    let step = folding ? staggerStep(g, M, from, rad, K, sp, d, diameter) : 0;
+    // A full row gap after the last stagger would split the stream into batches.
+    // Spread the body spacing over K intervals (K - 1 inside the row and one
+    // to the next). Keep the extra clearance between ranks and the same total
+    // depth. Phase this in as the row leaves formation and folds one row deep.
+    let shared = 0;
+    if (step > 0 && bk + 1 < g.blocks) {
+      const body = Math.min(space, g.rowRad[r] + g.rowRad[next]);
+      const fold = smooth(Math.min(1, (K - 1) * step / d));
+      shared = (1 - formed(g, from, NUM.BLOCK_REACH)) * fold * Math.max(0, (body - step) * (K - 1) / K);
+      step += shared / (K - 1);
+    }
+    const bend = !folding && alignment > 0 && K > 1 && n === K ? alignment * closeAtBend(g, M, from) : 0;
     // The ranks of a block deploy each by the room where it stands (`SHARE`, set once the layout has come to the
     // rank's first place: less than none until then): every place fans out away from the middle towards its offset
     // in the formation, the outer ones further. In the row two ranks share the rank ahead has the outer files and the
@@ -613,7 +720,8 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
     let rearPress = from;
     NUM.LEN = 0;
     for (let at = 0, j = start; at < slots; at++) {
-      flow += d * NUM.LEN * close;
+      if (folding) flow = from + at * step;
+      else flow += d * NUM.LEN * close;
       NUM.LEN = 0;
       way(g, M, flow, rad);
       FLOWS[at] = flow;
@@ -669,13 +777,21 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
         room = NUM.WAY_ROOM;
         tilt = NUM.WAY_TILT;
       }
-      seat(g, M, rad, d, tight, sp, at, u, at - u, K, room, tilt, back);
+      // A last, unpaired file forces another full stagger if the ordinary gap leaves
+      // it just short of fitting. Close the gap through a sustained passage first.
+      const packed = uneven && room < (K - 1) * tight ? alignment * passage(g, M, flow + back) : 0;
+      // Use some of the open-ground gap for the stagger. Keep lateral
+      // room to steer on the outside of the bend.
+      const pitchIn = sp - (sp - diameter) * Math.max(packed, bend / 2);
+      if (folding) NUM.TAU = at;
+      else seat(g, M, rad, d, tight, pitchIn, at, u, at - u, K, room, tilt, back);
       PRESS_ON = true;
       // (the rows of a rank are as much closer as it stands formed up)
       const c = w * formed(g, flow + back, rin);
       close = 1 - c * c;
       const to = Math.floor(NUM.TAU), part = NUM.TAU - to, up = to < at ? to + 1 : to;
       let b = FLOWS[to] + (FLOWS[up] - FLOWS[to]) * part + back;
+      if (bend > 0) b -= (b - from) * bend * (1 - diameter / sp);
       const laid = b;
       let held = 0;
       if (b > mB[i] + grow - slack && b < mB[i] + grow + slack) {
@@ -772,10 +888,11 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
         R = NUM.EASE_B;
         split = false;
       }
+      if (real && split && !g.split && singlePart(K, at < full * K ? K : more) < 0) g.split = true;
       // (as many files as it takes for none to stand closer than they may, and at least half the row)
       const zone = eased ? Math.min(K - 1, Math.max(K / 2, NUM.PEAK / (sp - NUM.BLOCK_LEAST))) : 0;
       const shut = eased ? Math.min(1, NUM.EASE_C / zone / (sp - NUM.BLOCK_LEAST)) : 0;
-      const roomAt = split ? (whole > 0 ? whole : 0) : L + R > 0 ? L + R : 0, fits = fit(roomAt, tilt, tight, sp, K);
+      const roomAt = split ? (whole > 0 ? whole : 0) : L + R > 0 ? L + R : 0, fits = fit(roomAt, tilt, tight, pitchIn, K);
       // (all the row's files side by side: a spacing apart where there is room, and as close as `tight` where there is less)
       const pitch = fits < K ? NUM.UNIT * NUM.PITCH : roomAt < (K - 1) * sp ? roomAt / (K - 1) : sp, file = flowFile[j];
       // (a last row that leaves an odd number of files empty, one more of them on the left, stands half a file over to the left: in the middle of the column)
@@ -784,6 +901,11 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
       // (not where an end of the row gives way: its files then stand in the gaps of the row ahead, and so must this row's)
       if (odd) off += ((next - off) / 2) * (1 - shut * shut * (3 - 2 * shut));
       let wide = NUM.WIDE;
+      if (folding && !split) {
+        // Each file keeps its neighbours even as the room changes between the two legs.
+        wide = Math.min((K - 1) * sp, roomAt);
+        off = (file / (K - 1) - 0.5) * wide;
+      }
       if (w > 0) {
         // (towards the place's offset in the formation, and the span of its rank's centres there)
         off += (mLat[i] - off) * w;
@@ -808,10 +930,11 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
         // has less room than the part is wide
         let q = 0;
         while (q + 1 < PART_N && file >= PART_FROM[q + 1]) q++;
-        const c0 = PART_FROM[q], c1 = PART_FROM[q + 1] - 1, keep = NUM.WIDE;
+        const c0 = PART_FROM[q], c1 = PART_FROM[q + 1] - 1, pl = PART_LO[q], ph = PART_HI[q];
+        const keep = NUM.WIDE;
         const o0 = c0 === file ? off : fileAt(c0, zip(c0, K), K, fits, pitch), o1 = c1 === file ? off : fileAt(c1, zip(c1, K), K, fits, pitch);
         NUM.WIDE = keep;
-        const from = o0 < o1 ? o0 : o1, to = o0 < o1 ? o1 : o0, pl = PART_LO[q], ph = PART_HI[q];
+        const from = o0 < o1 ? o0 : o1, to = o0 < o1 ? o1 : o0;
         if (ph <= pl) x = mid = (pl + ph) / 2;
         else if (to - from > ph - pl) {
           x = pl + ((off - from) * (ph - pl)) / (to - from);
@@ -822,6 +945,23 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
           mid = (from + to) / 2 + over;
         }
         halfPart = (to - from > ph - pl ? ph - pl : to - from) / 2;
+        // A change in how many files fit elsewhere in the row must not send this stream left and
+        // right on the approach. Keep each file as close to its own offset as room for its neighbours
+        // permits. Over the row's last look-ahead let the staggered files take over, so the two
+        // layouts meet at the obstacle. The band's edges follow the same projection as its members.
+        const share = alignment * Math.min(1, PART_AHEAD[q] / NUM.BLOCK_REACH);
+        if (share > 0 && ph > pl) {
+          const step = c0 === c1 ? tight : Math.min(tight, (ph - pl) / (c1 - c0));
+          const center = (K - 1) / 2 + (odd ? 0.5 : 0);
+          const home = (file - center) * sp;
+          const lo = pl + (file - c0) * step, hi = ph - (c1 - file) * step;
+          const own = Math.max(lo, Math.min(hi, home));
+          const left = Math.max(pl, Math.min(ph - (c1 - c0) * step, (c0 - center) * sp));
+          const right = Math.min(ph, Math.max(pl + (c1 - c0) * step, (c1 - center) * sp));
+          x += share * (own - x);
+          mid += share * ((left + right) / 2 - mid);
+          halfPart += share * ((right - left) / 2 - halfPart);
+        }
       }
       if (g.laid && per > 0 && w <= 0) {
         // Across the trail a place moves no further than `GLIDE` of what it moves along it: a part of a row that
@@ -841,6 +981,13 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
       }
       const ux = x < 0 ? TP.llx : TP.lx, uy = x < 0 ? TP.lly : TP.ly;
       let px = TP.x + ux * x, py = TP.y + uy * x;
+      // Move the standing ranks into their files over the approach. Use the
+      // same motion in the pace prediction, including the outer files.
+      if (launch && blend) {
+        const along = travel + g.rowA[rank], across = mLat[i] * launch.scale;
+        px += blend * (launch.x + launch.hx * along - launch.hy * across - px);
+        py += blend * (launch.y + launch.hy * along + launch.hx * across - py);
+      }
       if (!real) {
         AHEAD_B[i] = b;
         AHEAD_T[i] = x;
@@ -968,13 +1115,18 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
     // (a block whose files stand as this one's do falls in with them, its rows a row spacing behind; any other keeps
     // its distance from the places that stepped back)
     if (bk + 1 < g.blocks && rearPress > rear) {
-      const nb = blockRank(g, bk + 1);
-      if (g.blockK[bk + 1] !== K || g.rowSp[nb] !== sp || g.rowD[nb] !== d) rear = rearPress;
+      if (g.blockK[bk + 1] !== K || g.rowSp[next] !== sp || g.rowD[next] !== d) rear = rearPress;
     }
     if (rear > groupRear) groupRear = rear;
     if (bk + 1 >= g.blocks) break;
-    // The next block begins a spacing behind this one's rearmost place, and moves as that does
-    const next = blockRank(g, bk + 1), gap = (d + g.rowD[next]) / 2;
+    // A partial rank leaves room beside its last stagger. In a hairpin
+    // the next rank can start filling that space as the inside files turn.
+    const shortRow = Math.max(0, 1 - g.rowW[r] / g.width);
+    // In a confined leg use the loose ranks' spare depth as well as their
+    // spare frontage. Let them spread again as the trail opens up.
+    const spare = folding ? Math.max(0, space - 1.25 * (g.rowRad[r] + g.rowRad[next])) : 0;
+    const closeUp = spare > 0 ? Math.max(0, Math.min(1, 2 * (1 - ROOMS[0] / g.width))) : 0;
+    const gap = space - shared - spare * closeUp - bend * (space - g.rowRad[r] - g.rowRad[next] + 0.5 * d * shortRow);
     if (g.rowClass[next] !== g.rowClass[r]) {
       from = groupFrom = groupRear = groupRear + gap;
       groupFormed = 0;
@@ -1007,6 +1159,14 @@ let WAY_EL = new Float64Array(256), WAY_ER = new Float64Array(256);
 let WAY_FAR = new Float64Array(256);
 /** For `way`: give the room of the way as a whole, not of the row in its parts. */
 let WAY_WHOLE = false;
+
+/** Keep half-step samples aligned when a wide rank looks beyond the cached frontage. */
+function extendWay(g: March, first: number): void {
+  while (first < NUM.WAY_BASE && NUM.WAY_BASE - NUM.WAY_STEP >= g.rec) {
+    NUM.WAY_BASE -= NUM.WAY_STEP;
+    WAY_HAVE = 0;
+  }
+}
 
 /** How much the way narrows or widens per unit of trail about point j of the table, on the side where that is more, into `NUM.WT`. */
 function wayTilt(j: number): void {
@@ -1141,9 +1301,8 @@ function ease(K: number, split: boolean): boolean {
   let lo = -L, hi = R;
   if (split) {
     // (all its files in one part: no file passes an obstacle on its far side)
-    let part = -1;
-    for (let q = 0; q < PART_N; q++) if (PART_FROM[q + 1] > PART_FROM[q]) part = part < 0 ? q : PART_N;
-    if (part < 0 || part >= PART_N) return false;
+    const part = singlePart(K, K);
+    if (part < 0) return false;
     // (one obstacle by itself, and none of the row's files would pass on its far side in the open either: its
     // parting offset lies beyond the row's end. One that parts the row's files is passed in parts, whichever side its
     // files happen to stand on now; and between several, a row is in a narrow place, a gate in a wall)

@@ -50,12 +50,12 @@ ES module, TypeScript types included. Depends on `@pocketrts/determinism`.
 | `steerMember(...)`, `STEER`, `STEER_IDLE`, `STEER_LEAVE`, `STEER_PUSH`, `STEER_APART`, `STEER_KEEP` | What one member does this step: keep its place (a velocity), find its own way or push on along its own route (a speed), leave the march, or act as if it had no march. |
 | `marchSlot`, `marchFollow`, `marchRelease`, `MARCH_SLOT`, `MARCH_FOLLOW`, `FOLLOW_SLOT`, `FOLLOW_SQUEEZE`, `FOLLOW_APART` | The pieces of `steerMember` for games that steer members their own way: a member's place in the column, the point it heads for, and whether it should leave while the column winds up. |
 | `createMotion(options)`, `Motion`, `MotionOptions`, `addUnit`, `MotionUnit`, `removeUnit`, `haltUnits` | Unit motion: the game declares its units (rank class, unit class `kind`, radius, full speed, position, layer) and the package moves them; `addUnit` takes the lowest free index, so the indices of removed units are used again, at most `capacity` units at a time. `Motion` holds each unit's position, velocity, state (`MOVE_IDLE`, `MOVE_MARCH`, `MOVE_WALK`, `MOVE_HOME`), spot, group and column. |
-| `orderMove(motion, units, order)`, `MoveOrder`, `MoveGroup`, `rerouteGroup`, `walkToSpots` | Order units to a goal together (a column per body of units that stand near each other, which gathers first where they stand scattered, a unit near nobody walking alone, all forming one formation at the goal; a straight walk for a goal within the ground they stand on; a marching column turns onto the new route), have a column take its route afresh after the map changed, and send units to spots the game has fitted to its map. |
+| `orderMove(motion, units, order)`, `MoveOrder`, `MoveGroup`, `rerouteGroup`, `walkToSpots` | Order units to a goal in one column or by proximity, refresh the route and any obstructed assembly places after a map edit, and send units to spots the game has fitted to its map. |
 | `bodyClear(ground, x, y, r)` | Whether a body of radius r about (x, y) is clear of every blocked cell, as the unit motion judges it: for a game that fits spots to its map the way the units will stand on them. |
 | `stepMotion(motion, dt, tick)` | Advance every unit one step: the columns, each unit's own walk (to its place, to its spot, round obstacles), friendly units moving apart softly, nobody faster than its own full speed. |
 | `MotionRules`, `DEFAULT_MOTION_RULES`, `motionRules(scale, overrides?)`, `MotionContacts` | The tunable values of unit motion (acceleration, easing, giving up, pushing apart, leaving a column) scaled like `marchRules`, and the callbacks for a game's own collision rules (`yield`, `solid`). |
 | `marchTrailAt(march, rules, b)`, `MARCH_POINT` | A point of the trail at distance `b` behind the probe, with its heading, usable width on each side and the direction of the cross-section on each side of the trail (`lx`, `ly` on the right, `llx`, `lly` on the left); for drawing the column's route. |
-| `marchPartsAt(march, rules, b)`, `MARCH_PARTS` | The obstacles the column's ranks part round at distance `b` behind the probe, from the left: the stretch across the trail each covers there (`a` to `b`), the offset that parts the files passing it on the left from those passing it on the right (`m`), the offset of the edge of the way beyond it (`far`), and how much wider the way is there for the parts (`wide`); for drawing and for measuring the column. |
+| `marchPartsAt(march, rules, b)`, `MARCH_PARTS` | The obstacles the column's ranks part round at distance `b` behind the probe, from the left: the stretch across the trail each covers there (`a` to `b`), the offset that parts the files passing it on the left from those passing it on the right (`m`), the offset of the edge of the way beyond it (`far`), the estimated distance along the trail to it (`ahead`, zero alongside or past it), and how much wider the way is there for the parts (`wide`); for drawing and for measuring the column. |
 | `DIRX`, `DIRY`, `DIR_HERE`, `DIR_NONE` | Direction tables and markers. |
 
 ## Usage
@@ -89,7 +89,19 @@ setWall(cell);
 fields.invalidate();
 ```
 
-Units moved by the package: a group ordered somewhere marches as one continuous column at the pace of its slowest unit (at most `widthMax` abreast, a large army growing in depth; the column narrows before bends and narrow places, files down to single file through a gate and flows out of it again as one block, and deploys into its formation near the goal; scattered trees and boulders do not narrow it), units walk to their spots, catch up at their own full speed and never faster, and friendly units overlap softly. The game declares its units and gives orders:
+A group marches in its chosen formation at the pace of its slowest unit. Ranks close up before tight bends and narrow passages, share nearby openings and spread out as room allows. Members step around scattered trees and boulders, catch up at their own full speed and overlap softly with friendly units.
+
+To keep a selection together even when some members stand far apart, set `MoveOrder.assembly` on each order. Use `'formed'` for ranks ready to march or `'gather'` to wait for everyone to take their places first. The returned `MoveGroup.together` marks this policy for a group of two or more.
+
+Formed ranks can continue onto a forward route. The column stops to change formation or reverse course. A sharp turn beyond an occupied exit can still lead forward. Members take their places at their own speed and can pass through one another. On a turn or a change of formation, interchangeable members can trade places to shorten their walks. Where there is room, the group shifts the new formation towards slower members if that shortens their walk and reduces the estimated time until everyone is ready. A small course correction keeps this adjustment. Cancelling a turn restores the original rally point. The column sets off once each participating member is within its own radius of its place. A short translation with clear approaches to the goal and each spot stays at the group pace.
+
+When the formation changes across an obstacle, the column uses the route it already occupies. Members can take temporary places in their own passage or queue until their travelling places catch up. Even on the first order, a member cut off from its rank inside a straight passage checks the route to the goal from its own cell. If the route leads out the far end, the member can finish crossing and rejoin there. During deployment a small adjustment on the same open ground moves the destination spots while the rear keeps crossing. A longer onward order can reuse the occupied route. A goal back on the entry side can still send members back through the entrance.
+
+Omit `assembly` to let `MotionRules.near` group neighbouring units into separate columns. Isolated units walk on their own. They all form up at the goal.
+
+By default `MarchRules.widthMax` is `Infinity`, so the formation sets the width on open ground. A finite limit in world units folds wider ranks into a deeper column until the approach to the goal. For example, `marchRules(cellSize / 32, { widthMax: 7.5 * cellSize })` limits the column to 7.5 cells.
+
+The game declares its units and gives orders as follows.
 
 ```ts
 import {
@@ -194,3 +206,12 @@ March trajectories and checksums change in 0.9.0. Pin the same grid version on e
 - Games can use `createMotion`, `addUnit`, `orderMove` and `stepMotion` to handle steering, collisions and arrival together. See the usage example above. Supply `MotionContacts` for custom collision rules. Friendly units normally yield to one another and can pass through each other. Walls stay solid.
 - `capacity` limits the number of units alive at once. `addUnit` reuses the lowest free index. When iterating up to `Motion.n`, skip entries whose `alive` flag is zero. Set `Motion.speedFactor` per unit to change its speed during a march.
 - `orderMove` groups nearby units joined by clear lines into separate columns. Scattered members of a column gather first. Isolated units walk to their spots alone. Read `MoveGroup.columns` for all columns and `MoveGroup.march` for the largest. Use `fitFormation` to place a formation on free ground and supply both `FitOptions.gather` and `FitOptions.walk` to let it gather when too many spots are blocked.
+
+## Upgrading the march from 0.9 to 0.10
+
+March trajectories and checksums change in 0.10.0. Pin the same grid version on every peer in a lockstep match, replay recordings with the version that produced them and re-test movement after upgrading.
+
+- Ranks keep their chosen width on open ground and narrow locally around obstacles and bends. `MarchRules.widthMax` now defaults to `Infinity`. To retain the previous frontage limit, use `marchRules(scale, { widthMax: 240 * scale })`.
+- Set `MoveOrder.assembly` to `'gather'` to form one group before setting off, or to `'formed'` for ranks already in place. Omit it to keep grouping nearby units by proximity. Update saved group state for the new `MoveGroup.together`, `requestX` and `requestY` fields.
+- When a group kept together reverses course or changes shape, members can pass through one another to regroup. A forward change of goal lets files finish crossing an occupied passage when it still leads onward. Files can yield along their path through crowded gates and settle on visible spots outside a final doorway.
+- On crowded maps, some planned places can still intersect obstacles. Test wide formations at closely spaced gates and allow time for the rear ranks to settle after a narrow crossing.

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addUnit, createMotion, DEFAULT_MARCH_RULES, DEFAULT_MOTION_RULES, FlowFields, GridGround, haltUnits, MARCH_SLOT, marchSlot, motionRules, MOVE_HOME, MOVE_IDLE,
-  MOVE_MARCH, MOVE_WALK, orderMove, removeUnit, stepMotion, walkToSpots, type Motion, type MotionContacts, type MotionRules,
+  addUnit, createMotion, DEFAULT_MARCH_RULES, DEFAULT_MOTION_RULES, FlowFields, GridGround, haltUnits, lineFormation, MARCH_SLOT, marchSlot, motionRules, MOVE_HOME, MOVE_IDLE,
+  MOVE_MARCH, MOVE_WALK, STEER, orderMove, removeUnit, rerouteGroup, stepMotion, walkToSpots, type Motion, type MotionContacts, type MotionRules,
 } from '../src/index.js';
-import { walkSpeed } from '../src/motionWalk.js';
+import { readSections, travel } from '../src/motionCohesion.js';
+import { leadsOn, occupiedPassages, occupies } from '../src/motionPassage.js';
+import { separate, walkSpeed } from '../src/motionWalk.js';
 import { plain, type TestGrid } from './helpers.js';
 
 const CELL = 32, N = 60, DT = 1 / 30;
@@ -16,6 +18,7 @@ interface World {
   mo: Motion;
   ground: GridGround;
   grid: TestGrid;
+  ff: FlowFields;
   all: number[];
   tick: number;
   /** The fastest any unit moved in a step, as a share of its full speed. */
@@ -24,11 +27,11 @@ interface World {
 }
 
 /** `counts[k]` units of class k standing in a block round cell (cx, cy), four world units more than their bodies apart. */
-function world(counts: number[], cx: number, cy: number, blocked: number[][] = [], contacts?: MotionContacts, moves?: MotionRules): World {
-  const grid = plain(N, blocked), ff = new FlowFields(N, N, [grid]);
+function world(counts: number[], cx: number, cy: number, blocked: number[][] = [], contacts?: MotionContacts, moves?: MotionRules, rules = DEFAULT_MARCH_RULES, fields: { budget?: number } = {}): World {
+  const grid = plain(N, blocked), ff = new FlowFields(N, N, [grid], fields);
   const ground = new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: ff });
   const total = counts.reduce((a, b) => a + b, 0);
-  const mo = createMotion({ capacity: total, grounds: () => ground, rules: DEFAULT_MARCH_RULES, moves, contacts });
+  const mo = createMotion({ capacity: total, grounds: () => ground, rules, moves, contacts });
   const side = Math.ceil(Math.sqrt(total)), all: number[] = [];
   let k = 0;
   counts.forEach((n, c) => {
@@ -37,7 +40,7 @@ function world(counts: number[], cx: number, cy: number, blocked: number[][] = [
     }
   });
   const w: World = {
-    mo, ground, grid, all, tick: 0, top: 0,
+    mo, ground, grid, ff, all, tick: 0, top: 0,
     run(steps, each) {
       const px = new Float32Array(total), py = new Float32Array(total);
       for (let s = 0; s < steps; s++) {
@@ -243,6 +246,32 @@ describe('a column ordered behind it', () => {
 });
 
 describe('a unit on its own', () => {
+  it('walks around a rock even when the centre line runs exactly along its edge', () => {
+    const w = world([1], 26, 30, [[30, 29]]);
+    const { mo } = w;
+    mo.x[0] = mid(26);
+    mo.y[0] = 30 * CELL;
+    mo.spotX[0] = mid(34);
+    mo.spotY[0] = 30 * CELL;
+    walkToSpots(mo, w.all);
+    w.run(30 * 10);
+    expect(mo.state[0]).toBe(MOVE_HOME);
+    expect(mo.x[0]).toBe(mid(34));
+    expect(w.top).toBeLessThanOrEqual(1.001);
+  });
+
+  it('keeps approaching a visible spot beyond the local detour budget', () => {
+    const w = world([1], 10, 30, [[30, 29]], undefined, motionRules(1, { detour: 12 }));
+    const { mo } = w;
+    mo.y[0] = 30.1 * CELL;
+    mo.spotX[0] = mid(34);
+    mo.spotY[0] = mo.y[0];
+    walkToSpots(mo, w.all);
+    w.run(30 * 15);
+    expect(mo.state[0]).toBe(MOVE_HOME);
+    expect(mo.x[0]).toBe(mid(34));
+  });
+
   it('gives up on a spot it cannot reach and stays where it is until it is ordered again', () => {
     const w = world([1, 0, 0], 20, 30);
     const [a] = w.all;
@@ -567,7 +596,7 @@ describe('a column at a wall with several gates', () => {
   function through(gates: number[]): { w: World; used: number[]; steps: number } {
     const wall: number[][] = [];
     for (let y = 1; y < N - 1; y++) if (!gates.some(g => y === g || y === g + 1)) wall.push([28, y], [29, y]);
-    const w = world([0, 240, 0], 12, 30, wall);
+    const w = world([0, 240, 0], 12, 30, wall, undefined, undefined, { ...DEFAULT_MARCH_RULES, widthMax: 240 });
     orderMove(w.mo, w.all, { x: mid(48), y: mid(30) + CELL / 2 });
     const used = gates.map(() => 0), seen = new Set<number>();
     let steps = 0;
@@ -722,4 +751,366 @@ describe('a group ordered on with its units given in another order', () => {
     expect(G.rawX.length).toBe(G.units.length);
     for (let k = 0; k < G.units.length; k++) expect(w.mo.spotX[G.units[k]]).toBe(G.rawX[k]);
   });
+});
+
+describe('an order to assemble as one column', () => {
+  it('keeps an aligned file at the heading-adjusted pace when ranks split', () => {
+    const w = world([12, 6, 4], 15, 28), { mo, all, ground } = w;
+    ground.headingScale = () => 1.2;
+    const g = orderMove(mo, all, { x: mid(55), y: mid(28), assembly: 'formed' })!.march!;
+    w.run(240);
+    expect(g.v).toBeGreaterThan(0);
+    // Isolate the forward control of an on-slot member with no lateral correction.
+    g.split = true;
+    for (const i of all) {
+      const j = g.rowStart[mo.row[i]] + mo.col[i];
+      mo.x[i] = g.mX[j];
+      mo.y[i] = g.mY[j];
+      mo.vx[i] = g.mVx[j];
+      mo.vy[i] = g.mVy[j];
+    }
+    readSections(mo);
+    expect(g.splitLag).toBe(0);
+    travel(mo, ground, g, 0, mo.speed[0]);
+    expect(Math.hypot(STEER.vx, STEER.vy)).toBeCloseTo(g.v * 1.2, 3);
+  });
+
+  it('gives a folded file room to wait while it opens past the last obstacle', () => {
+    const w = world([12, 6, 4], 15, 28), { mo, all, ground } = w;
+    const g = orderMove(mo, all, { x: mid(55), y: mid(28), assembly: 'formed' })!.march!;
+    w.run(240);
+    const r = mo.row[0], j = g.rowStart[r] + mo.col[0];
+    // The place has paused a row behind its member on a straight approach.
+    g.mVx[j] = g.mVy[j] = 0;
+    mo.x[0] = g.mX[j] + g.rowD[r];
+    mo.y[0] = g.mY[j];
+    mo.work.sections.dx[0] = mo.work.sections.dy[0] = 0;
+    g.width = g.wide / 2;
+    g.pDone = true;
+    g.narrowB = Infinity;
+    travel(mo, ground, g, 0, mo.speed[0]);
+    const ordinary = STEER.vx;
+    expect(ordinary).toBeLessThan(0);
+    g.narrowB = g.width;
+    travel(mo, ground, g, 0, mo.speed[0]);
+    expect(STEER.vx).toBeGreaterThan(ordinary);
+    expect(STEER.vx).toBeLessThanOrEqual(0);
+  });
+
+  it('slows the front and recovers a delayed rear file without releasing it to the goal', () => {
+    const w = world([12, 6, 4], 15, 28), { mo, all } = w;
+    const g = orderMove(mo, all, { x: mid(55), y: mid(28), assembly: 'gather' })!.march!;
+    w.run(240);
+    expect(g.gather).toBe(false);
+    const rear = all[all.length - 1], front = g.x;
+    const held = mo.x[rear] - mo.moves.detach - CELL;
+    // Hold a slow member back longer than the ordinary detachment limit.
+    w.run(120, () => { mo.x[rear] = held; });
+    expect(mo.marchOf[rear]).toBe(g.id);
+    expect(g.x).toBeGreaterThan(front);
+    expect(g.x - front).toBeLessThan(4 * g.speed * 0.9);
+    w.run(780);
+    expect(mo.marchOf[rear]).toBe(g.id);
+    marchSlot(g, mo.row[rear], mo.col[rear]);
+    expect(Math.hypot(mo.x[rear] - MARCH_SLOT.x, mo.y[rear] - MARCH_SLOT.y)).toBeLessThan(CELL);
+    w.run(1200);
+    expect(states(w).every(s => s === MOVE_HOME)).toBe(true);
+  });
+
+  it('uses a budgeted route back to a moving rank even after the front changes cells', () => {
+    const wall = Array.from({ length: 40 }, (_, i) => [8, i + 1]);
+    const w = world([3], 16, 6, wall, undefined, undefined, DEFAULT_MARCH_RULES, { budget: 100 });
+    const { mo, all } = w;
+    const g = orderMove(mo, all, { x: mid(55), y: mid(6), assembly: 'formed' })!.march!;
+    w.run(60);
+    mo.x[0] = mid(6);
+    mo.y[0] = mid(6);
+    mo.vx[0] = mo.vy[0] = 0;
+    // The far end of the wall is beyond a local detour. The front
+    // crosses several cells in the time it takes to fill one field.
+    w.run(300);
+    expect(g.x).toBeGreaterThan(mid(25));
+    expect(mo.marchOf[0]).toBe(g.id);
+    expect(mo.y[0]).toBeGreaterThan(mid(20));
+  });
+
+  it('waits for a distant body around a wall, even beyond the local detour and detachment limits', () => {
+    const wall = Array.from({ length: 32 }, (_, i) => [20, i + 1]);
+    const w = world([12, 8], 11, 18, wall, undefined, motionRules(1, { detour: 3 }));
+    const { mo, all } = w;
+    for (const i of all.slice(0, 6)) mo.x[i] += 14 * CELL;
+    const G = orderMove(mo, all, { x: mid(49), y: mid(37), assembly: 'gather' })!;
+    const g = G.march!, front = [g.x, g.y];
+    // The search budget, not synchronous searches for each missing place,
+    // must carry the outlying body back round the wall.
+    w.ground.detour = () => 0;
+    w.ground.finish = () => { throw new Error('unexpected synchronous field during assembly'); };
+    expect(G.columns).toHaveLength(1);
+    expect(g.gather).toBe(true);
+    for (let k = 0; k < 1800 && g.gather; k++) {
+      w.run(1);
+      expect([g.x, g.y, g.v]).toEqual([...front, 0]);
+      expect(all.every(i => mo.marchOf[i] === g.id)).toBe(true);
+    }
+    expect(g.gather).toBe(false);
+    for (const i of all) {
+      marchSlot(g, mo.row[i], mo.col[i]);
+      expect(Math.hypot(mo.x[i] - MARCH_SLOT.x, mo.y[i] - MARCH_SLOT.y)).toBeLessThanOrEqual(mo.radius[i]);
+    }
+    w.run(2700);
+    expect(states(w).every(s => s === MOVE_HOME)).toBe(true);
+    expect(w.top).toBeLessThan(1.01);
+  });
+});
+
+describe('orders to formed ranks', () => {
+  function rank() {
+    const w = world([3], 25, 25);
+    w.mo.x.fill(800);
+    w.mo.y.set([785, 800, 815]);
+    return w;
+  }
+  const order = { x: 1200, y: 800, fx: 1, assembly: 'formed' } as const;
+
+  it('shares a sidestep with the neighbouring file before it reaches the far wing', () => {
+    const a = rank(), b = rank();
+    for (const w of [a, b]) {
+      orderMove(w.mo, w.all, order);
+      w.run(30);
+    }
+    // Open a gap without making contact. Only the adjacent file can
+    // react to this movement in the current step, regardless of index.
+    a.mo.y[0] -= 4;
+    b.mo.y[2] += 4;
+    a.run(1);
+    b.run(1);
+    expect(a.mo.vy[1]).toBeLessThan(0);
+    expect(b.mo.vy[1]).toBeCloseTo(-a.mo.vy[1]);
+    expect(a.mo.vy[2]).toBeCloseTo(0);
+    expect(b.mo.vy[0]).toBeCloseTo(0);
+  });
+
+  it('takes the file order from the ground even for an unordered selection', () => {
+    const { mo } = rank();
+    orderMove(mo, [1, 0, 2], order);
+    expect([...mo.col]).toEqual([0, 1, 2]);
+    expect(mo.spotY).toEqual(mo.y);
+  });
+
+  it('shifts sideways without turning the rank onto the direction of the shift', () => {
+    const { mo, all } = rank();
+    orderMove(mo, all, { ...order, x: 800, y: 810 });
+    expect([...mo.spotY]).toEqual([795, 810, 825]);
+  });
+
+  it('infers the axis of a single class on a first sideways click', () => {
+    const { mo } = rank();
+    orderMove(mo, [2, 0, 1], { x: 800, y: 801, assembly: 'formed' });
+    expect(mo.spotX).toEqual(mo.x);
+    expect([...mo.spotY]).toEqual([786, 801, 816]);
+  });
+
+  it('does not exchange a clear local approach for one across a wall', () => {
+    const { mo, all, ground } = world([15, 21], 25, 25, [[27, 27]]);
+    mo.speed.fill(90);
+    const f = lineFormation(all.map(i => ({ row: mo.rank[i], radius: 6, speed: 90 })), 816, 816, 1, 0);
+    mo.x.set(f.sx);
+    mo.y.set(f.sy);
+    const g = orderMove(mo, all, { x: 836, y: 826, fy: 1, assembly: 'formed' })!.march!;
+    expect(mo.work.local[g.id]).toBe('form');
+    expect(all.every(i => !ground.lineBlocked(mo.x[i], mo.y[i], mo.spotX[i], mo.spotY[i]))).toBe(true);
+  });
+
+  it('keeps the requested places when a short shift just clips a wall', () => {
+    const w = world([3], 25, 25, Array.from({ length: 7 }, (_, i) => [26, 22 + i]));
+    const { mo, all } = w;
+    mo.x.fill(816);
+    mo.y.set([785, 800, 815]);
+    const group = orderMove(mo, all, { ...order, x: 827 })!;
+    expect([...group.rawX]).toEqual([827, 827, 827]);
+    expect(mo.spotX.every(x => x <= 832 - 6)).toBe(true);
+    w.run(120);
+    expect(states(w)).toEqual(all.map(() => MOVE_HOME));
+    // As in the demo, refit from the requested places once the wall is gone.
+    w.grid.block.fill(0);
+    mo.spotX.set(group.rawX);
+    mo.spotY.set(group.rawY);
+    walkToSpots(mo, all);
+    w.run(120);
+    expect([...mo.x]).toEqual([827, 827, 827]);
+  });
+
+  it('caps even the first steps of a local adjustment at the shared pace', () => {
+    const w = rank();
+    w.mo.speed[0] = 30;
+    orderMove(w.mo, w.all, { ...order, x: 814 });
+    w.run(12, () => expect(Math.max(...w.mo.vx)).toBeLessThanOrEqual(30));
+  });
+
+  it('remembers the two flanks after arriving facing back and shifting a few steps', () => {
+    const w = rank(), { mo, all } = w;
+    const back = { ...order, fx: -1 };
+    orderMove(mo, all, back);
+    w.run(500);
+    expect(states(w)).toEqual(all.map(() => MOVE_HOME));
+    const y = mo.y.slice();
+    orderMove(mo, all, back);
+    expect(states(w)).toEqual(all.map(() => MOVE_HOME));
+    orderMove(mo, all, { ...back, x: 1205 });
+    expect(mo.spotY).toEqual(y);
+    w.run(60);
+    expect(mo.y).toEqual(y);
+  });
+
+  it('checks the onward route from each end of the same street', () => {
+    const walls = Array.from({ length: 33 }, (_, i) => [20 + i, 24]);
+    for (let x = 20; x < 40; x++) walls.push([x, 28]);
+    const w = world([100], 31, 20, walls), { mo, all } = w;
+    const shape = { aspect: 0.3 };
+    mo.speed.fill(60);
+    const f = lineFormation(all.map(() => ({ row: 0, radius: 6, speed: 60 })), 31 * CELL, mid(20), 1, 0, null, shape);
+    mo.x.set(f.sx);
+    mo.y.set(f.sy);
+    orderMove(mo, all, { ...order, shape, x: 56 * CELL, y: mid(20) });
+    w.run(30);
+    // The upper wall continues past the east exit. The western member
+    // has a shorter route round its west end, unlike the eastern member.
+    mo.x[0] = mid(37);
+    mo.x[99] = mid(22);
+    mo.y[0] = mo.y[99] = mid(26);
+    orderMove(mo, all, { ...order, shape, x: mid(44), y: mid(16) });
+    w.run(90);
+    expect(mo.x[0]).toBeGreaterThan(mid(37));
+    expect(mo.x[99]).toBeLessThan(mid(22));
+  });
+
+  it('can turn on the approach until a whole file has entered the passage', () => {
+    const walls = [];
+    for (let x = 20; x < 40; x++) walls.push([x, 24], [x, 28]);
+    const { mo, all, ground } = world([100], 15, 26, walls);
+    const g = orderMove(mo, all, { ...order, x: mid(50), y: mid(26) })!.march!;
+    mo.y[0] = mid(26);
+    mo.x[0] = 20 * CELL + mo.radius[0] / 2;
+    expect(occupiedPassages(ground, g, [0], mo.x, mo.y, mo.radius)).toHaveLength(0);
+    mo.x[0] = 20 * CELL + mo.radius[0];
+    expect(occupiedPassages(ground, g, [0], mo.x, mo.y, mo.radius)).toHaveLength(1);
+  });
+
+  it('checks the exit again when a new goal changes which end of the street is closer', () => {
+    const walls = [];
+    for (let x = 20; x < 40; x++) walls.push([x, 24], [x, 28]);
+    const { mo, all, ground } = world([100], 15, 26, walls);
+    const g = orderMove(mo, all, { ...order, x: mid(50), y: mid(26) })!.march!;
+    mo.x[0] = mid(29);
+    mo.y[0] = mid(26);
+    const [p] = occupiedPassages(ground, g, [0], mo.x, mo.y, mo.radius);
+    const cell = ground.cellAt(mo.x[0], mo.y[0]);
+    const west = ground.field(ground.cellAt(mid(29), mid(22)));
+    const east = ground.field(ground.cellAt(mid(30), mid(22)));
+    expect(leadsOn(ground, p, west, cell)).toBe(false);
+    expect(leadsOn(ground, p, east, cell)).toBe(true);
+    expect(leadsOn(ground, p, west, cell)).toBe(false);
+  });
+
+  it('keeps a replacement arrival spot after a wall is built during assembly', () => {
+    const walls = [];
+    for (let x = 26; x <= 30; x++) for (let y = 1; y < N - 1; y++) {
+      if (Math.abs(y - 30) > 1) walls.push([x, y]);
+    }
+    const w = world([80], 16, 30, walls);
+    const { mo, all, grid, ff, ground } = w;
+    orderMove(mo, all, { ...order, x: mid(50), y: mid(30) });
+    w.run(155);
+    mo.x[0] = mid(23);
+    mo.y[0] = mid(25);
+    const group = orderMove(mo, all, { x: mid(21), y: mid(30), assembly: 'formed' })!;
+    const g = group.march!;
+    expect(mo.work.local[g.id]).toBe('arrive');
+    const raw = [group.rawX[0], group.rawY[0]];
+    grid.setBlocked(Math.floor(mo.spotX[0] / CELL), Math.floor(mo.spotY[0] / CELL), true);
+    ff.invalidate();
+    for (let step = 0; step < 60 && ground.stale(group.field!); step++) {
+      ground.tick = ++w.tick;
+      ff.maintain(w.tick);
+    }
+    expect(ground.stale(group.field!)).toBe(false);
+    rerouteGroup(mo, group);
+    w.run(1);
+    expect(ground.standable(mo.spotX[0], mo.spotY[0])).toBe(true);
+    expect([group.rawX[0], group.rawY[0]]).toEqual(raw);
+    w.run(450);
+    expect(states(w)).toEqual(all.map(() => MOVE_HOME));
+  });
+
+  it('treats the last cell of a westbound street as inside, even on its grid line', () => {
+    const walls = [];
+    for (let x = 20; x < 40; x++) walls.push([x, 24], [x, 28]);
+    const { mo, all, ground } = world([100], 45, 26, walls);
+    const g = orderMove(mo, all, { ...order, x: mid(10), y: mid(26), fx: -1 })!.march!;
+    mo.x[0] = 21 * CELL;
+    mo.y[0] = mid(26);
+    const [p] = occupiedPassages(ground, g, [0], mo.x, mo.y, mo.radius);
+    const last = ground.cellAt(20 * CELL, mid(26));
+    expect(occupies(ground, p, last)).toBe(true);
+    expect(occupies(ground, p, last - 1)).toBe(false);
+    expect(leadsOn(ground, p, ground.field(last), ground.cellAt(mo.x[0], mo.y[0]))).toBe(false);
+  });
+
+  it('takes up distinct places when changing shape at the current destination', () => {
+    const w = world([36], 25, 25), { mo, all } = w;
+    orderMove(mo, all, order);
+    w.run(500);
+    expect(states(w).every(v => v === MOVE_HOME)).toBe(true);
+    const g = orderMove(mo, all, { ...order, shape: { aspect: 0.3 } })!.march!;
+    expect(g.gather).toBe(true);
+    expect(new Set(all.map(i => [g.mX[i], g.mY[i]].join(','))).size).toBe(all.length);
+    w.run(300);
+    expect(states(w).every(v => v === MOVE_HOME)).toBe(true);
+  });
+
+  it('accepts the order again once an isolated member can rejoin', () => {
+    const w = world([3], 25, 25, [[7, 8], [8, 7], [9, 8], [8, 9]]), { mo, all } = w;
+    orderMove(mo, all, order);
+    const x = mo.x[0], y = mo.y[0];
+    mo.x[0] = mo.y[0] = mid(8);
+    w.run(1);
+    expect(mo.state[0]).toBe(MOVE_IDLE);
+    mo.x[0] = x;
+    mo.y[0] = y;
+    orderMove(mo, all, order);
+    w.run(500);
+    expect(states(w).every(v => v === MOVE_HOME)).toBe(true);
+  });
+});
+
+it('keeps the push from a follower when another file crosses head-on', () => {
+  const { mo, all } = world([3], 10, 10);
+  const g = orderMove(mo, all, { x: mid(45), y: mid(10) })!.march!;
+  g.gather = false;
+  g.split = true;
+  const w = mo.work;
+  mo.x.set([100, 94, 106]);
+  mo.y.fill(100);
+  w.wantX.set([30, 30, -30]);
+  w.buckets.build(mo.n, mo.x, mo.y, mo.alive);
+  separate(mo, DT);
+  expect(w.pushX[0]).toBeGreaterThan(0);
+  expect(w.pushY[0]).toBe(0);
+  const first = w.pushX[0];
+  w.easeX.fill(0);
+  mo.x[2] += 0.001;
+  w.buckets.build(mo.n, mo.x, mo.y, mo.alive);
+  separate(mo, DT);
+  expect(w.pushX[0]).toBeCloseTo(first, 5);
+  // The next order folds the ranks to a narrower marching width.
+  g.width = g.wide / 2;
+  g.gather = true;
+  w.wantX[0] = 0;
+  w.wantY[0] = 30;
+  separate(mo, DT);
+  expect(w.pushX[0]).toBeGreaterThan(0);
+  w.wantY[0] = 0;
+  w.wantX[0] = -30;
+  separate(mo, DT);
+  expect(w.pushX[0]).toBe(0);
 });

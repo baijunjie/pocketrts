@@ -4,9 +4,10 @@
  * `armies.ts`, its orders and the fitting of its spots in `sim.ts`; the package walks the units.
  */
 import { DIR_HERE, DIR_NONE, DIRX, DIRY, type FormationShape } from '@pocketrts/grid';
-import { drawGoal, drawGoalSpots, drawPalette, drawTrailBand, drawUnits, routeBand } from './draw.js';
+import { drawGoal, drawGoalSpots, drawPalette, drawTrailBand, drawUnits } from './draw.js';
 import { block, CELL, center, H, MAPS, mud, presetOf, W } from './map.js';
-import { DT, RULES, sim } from './sim.js';
+import { DT, sim } from './sim.js';
+import { Timeline, trails } from './timeline.js';
 import './style.css';
 
 const STEP_MS = DT * 1000;
@@ -19,11 +20,19 @@ const show = {
   spots: $<HTMLInputElement>('#show-spots'),
   route: $<HTMLInputElement>('#show-route'),
 };
+const speed = $<HTMLSelectElement>('#speed');
+const trip = new Timeline(sim);
+const timeline = $<HTMLInputElement>('#timeline');
+const playback = $<HTMLButtonElement>('#playback');
+const time = $('#time');
 const preset = $<HTMLSelectElement>('#preset');
 for (const m of MAPS) preset.add(new Option(m.name, m.id));
-const initialPreset = new URLSearchParams(location.search).get('map');
+const params = new URLSearchParams(location.search);
+const initialPreset = params.get('map');
 if (initialPreset && MAPS.some(m => m.id === initialPreset)) preset.value = initialPreset;
 const formation = $<HTMLSelectElement>('#formation');
+const initialFormation = params.get('formation');
+if (initialFormation && Array.from(formation.options).some(o => o.value === initialFormation)) formation.value = initialFormation;
 
 /** Legend: one entry per unit class, in rank order. */
 const legend = $('#legend');
@@ -44,28 +53,48 @@ function settle(): void {
   fromY.set(sim.uy);
 }
 
-formation.addEventListener('change', () => {
-  sim.setFormation(formation.value as FormationShape);
+function updateControls(): void {
+  timeline.disabled = playback.disabled = !trip.active || trip.queued;
+  timeline.value = String(trip.requested * 100);
+  const label = trip.busy ? 'Seeking…' : trip.limited ? 'Seek limit' : `${trip.elapsed.toFixed(1)} s`;
+  if (time.textContent !== label) time.textContent = label;
+  const action = !trip.active || trip.playing ? 'Pause' : trip.progress === 1 ? 'Replay' : 'Resume';
+  if (playback.textContent !== action) playback.textContent = action;
+  if (formation.value !== trip.shape) formation.value = trip.shape;
+}
+
+let last = performance.now(), acc = 0;
+function sync(): void {
+  acc = 0;
+  last = performance.now();
   settle();
+  updateControls();
+}
+
+timeline.addEventListener('input', () => {
+  trip.seek(timeline.valueAsNumber / 100);
+  sync();
+});
+playback.addEventListener('click', () => {
+  trip.toggle();
+  sync();
+});
+formation.addEventListener('change', () => {
+  trip.change(formation.value as FormationShape);
+  sync();
 });
 let loaded = presetOf(preset.value);
 /** Start over on the chosen preset map. */
 function loadMap(): void {
   drag = null;
   loaded = presetOf(preset.value);
-  sim.loadMap(loaded);
-  settle();
+  trip.reset(loaded, formation.value as FormationShape);
+  sync();
 }
 preset.addEventListener('change', loadMap);
 $('#reset').addEventListener('click', loadMap);
-$('#start').addEventListener('click', () => {
-  const { cell: [column, row], facing: [fx, fy] } = loaded.demoGoal;
-  sim.order((column + 0.5) * CELL, (row + 0.5) * CELL, fx, fy);
-});
-
 // ---- Drawing ----
 const dark = matchMedia('(prefers-color-scheme: dark)');
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Device pixels per world unit. */
 let scale = 1;
@@ -90,7 +119,7 @@ function fillCell(c: number): void {
 }
 
 /** Draw the map and the army, each unit `t` (0 to 1) of the way from where it was before the last step to where it is. */
-function draw(t: number, now: number): void {
+function draw(t: number): void {
   const p = drawPalette(dark.matches);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = p.bg;
@@ -103,7 +132,8 @@ function draw(t: number, now: number): void {
   }
   // Everything else in world units
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  const field = sim.field;
+  const view = trip.view;
+  const field = view.field;
   if (show.flow.checked && field) {
     ctx.strokeStyle = p.flow;
     ctx.lineWidth = 1.2;
@@ -124,27 +154,15 @@ function draw(t: number, now: number): void {
   const css = (window.devicePixelRatio || 1) / scale;
   if (show.route.checked) {
     const overlays = { trail: true, band: true };
-    for (const g of sim.columns()) drawTrailBand(ctx, routeBand(g, RULES), g.px, g.py, css, p, overlays);
+    for (const g of 'trails' in view ? view.trails : trails(view)) drawTrailBand(ctx, g.band, g.px, g.py, css, p, overlays);
   }
-  if (sim.goalCell >= 0) {
-    drawGoal(ctx, sim.goalCell % W, Math.floor(sim.goalCell / W), css, p);
-    if (show.spots.checked && sim.planned) {
-      drawGoalSpots(ctx, css, p, sim.N, sim.army.classes, sim.ucls, i => [sim.spotX[i], sim.spotY[i]]);
+  if (view.goalCell >= 0) {
+    drawGoal(ctx, view.goalCell % W, Math.floor(view.goalCell / W), css, p);
+    if (show.spots.checked) {
+      drawGoalSpots(ctx, css, p, sim.N, sim.army.classes, sim.ucls, i => [view.spotX[i], view.spotY[i]]);
     }
-  } else {
-    const [column, row] = loaded.demoGoal.cell;
-    if (!reducedMotion.matches) {
-      const pulse = (1 - Math.cos(now / 250)) / 2;
-      const inset = (3 + 4 * pulse) * css;
-      ctx.globalAlpha = 0.65 * (1 - pulse);
-      ctx.strokeStyle = p.goal;
-      ctx.lineWidth = css;
-      ctx.strokeRect(column * CELL - inset, row * CELL - inset, CELL + 2 * inset, CELL + 2 * inset);
-      ctx.globalAlpha = 1;
-    }
-    drawGoal(ctx, column, row, css, p);
   }
-  drawUnits(ctx, css, p, sim.N, sim.army.classes, sim.ucls, i => [
+  drawUnits(ctx, css, p, sim.N, sim.army.classes, sim.ucls, i => t === 1 ? [view.ux[i], view.uy[i]] : [
     fromX[i] + (sim.ux[i] - fromX[i]) * t,
     fromY[i] + (sim.uy[i] - fromY[i]) * t,
   ]);
@@ -171,7 +189,8 @@ canvas.addEventListener('pointerup', e => {
   const [x, y] = toWorld(e);
   const fx = x - drag.x, fy = y - drag.y;
   const long = Math.hypot(fx, fy) > CELL;
-  sim.order(drag.x, drag.y, long ? fx : 0, long ? fy : 0);
+  trip.change([drag.x, drag.y, long ? fx : 0, long ? fy : 0]);
+  sync();
   drag = null;
 });
 canvas.addEventListener('lostpointercapture', e => {
@@ -183,22 +202,30 @@ resize();
 // Take the controls' values once the page is shown: a browser restoring the form (after Back, or on reload) puts the
 // saved values in place by then, some only after `load`, and fires no change event for them
 addEventListener('pageshow', () => {
-  sim.setFormation(formation.value as FormationShape);
-  settle();
   if (loaded.id !== preset.value) loadMap();
+  else if (trip.shape !== formation.value) trip.change(formation.value as FormationShape);
+  sync();
 });
-let last = performance.now(), acc = 0;
 function frame(now: number): void {
-  acc += Math.min(now - last, 250);
-  last = now;
-  while (acc >= STEP_MS) {
+  if (trip.busy) {
+    // Even a jump through a long run must leave the controls responsive.
+    const until = performance.now() + 12;
+    for (let n = 0; n < 60 && trip.busy && performance.now() < until; n++) trip.advance();
     settle();
-    sim.step();
-    acc -= STEP_MS;
+    acc = 0;
+  } else if (trip.playing) {
+    // Speed changes how many fixed steps we show per second. Limit catch-up after a suspended tab.
+    const elapsed = Math.min(Math.max(0, now - last), 250);
+    acc += Math.min(elapsed * Number(speed.value), 12 * STEP_MS);
+    while (acc >= STEP_MS && trip.playing) {
+      settle();
+      trip.advance();
+      acc -= STEP_MS;
+    }
   }
-  // The units are drawn up to one step behind the simulation, between its last two steps as far as the time left
-  // over has come, so they move evenly on a screen of any refresh rate rather than in the simulation's 30 Hz steps
-  draw(acc / STEP_MS, now);
+  last = now;
+  updateControls();
+  draw(trip.playing && !trip.busy ? acc / STEP_MS : 1);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -10,7 +10,7 @@ import {
   type FlowField, type FormationShape, type March, type MarchRules, type Motion, type MotionRules, type MoveGroup,
 } from '@pocketrts/grid';
 import { ARMY, type Army, type UnitClass } from './armies.js';
-import { CELL, map as demoMap, paintMap, SPAWN, type GridMap, type MapPreset } from './map.js';
+import { CELL, map as demoMap, paintMap, presetStart, type GridMap, type MapPreset } from './map.js';
 
 /** Seconds per step. Speeds are world units per second, as the package wants them. */
 export const DT = 1 / 30;
@@ -30,7 +30,7 @@ export type Sim = ReturnType<typeof createSim>;
  * demo runs one of its army on its own map (`sim`), the scenario lab one per scenario run. Call `loadMap` before
  * anything else: it lays the map out and declares the army's units.
  */
-export function createSim(map: GridMap, army: Army) {
+export function createSim(map: GridMap, army: Army, march: MarchRules = RULES, together = true) {
   const { w: W, h: H, block, cost, flat, mud, cellAt, center } = map;
 
   const rules = { canStep: () => true, canStepDiag: (a: number, b: number) => cornerFree(block, W, a, b) };
@@ -65,18 +65,20 @@ export function createSim(map: GridMap, army: Army) {
 
   /** Whether a column is on its way: alive, and not arrived unless it is winding up. */
   const live = (g: March): boolean => g.alive && (!g.arrived || g.tail);
-  /** The army's columns on their way right now: one, or one per body of units where it stood apart when ordered. */
+  /** The army travels together unless the scenario explicitly models separate bodies. */
   const columns = (): March[] => (group ? group.columns.filter(live) : []);
   /** Whether the army is marching right now, as one column or several. */
   const marching = (): boolean => columns().length > 0;
 
   /** New flow-field cache and ground, and the army declared to the package afresh, standing where it stands. */
   function newMotion(): void {
+    // A new army starts a new simulation. Periodic motion updates must not depend on a previous run's length.
+    tick = 0;
     // Layer 0 is the ground the army walks; layer 1 is the same map at one cost everywhere, for measuring ways
     ff = new FlowFields(W, H, [{ cost, ...rules }, { cost: flat, ...rules }], { budget: BUDGET });
     ground = new GridGround({ w: W, h: H, cellSize: CELL, block, fields: ff, speed: (c: number) => (mud[c] ? MUD_SPEED : 1) });
     ground.tick = tick;
-    mo = createMotion({ capacity: N, grounds: () => ground, rules: RULES, moves: MOVES, x: ux, y: uy, vx: uvx, vy: uvy });
+    mo = createMotion({ capacity: N, grounds: () => ground, rules: march, moves: MOVES, x: ux, y: uy, vx: uvx, vy: uvy });
     for (let i = 0; i < N; i++) addUnit(mo, { ...units[i], x: ux[i], y: uy[i] });
     group = null;
     spotsDirty = false;
@@ -116,7 +118,7 @@ export function createSim(map: GridMap, army: Army) {
   /** Start over on a preset map, with the army standing in formation at its starting place, facing east, and no order. */
   function loadMap(preset: MapPreset): void {
     paintMap(map, preset);
-    const [x, y] = preset.start ?? [(SPAWN[0] + SPAWN[2] + 1) / 2, (SPAWN[1] + SPAWN[3] + 1) / 2];
+    const [x, y] = presetStart(preset);
     standX = x * CELL;
     standY = y * CELL;
     standAtStart();
@@ -153,7 +155,11 @@ export function createSim(map: GridMap, army: Army) {
    */
   function order(x: number, y: number, fx: number, fy: number): void {
     ground.tick = tick;
-    const G = orderMove(mo, ALL, { x, y, fx, fy, shape: formationShape(shape, army.scale) });
+    // Before the first order the spots are the starting formation, even when a game
+    // has scattered its units inside that same footprint.
+    const scattered = !group && ALL.some(i => Math.hypot(ux[i] - mo.spotX[i], uy[i] - mo.spotY[i]) > units[i].radius);
+    const assembly = !together ? undefined : scattered ? 'gather' : 'formed';
+    const G = orderMove(mo, ALL, { x, y, fx, fy, assembly, shape: formationShape(shape, army.scale) });
     if (!G) return;
     group = G;
     orderX = x;
@@ -257,8 +263,16 @@ export function createSim(map: GridMap, army: Army) {
     ways = way.dirs;
     ff.fields.delete(key);
     wayLength.fill(-1);
-    const fit = fitFormation({ sx: group!.rawX, sy: group!.rawY }, units, group!.destX, group!.destY, group!.fx, group!.fy, fits,
-      { gap: formationShape(shape, army.scale).gap, walk, ring: Math.max(group!.width, group!.depth), body: (x, y, r) => bodyClear(ground, x, y, r) });
+    const g = group!;
+    const place = (gap: number) => fitFormation({ sx: g.rawX, sy: g.rawY }, units, g.destX, g.destY, g.fx, g.fy, fits,
+      { gap, walk, ring: Math.max(g.width, g.depth), body: (x, y, r) => bodyClear(ground, x, y, r) });
+    let fit = place(formationShape(shape, army.scale).gap);
+    // A loose army may fill two adjacent corridors separated by a long wall.
+    // Spend its extra spacing only if everyone can then stand on the goal side.
+    if (shape === 'loose' && fit.sx.some((x, i) => !fits(x, fit.sy[i]))) {
+      const close = place(formationShape('line', army.scale).gap);
+      if (!close.left && close.sx.every((x, i) => fits(x, close.sy[i]))) fit = close;
+    }
     for (let i = 0; i < N; i++) {
       // No place within reach (the goal is walled in with part of the army): its spot is where it stands now
       const none = Number.isNaN(fit.sx[i]);

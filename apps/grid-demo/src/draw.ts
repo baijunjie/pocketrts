@@ -16,16 +16,29 @@ export const drawPalette = (isDark: boolean): Palette => isDark ? dark : light;
 /** The trail and both edges of the occupied band as three x, y pairs per sample, from probe to rear. */
 export function routeBand(g: March, rules: MarchRules): Float32Array {
   const out: number[] = [];
-  for (let b = 0; b <= g.rear; b += rules.trailStep) {
+  const launch = g.departure;
+  const travel = launch ? Math.max(0, g.odo - g.lead - launch.start) : 0;
+  const rear = launch ? g.rear + (g.lead - g.rowA[g.rows - 1] - g.rear) * Math.max(0, 1 - travel / launch.length) : g.rear;
+  for (let b = 0; b <= rear; b += rules.trailStep) {
     marchTrailAt(g, rules, b);
     const L = TP.L, R = TP.R;
     const half = Math.min(g.width, L + R) / 2;
     const lo = half - L, hi = R - half;
     const mid = lo > hi ? (R - L) / 2 : lo > 0 ? lo : hi < 0 ? hi : 0;
-    out.push(TP.x, TP.y);
+    // Show the same open frontage as the departing ranks. Taper the
+    // unoccupied stretch ahead of them into the measured trail.
+    const ahead = g.lead - b;
+    const blend = launch ? Math.max(0, 1 - (travel + Math.max(0, ahead)) / launch.length) : 0;
+    const cx = launch ? launch.x + launch.hx * (travel + ahead) : TP.x;
+    const cy = launch ? launch.y + launch.hy * (travel + ahead) : TP.y;
+    out.push(TP.x + blend * (cx - TP.x), TP.y + blend * (cy - TP.y));
     for (const side of [-1, 1]) {
       const d = mid + side * half;
-      out.push(TP.x + (d < 0 ? TP.llx : TP.lx) * d, TP.y + (d < 0 ? TP.lly : TP.ly) * d);
+      const x = TP.x + (d < 0 ? TP.llx : TP.lx) * d, y = TP.y + (d < 0 ? TP.lly : TP.ly) * d;
+      if (launch && blend) {
+        const off = side * launch.scale * g.width / 2;
+        out.push(x + blend * (cx - launch.hy * off - x), y + blend * (cy + launch.hx * off - y));
+      } else out.push(x, y);
     }
   }
   return Float32Array.from(out);

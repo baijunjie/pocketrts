@@ -12,12 +12,13 @@
 import { dmath } from '@pocketrts/determinism';
 import { nearestCell } from './cells.js';
 import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
+import { occupiedSection, type Passage } from './motionPassage.js';
 import type { FlowField } from './flowfield.js';
 import type { Formation } from './formation.js';
 import { flowOrder, marchDepth, rankBehind, runBehind, slowRun } from './marchFlow.js';
 import { layout } from './marchLayout.js';
-import { BESIDE, besideWalk, forgetMarch, porousWalk } from './marchChoke.js';
-import { HOLES, TP, TRAIL, TRAIL_MAX, addPoint, cutAhead, layTrail, nearCell, routeCut, trailAt, usable, widthAt } from './marchTrail.js';
+import { BESIDE, besideWalk, forgetMarch, passageWidth, porousWalk } from './marchChoke.js';
+import { HOLES, TP, TRAIL, TRAIL_MAX, addPoint, approachRange, cutAhead, fileAlignment, layTrail, nearCell, routeCut, trailAt, usable, widthAt, wings } from './marchTrail.js';
 import {
   MEMBER_ENGAGED, MEMBER_FREE, MEMBER_OPPOSED, MEMBER_OUT, type March, type MarchGround, type MarchMembers, type MarchRules,
 } from './marchTypes.js';
@@ -180,10 +181,10 @@ export function createMarch(marches: March[], gr: MarchGround, M: MarchRules, or
   Object.assign(g, {
     alive: true, layer, destX, destY, destCell,
     speed, hold, engaged: 0, free: 0, cEngaged: 0, cFree: 0, cOpposed: 0, fx, fy, arrived: false, blocked: false, loose: false, opposedT: 0, n,
-    cnt: 0, sx: 0, sy: 0, cap, width, wide, depth, open: wide + big, ahead, rows, runs: 0, blocks: 0, tail: false, gather: false,
+    cnt: 0, sx: 0, sy: 0, cap, width, turnWidth: undefined, departure: undefined, wide, depth, open: wide + big, ahead, rows, runs: 0, blocks: 0, tail: false, gather: false,
     // The column stands in its formation over the last stretch before the goal, as deep as the formation
     deploy: depth + M.trailStep,
-    laid: false, rear: 0, vMax: 0, squeeze: 1, flow: speed, flowAlong: speed, probeIn: 0, pace: 0, drawn: 0, ease: Infinity, cEase: Infinity,
+    laid: false, rear: 0, vMax: 0, squeeze: 1, flow: speed, flowAlong: speed, probeIn: 0, pace: 0, drawn: 0, ease: Infinity, cEase: Infinity, split: false, splitLag: undefined,
   });
   flowOrder(g);
   // (each run as fast as its slowest member: the unit classes of a rank may differ)
@@ -243,11 +244,23 @@ function gatherAt(gr: MarchGround, g: March, M: MarchRules, f: Formation, at: re
   anchor(gr, g, M, cx, cy, false, -1, 0, true);
   // Per member, how far it stands from its place, as a vector: moving the column by (dx, dy) leaves it that less
   const qx = new Float64Array(n), qy = new Float64Array(n);
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (let m = 0; m < n; m++) {
     const i = g.rowStart[f.row[m]] + f.col[m];
     qx[m] = at[m].x - g.mX[i];
     qy[m] = at[m].y - g.mY[i];
+  }
+  const [dx, dy] = gatherOffset(qx, qy, f.speed);
+  anchor(gr, g, M, cx + dx, cy + dy, false, -1, 0, true);
+  g.gather = true;
+  return true;
+}
+
+/** Translate the assigned places to minimize the last arrival time.
+ * The slowest members constrain the shift most strongly. */
+export function gatherOffset(qx: Float64Array, qy: Float64Array, speed: ArrayLike<number>): [number, number] {
+  const n = qx.length;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let m = 0; m < n; m++) {
     if (qx[m] < x0) x0 = qx[m];
     if (qx[m] > x1) x1 = qx[m];
     if (qy[m] < y0) y0 = qy[m];
@@ -257,7 +270,7 @@ function gatherAt(gr: MarchGround, g: March, M: MarchRules, f: Formation, at: re
   const time = (dx: number, dy: number): number => {
     let t = 0;
     for (let m = 0; m < n; m++) {
-      const ex = qx[m] - dx, ey = qy[m] - dy, s = f.speed[m], q = (ex * ex + ey * ey) / (s * s);
+      const ex = qx[m] - dx, ey = qy[m] - dy, s = speed[m], q = (ex * ex + ey * ey) / (s * s);
       if (q > t) t = q;
     }
     return t;
@@ -281,9 +294,7 @@ function gatherAt(gr: MarchGround, g: March, M: MarchRules, f: Formation, at: re
   }
   const dx = (a + b) / 2;
   down(dx);
-  anchor(gr, g, M, cx + dx, cy + bestY, false, -1, 0, true);
-  g.gather = true;
-  return true;
+  return [dx, bestY];
 }
 
 /**
@@ -296,22 +307,83 @@ function foldsUp(g: March, deep: number, dl: number): boolean {
 }
 
 /**
+ * A broad rank cannot steer across both legs of a hairpin. Walk two points along the field,
+ * two approach lengths apart. If the route doubles back across a wall into a confined leg,
+ * use just the local approach for steering and fold the files by the room along the trail.
+ * Only checked when choosing a route, never by each rank or on each step.
+ */
+function returnSpan(gr: MarchGround, g: March, M: MarchRules, f: FlowField, start: number): number | undefined {
+  const span = approachRange(M, g.width), T = gr.cellSize;
+  if (span <= 0 || span >= g.width || g.width < g.wide) return;
+  let rear = start, front = start, length = 0;
+  for (let i = 0; i < f.dirs.length; i++) {
+    const dir = f.dirs[front];
+    if (dir >= DIR_HERE) break;
+    front += DIRX[dir] + DIRY[dir] * gr.w;
+    length += dir & 1 ? Math.SQRT2 * T : T;
+    if (length < 2 * span) continue;
+    while (rear !== front) {
+      const back = f.dirs[rear], step = back & 1 ? Math.SQRT2 * T : T;
+      if (length - step < 2 * span) break;
+      rear += DIRX[back] + DIRY[back] * gr.w;
+      length -= step;
+    }
+    const x = front % gr.w, y = Math.floor(front / gr.w);
+    const rx = rear % gr.w, ry = Math.floor(rear / gr.w);
+    // On a semicircle the chord is 2/pi of the walk. Allow for the cell corners.
+    if (dmath.hypot(x - rx, y - ry) * T <= length * 2 / Math.PI + T
+      && gr.lineBlocked((rx + 0.5) * T, (ry + 0.5) * T, (x + 0.5) * T, (y + 0.5) * T)
+      && passageWidth(gr, x, y, g.width) <= span) return span;
+  }
+}
+
+/**
  * How long the way from (x, y) to the goal is, as far as `foldsUp` asks: the straight line (`dl`) where nothing
  * stands in it, else the route's length, followed no further than `enough`.
  */
 function wayLength(gr: MarchGround, g: March, x: number, y: number, dl: number, enough: number): number {
   if (dl > enough || !gr.lineBlocked(x, y, g.destX, g.destY)) return dl;
-  const f = gr.field(g.destCell), T = gr.cellSize;
+  const f = gr.field(g.destCell);
   // (a route still being searched is finished on the spot, as for a new route)
   if (f.pending) gr.finish(f);
-  let c = gr.cellAt(x, y), len = 0;
-  while (len <= enough) {
+  return Math.max(dl, fieldLength(gr, f, gr.cellAt(x, y), enough));
+}
+
+function fieldLength(gr: MarchGround, f: FlowField, c: number, enough: number): number {
+  const T = gr.cellSize;
+  let len = 0;
+  for (let i = 0; i < f.dirs.length && len <= enough; i++) {
     const dir = f.dirs[c];
     if (dir === DIR_NONE || dir === DIR_HERE) break;
     len += DIRX[dir] !== 0 && DIRY[dir] !== 0 ? T * Math.SQRT2 : T;
     c += DIRX[dir] + DIRY[dir] * gr.w;
   }
-  return len > dl ? len : dl;
+  return len;
+}
+
+/** A column straddling a hairpin faces both ways. A return order shortens
+ * the walk from the rear by most of the occupied length, even when the
+ * goal lies ahead of the front in screen coordinates. */
+export function returnTrail(gr: MarchGround, g: March, M: MarchRules, cell: number) {
+  if (!g.turnWidth || g.rear - g.lead < g.turnWidth) return;
+  trailAt(g, M, g.rear);
+  if (!gr.standable(TP.x, TP.y) || !gr.lineBlocked(g.x, g.y, TP.x, TP.y)) return;
+  const rear = gr.cellAt(TP.x, TP.y), front = gr.cellAt(g.x, g.y);
+  const field = gr.field(cell);
+  if (field.pending) gr.finish(field);
+  if (field.dirs[rear] === DIR_NONE || field.dirs[front] === DIR_NONE) return;
+  const ahead = fieldLength(gr, field, front, Infinity);
+  const behind = fieldLength(gr, field, rear, ahead);
+  if (ahead - behind <= (g.rear - g.lead) / 2) return;
+  // Record both legs before the caller recycles the march. The last
+  // ranks may still need the bend after the new front is in place.
+  const points = occupiedTrail(gr, g, M);
+  if (points.length < 2 || points.length * M.trailStep < g.rear - g.lead) return;
+  for (const p of points) {
+    p.hx = -p.hx;
+    p.hy = -p.hy;
+  }
+  return { points: points.reverse(), width: g.turnWidth };
 }
 
 /**
@@ -339,7 +411,8 @@ function headOn(g: March, u: number, ahead: number, behind: number): number {
  * @param on The front rank's place is put this much further on along the route (see `headOn`).
  * @param mid With `front` false, (x, y) is the column's middle whatever its ranks' speeds (see `gatherAt`).
  */
-function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, front: boolean, at = -1, on = 0, mid = false): void {
+export function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, front: boolean, at = -1, on = 0, mid = false): void {
+  g.departure = undefined;
   // The front rank must not start where nobody can stand
   const c0 = gr.cellAt(x, y);
   if (gr.probeBlocked?.(x, y, x, y) ?? gr.solid(c0)) {
@@ -348,12 +421,15 @@ function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, 
     y = (((c / gr.w) | 0) + 0.5) * gr.cellSize;
   }
   const dx = g.destX - x, dy = g.destY - y, dl = dmath.hypot(dx, dy) || 1;
-  let hx = dx / dl, hy = dy / dl;
+  if (!front) g.turnWidth = undefined;
+  // At the destination the order's facing is the only remaining direction.
+  let hx = dx || dy ? dx / dl : g.fx, hy = dx || dy ? dy / dl : g.fy;
   if (gr.lineBlocked(x, y, g.destX, g.destY)) {
     // The route does not set off straight for the goal: face the furthest point in sight along it. A route still
     // being searched is finished on the spot, as for a new route
     const f = gr.field(g.destCell);
     if (f.pending) gr.finish(f);
+    g.turnWidth ??= returnSpan(gr, g, M, f, gr.cellAt(x, y));
     if (lookAhead(gr, g, M, f, gr.cellAt(x, y), x, y, false)) {
       const ax = AIM.x - x, ay = AIM.y - y, al = dmath.hypot(ax, ay);
       if (al > 1e-6) {
@@ -419,6 +495,36 @@ function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, 
 }
 
 /**
+ * A bend can put the centre of the laid-out ranks well away from the pivot.
+ * Correct the origin by that error, retaining the closest walkable layout
+ * if a wall or the end of the route prevents a centred turn.
+ */
+export function centreRanks(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, cx: number, cy: number) {
+  let best = Infinity, bx = x, by = y;
+  const n = g.rowStart[g.rows];
+  for (let pass = 0; pass < 4; pass++) {
+    let sx = 0, sy = 0;
+    for (let j = 0; j < n; j++) {
+      sx += g.mX[j];
+      sy += g.mY[j];
+    }
+    const dx = cx - sx / n, dy = cy - sy / n, error = dx * dx + dy * dy;
+    if (error >= best) {
+      anchor(gr, g, M, bx, by, false);
+      return { x: bx, y: by };
+    }
+    if (error < M.scale * M.scale || pass === 3 || gr.lineBlocked(x, y, x + dx, y + dy)) break;
+    best = error;
+    bx = x;
+    by = y;
+    x += dx;
+    y += dy;
+    anchor(gr, g, M, x, y, false);
+  }
+  return { x, y };
+}
+
+/**
  * Turn a marching group onto a new route (the same members ordered elsewhere). For a march still on its way: one
  * that has arrived or is winding up is not asked.
  *
@@ -438,29 +544,7 @@ function anchor(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, 
  */
 export function rerouteMarch(gr: MarchGround, g: March, M: MarchRules, destX: number, destY: number, destCell: number,
   hold: boolean, fx: number, fy: number): boolean {
-  const field = gr.lineBlocked(g.x, g.y, destX, destY) ? gr.field(destCell) : null;
-  // A route still being searched is finished on the spot: judging by the straight line alone would take a route that
-  // leads back round an obstacle for one that needs no turning back
-  if (field?.pending) gr.finish(field);
-  Object.assign(g, { destX, destY, destCell, field, hold, fx, fy });
-  let ax = destX, ay = destY;
-  if (field && lookAhead(gr, g, M, field, gr.cellAt(g.x, g.y), g.x, g.y)) {
-    ax = AIM.x;
-    ay = AIM.y;
-  }
-  const hl = dmath.hypot(g.hx, g.hy) || 1, wx = ax - g.x, wy = ay - g.y, wl = dmath.hypot(wx, wy);
-  // A route that leads on from the front rank is wheeled onto whatever the column behind is like (it may stand round
-  // a bend, its middle well off the front rank's heading). Otherwise it is judged from the middle of the column: a
-  // long column ordered to its side has as far to wheel from either end, and judged from its front rank alone it
-  // would count as ordered behind it for a goal square to its middle
-  let cos = 1;
-  if (wl > 1e-6 && (wx * g.hx + wy * g.hy) / (wl * hl) < M.pivotCos) {
-    trailAt(g, M, g.rear);
-    ax -= (g.x + TP.x) / 2;
-    ay -= (g.y + TP.y) / 2;
-    const al = dmath.hypot(ax, ay);
-    if (al > 1e-6) cos = (ax * g.hx + ay * g.hy) / (al * hl);
-  }
+  const cos = newBearing(gr, g, M, destX, destY, destCell, hold, fx, fy);
   if (cos < M.reverseCos) {
     // Ordered behind it: the front rank turns round and leads on at once (its place a stretch ahead of it, see
     // `headOn`), and the column is laid out behind it afresh, on the far side of it from the goal. Every other rank stands between the front rank and the
@@ -497,11 +581,143 @@ export function rerouteMarch(gr: MarchGround, g: March, M: MarchRules, destX: nu
     g.pace = pace;
     return false;
   }
+  steerOntoRoute(gr, g, M);
+  return false;
+}
+
+/** The occupied centre line, front first. Copy geometry only. The new
+ * ranks need their own measurements of available width and file spacing. */
+export function occupiedTrail(gr: MarchGround, g: March, M: MarchRules) {
+  const points = [];
+  for (let b = g.lead; b <= g.rear + M.trailStep; b += M.trailStep) {
+    trailAt(g, M, b);
+    const prev = points[points.length - 1];
+    if (!gr.standable(TP.x, TP.y) || (prev && gr.lineBlocked(prev.x, prev.y, TP.x, TP.y))) break;
+    points.push({ x: TP.x, y: TP.y, hx: TP.hx, hy: TP.hy });
+  }
+  return points;
+}
+
+/** Lay new ranks on the ground already occupied. Shorter ranks close
+ * up from behind. A longer formation extends ahead, sparing the
+ * last files a walk back through the entrance they have just cleared. */
+export function reformOnTrail(gr: MarchGround, g: March, M: MarchRules, points: ReturnType<typeof occupiedTrail>, passages: Passage[],
+  returnWidth?: number): void {
+  // The new route starts beyond the bend, but the ranks are still in it.
+  g.turnWidth ??= returnWidth;
+  const last = points[points.length - 1];
+  layTrail(g, M, last.x, last.y, last.hx, last.hy, g.odoWide !== -Infinity);
+  Object.assign(g, {
+    odo: 0, laidOdo: 0, px: last.x, py: last.y, head: 0, rec: 0,
+    lead: 0, pDone: false, pBarred: false, narrowB: Infinity, endB: Infinity, laid: false,
+    field: gr.lineBlocked(points[0].x, points[0].y, g.destX, g.destY) ? gr.field(g.destCell) : null,
+  });
+  for (let j = points.length - 2; j >= 0; j--) {
+    const p = points[j];
+    g.phx = p.hx;
+    g.phy = p.hy;
+    advance(gr, g, M, p.x, p.y, true, passages);
+  }
+  const extra = Math.max(0, g.depth - g.lead);
+  g.lead = 0;
+  usable(g, M);
+  probeMove(gr, g, M, g.ahead + extra);
+  g.lead = Math.max(0, g.lead - extra);
+  placeFront(g, M);
+  layout(g, M, 0);
+  // The actual file depth includes the queue at each narrowing.
+  // Share the extra length between the front and the rear. Extending
+  // by the full amount can put the lead rank at the destination.
+  // When exchanging ends, centre the new ranks on the half of the
+  // occupied trail nearest the slow rear. Keep the entire measured
+  // trail behind them so the queue cannot extend straight through a wall.
+  const back = returnWidth ? (points.length - 1) * M.trailStep / 2 : 0;
+  const extension = (g.rear - g.odo + back) / 2;
+  if (extension > M.trailStep) {
+    if (!g.pDone) probeMove(gr, g, M, extension);
+    g.lead = Math.max(0, g.lead - extension);
+    placeFront(g, M);
+    g.laid = false;
+    layout(g, M, 0);
+  }
+}
+
+/** Keep the occupied trail only for an onward order. The caller replaces
+ * the march around the members themselves when the ranks need to reform. */
+export function continueMarch(gr: MarchGround, g: March, M: MarchRules, destX: number, destY: number, destCell: number,
+  hold: boolean, fx: number, fy: number, crossing = false): boolean {
+  if (newBearing(gr, g, M, destX, destY, destCell, hold, fx, fy) < M.pivotCos && !crossing) return false;
+  steerOntoRoute(gr, g, M);
+  return true;
+}
+
+function steerOntoRoute(gr: MarchGround, g: March, M: MarchRules): void {
   cutAhead(gr, g, M);
   probeMove(gr, g, M, g.ahead);
   placeFront(g, M);
-  layout(g, M, 0);
-  return false;
+  if (g.turnWidth && g.laid && !g.tail) {
+    // Changing the remaining route moves the probe, not the people already
+    // in the turn. Rebase their trail distances and let the next ordinary
+    // step ease them into the new spacing without walking back.
+    const shift = g.odo - g.laidOdo;
+    for (let i = 0; i < g.rowStart[g.rows]; i++) g.mB[i] += shift;
+    g.rear += shift;
+    g.laidOdo = g.odo;
+  } else layout(g, M, 0);
+}
+
+/** A click beyond a corner can still lead forward out of the current
+ * street. Test the first leg without changing the standing order. */
+export function continuesAhead(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, cell: number): boolean {
+  if (g.destX === x && g.destY === y) return true;
+  return newBearing(gr, { ...g }, M, x, y, cell, g.hold, g.fx, g.fy) >= M.pivotCos;
+}
+
+/** Install the destination and measure the first visible leg relative to this column. */
+function newBearing(gr: MarchGround, g: March, M: MarchRules, destX: number, destY: number, destCell: number,
+  hold: boolean, fx: number, fy: number): number {
+  const field = gr.lineBlocked(g.x, g.y, destX, destY) ? gr.field(destCell) : null;
+  // A route still being searched is finished on the spot: judging by the straight line alone would take a route that
+  // leads back round an obstacle for one that needs no turning back
+  if (field?.pending) gr.finish(field);
+  Object.assign(g, { destX, destY, destCell, field, hold, fx, fy });
+  // A new goal need not be round the bend any more while the rear is still in it.
+  const span = field ? returnSpan(gr, g, M, field, gr.cellAt(g.x, g.y)) : undefined;
+  if (g.turnWidth && !span) {
+    trailAt(g, M, g.rear);
+    if (!gr.lineBlocked(TP.x, TP.y, g.x, g.y)) g.turnWidth = undefined;
+  } else g.turnWidth = span;
+  let ax = destX, ay = destY;
+  if (field && lookAhead(gr, g, M, field, gr.cellAt(g.x, g.y), g.x, g.y)) {
+    ax = AIM.x;
+    ay = AIM.y;
+  }
+  const hl = dmath.hypot(g.hx, g.hy) || 1, wx = ax - g.x, wy = ay - g.y, wl = dmath.hypot(wx, wy);
+  // A route that leads on from the front rank is wheeled onto whatever the column behind is like (it may stand round
+  // a bend, its middle well off the front rank's heading). Otherwise it is judged from the middle of the column: a
+  // long column ordered to its side has as far to wheel from either end, and judged from its front rank alone it
+  // would count as ordered behind it for a goal square to its middle
+  let cos = 1;
+  if (wl > 1e-6 && (wx * g.hx + wy * g.hy) / (wl * hl) < M.pivotCos) {
+    // The front can already see down the next leg while it still faces across
+    // the bend. Compare the new way with the turn it was about to take.
+    if (field && g.turnWidth && g.lead > M.trailStep) {
+      trailAt(g, M, Math.max(0, g.lead - Math.min(g.turnWidth, wl)));
+      const dx = TP.x - g.x, dy = TP.y - g.y, along = dmath.hypot(dx, dy);
+      if (along > 0 && wx * dx + wy * dy >= M.pivotCos * wl * along) return 1;
+    }
+    // A waypoint behind the front can still be ahead of the middle.
+    // Read the route again from the middle of the occupied trail.
+    trailAt(g, M, (g.lead + g.rear) / 2);
+    const mx = TP.x, my = TP.y;
+    const via = field && gr.lineBlocked(mx, my, destX, destY)
+      && lookAhead(gr, g, M, field, gr.cellAt(mx, my), mx, my);
+    ax = (via ? AIM.x : destX) - mx;
+    ay = (via ? AIM.y : destY) - my;
+    const al = dmath.hypot(ax, ay);
+    if (al > 1e-6) cos = (ax * g.hx + ay * g.hy) / (al * hl);
+  }
+  return cos;
 }
 
 /** The front rank's position and heading: the point of the trail `lead` behind the probe. */
@@ -515,7 +731,7 @@ function placeFront(g: March, M: MarchRules): void {
 
 /** How far along the route the probe looks. */
 function lookDist(g: March, M: MarchRules): number {
-  return Math.max(M.lookMin, g.width * M.lookK);
+  return Math.max(M.lookMin, (g.turnWidth ?? g.width) * M.lookK);
 }
 
 /** The most cells of the flow field a look of `look` walks: a route that winds is longer than it reaches. */
@@ -528,7 +744,7 @@ const AIM = { x: 0, y: 0, n: 0 };
 
 /** The width of the way at the probe as far as it is known: the width across the route at the newest trail point where that is less than the column's. The probe keeps to what was measured across its route; the ranks behind use the room along their own lines. */
 function wayAt(g: March, M: MarchRules): number {
-  return Math.min(g.width, widthAt(g, M, 0, true));
+  return Math.min(g.turnWidth ?? g.width, widthAt(g, M, 0, true));
 }
 
 /**
@@ -543,7 +759,7 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
   const mw = gr.w, T = gr.cellSize;
   const look = lookDist(g, M);
   const max = lookCells(look, T);
-  const side = (laid ? wayAt(g, M) : g.width) / 4;
+  const side = (laid ? wayAt(g, M) : g.turnWidth ?? g.width) / 4;
   let c = cell, ok = false, wide = false;
   // A real passage can overlap a blocked cell with no flow direction. Rejoin the field through a visible
   // neighbour; its centre remains the aim if the following bend hides every point further down the route.
@@ -577,7 +793,7 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
     if (gr.crossSection) {
       const d = dir & 1 ? Math.SQRT1_2 : 1;
       const section = gr.crossSection(px, py, DIRX[dir] * d, DIRY[dir] * d);
-      if (section && section.negative + section.positive < g.width * M.narrow) {
+      if (section && section.negative + section.positive < (g.turnWidth ?? g.width) * M.narrow) {
         const offset = (section.positive - section.negative) / 2;
         const mx = px + section.axisX * offset, my = py + section.axisY * offset;
         if (!gr.lineBlocked(x, y, mx, my)) {
@@ -620,17 +836,18 @@ const FACE_TOL = 0.25;
  * where the route keeps within `FACE_TOL` of the column's width of a straight line for
  * further than the point in sight (as far as the look-ahead distance, in sight or not), the ranks face along that
  * line instead and sidestep the rest: no further off the walk than they sidestep (`slide`), and only where that
- * turns the heading less than facing the point in sight would, so the column never turns ahead of its walk.
+ * turns the heading less than facing the point in sight would. A rank still in its files can also keep its bearing within
+ * the directions left open by the route, even when the last point of the route is already in sight.
  * @param near How many cells along the flow field the point in sight lies (`AIM.n`; 0 when there is none).
  * @param aimDist While forming up, the distance to the point in sight: no heading is set yet, and the line counts
- *   only when that point is nearer than the route may stray. Negative on the march.
+ *   for the first choice of bearing only when that point is nearer than the route may stray. Negative on the march.
  */
 function faceAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell: number, x: number, y: number, ha: number, wa: number, near: number, aimDist = -1): number {
   const mw = gr.w, T = gr.cellSize;
   const look = lookDist(g, M);
   const max = lookCells(look, T);
   // Never under a cell: the flow field's own staircase is not a bend
-  const tol = Math.max(T, g.width * FACE_TOL);
+  const span = g.turnWidth ?? g.width, tol = Math.max(T, span * FACE_TOL);
   // The directions still open, as angles from `ref` (the direction of the first cell further off than `tol`): every
   // cell passed leaves only those that pass within `tol` of it
   let c = cell, ref = 0, face = 0, n = 0, has = false, lo = -Math.PI, hi = Math.PI;
@@ -659,13 +876,30 @@ function faceAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
     }
     if (dir === DIR_HERE) break;
   }
-  if (!has || n <= near || aimDist > tol) return wa;
-  let fa = turnTo(ref + face - ha);
-  if (aimDist >= 0 || Math.abs(fa) < Math.abs(wa)) {
-    fa -= wa;
-    return wa + (fa > M.slide ? M.slide : fa < -M.slide ? -M.slide : fa);
+  if (!has) return wa;
+  let da = wa;
+  const fa = turnTo(ref + face - ha);
+  if (n > near && aimDist <= tol && (aimDist >= 0 || Math.abs(fa) < Math.abs(wa))) {
+    da = wa + Math.max(-M.slide, Math.min(M.slide, fa - wa));
   }
-  return wa;
+  // Keep the bearing nearest the current heading inside the cone of visible cells. At departure,
+  // aim within half a cell of the goal. Wide wings and long files magnify small turns, but a
+  // compact body can wheel towards a visible opening within its own width. Only count the
+  // depth beyond that width, up to the frontage still marching abreast.
+  const reach = Math.min(span * fileAlignment(g), g.depth - span);
+  const wing = Math.max(wings(g, M), reach) / 2;
+  if (wing <= 0) return da;
+  let hold = ha;
+  if (aimDist >= 0) {
+    const goal = dmath.atan2(g.destY - y, g.destX - x);
+    const error = dmath.atan2(T / 2, dmath.hypot(g.destY - y, g.destX - x));
+    hold = goal + Math.max(-error, Math.min(error, turnTo(ha - goal)));
+  }
+  const offset = turnTo(hold - ref);
+  const keep = turnTo(hold - ha) + Math.min(hi, Math.max(lo, offset)) - offset;
+  const swing = dmath.atan2(wing, look);
+  const want = da + Math.max(-swing, Math.min(swing, turnTo(keep - da)));
+  return Math.max(wa - M.slide, Math.min(wa + M.slide, want));
 }
 
 /** The most the probe's walk is turned to keep clear of what it rounds (see `keepClear`), radians. */
@@ -682,8 +916,9 @@ const VEER = 1;
  * that would take the walk into an obstacle is not made.
  */
 function keepClear(gr: MarchGround, g: March, M: MarchRules, aim: number, tx: number, ty: number, dd: number): number {
-  const k = dd >= 2 * g.width ? 1 : dd <= g.width ? 0 : dd / g.width - 1;
-  const clear = (g.width / 2 + g.open - g.wide + M.chokePad + gr.cellSize / 2) * k;
+  const span = g.turnWidth ?? g.width;
+  const k = dd >= 2 * span ? 1 : dd <= span ? 0 : dd / span - 1;
+  const clear = (span / 2 + g.open - g.wide + M.chokePad + gr.cellSize / 2) * k;
   if (clear <= 0) return 0;
   const dx = tx - g.px, dy = ty - g.py, len = Math.sqrt(dx * dx + dy * dy);
   if (len < 1e-6) return 0;
@@ -728,7 +963,7 @@ const GENTLE = 0.15;
 /** The walk of `probeMove`, which then works out the usable widths of the trail once for the points it added. */
 function probeWalk(gr: MarchGround, g: March, M: MarchRules, dist: number): void {
   const mw = gr.w, T = gr.cellSize;
-  const sub = PROBE_SUB * M.scale;
+  const sub = PROBE_SUB * M.scale, approach = approachRange(M, g.width);
   while (dist > 1e-9) {
     const step = dist > sub ? sub : dist;
     dist -= step;
@@ -772,17 +1007,19 @@ function probeWalk(gr: MarchGround, g: March, M: MarchRules, dist: number): void
     // The walk is for the point aimed at, turned clear of what it rounds on the way there
     const aim = dmath.atan2(ty - g.py, tx - g.px), veer = keepClear(gr, g, M, aim, tx, ty, dd);
     const wa = turnTo(aim + veer - ha);
-    // The heading is for the route further on, as far as it runs straight
-    const da = f && dd >= g.width && veer === 0 ? faceAhead(gr, g, M, f, cell, g.px, g.py, ha, wa, near) : wa;
+    // Keep looking round bends until the final approach. A broad formation can span several bends or gates:
+    // using its whole width here turns even a small correction at a distant gate into a tight turn.
+    const approaching = dd < approach;
+    const da = f && !approaching && veer === 0 ? faceAhead(gr, g, M, f, cell, g.px, g.py, ha, wa, near) : wa;
     // Where there is room, as wide as the column needs to keep its width on the bend (half its width within
     // `bendShare` of the radius); where the way across the route is narrower, as tightly as it allows, and the column
     // narrows ahead of the bend
-    const fit = g.width / 2 / M.bendShare, room = widthAt(g, M, 0, true) / 2;
+    const fit = (g.turnWidth ?? g.width) / 2 / M.bendShare, room = widthAt(g, M, 0, true) / 2;
     // A slight turn is taken wider than that, up to as wide as the column needs: it swings the column out by a
     // fraction of the room only (`GENTLE` of it at most), and taken tight it would narrow the column for nothing,
     // where its lane lies to one side of the trail (beside a gate with another within its width) most of all
     const swing = 1 - dmath.cos(da), slight = swing > 1e-9 ? (GENTLE * room) / swing : Infinity;
-    const wide = fit < room ? fit : room, radius = dd < g.width ? M.turnR / 2 : Math.max(M.turnR, wide, slight < fit ? slight : fit);
+    const wide = fit < room ? fit : room, radius = approaching ? M.turnR / 2 : Math.max(M.turnR, wide, slight < fit ? slight : fit);
     const turn = step / radius;
     const na = ha + (da > turn ? turn : da < -turn ? -turn : da);
     g.phx = dmath.cos(na);
@@ -815,7 +1052,7 @@ function probeWalk(gr: MarchGround, g: March, M: MarchRules, dist: number): void
 }
 
 /** Move the probe to (nx, ny): the front rank falls that much further behind, and the stretch walked gets a trail point every `trailStep`, each with its narrow place measured when `measure` is set. */
-function advance(gr: MarchGround, g: March, M: MarchRules, nx: number, ny: number, measure: boolean): void {
+function advance(gr: MarchGround, g: March, M: MarchRules, nx: number, ny: number, measure: boolean, passages?: Passage[]): void {
   const st = M.trailStep, T = gr.cellSize;
   const ox = g.px, oy = g.py;
   const moved = dmath.hypot(nx - ox, ny - oy);
@@ -836,7 +1073,7 @@ function advance(gr: MarchGround, g: March, M: MarchRules, nx: number, ny: numbe
     // point on a cell border may fall into the neighbouring cell
     const ex = back < 0.5 ? nx : ox, ey = back < 0.5 ? ny : oy;
     g.rec -= st;
-    addPoint(gr, g, M, x, y, measure ? ((ey / T) | 0) * gr.w + ((ex / T) | 0) : -1, measure);
+    addPoint(gr, g, M, x, y, measure ? ((ey / T) | 0) * gr.w + ((ex / T) | 0) : -1, measure, passages && occupiedSection(passages, x, y));
     ADDED = true;
   }
 }
@@ -853,9 +1090,14 @@ function advance(gr: MarchGround, g: March, M: MarchRules, nx: number, ny: numbe
  * use their own speed only to come up with their places.
  */
 function paceWant(g: March, M: MarchRules): number {
-  // Within one width of the goal the probe turned as sharply as it took to reach the goal, and the places are going
+  // At a fork the layout can move many places at once as files merge.
+  // Use the ranks' measured delay instead of the fastest projected place.
+  if (g.splitLag !== undefined && !g.tail && !g.blocked && !g.loose && g.opposedT <= 0) {
+    return g.splitLag > 0 ? Math.max(0.1 * g.speed, g.speed - g.splitLag / M.closeUp) : g.speed;
+  }
+  // Within one width of the goal the ranks are already deploying. The places are going
   // over to their members' spots: a place's sweep round that turn does not count
-  const flow = g.pDone && g.lead < g.width ? g.flowAlong : g.flow;
+  const flow = g.pDone && g.lead < (g.turnWidth ?? g.width) ? g.flowAlong : g.flow;
   const top = flow < g.speed ? flow : g.speed;
   // Drawn out, the column closes up: the front rank goes slower by as much as the furthest place has fallen behind,
   // beyond half a row spacing (places trail the layout by a little on every bend), of what the pace covers in `closeUp`

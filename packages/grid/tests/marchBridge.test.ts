@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BridgeGame } from './bridge.js';
 import { rankSpan, rankSpeeds } from './helpers.js';
 
-describe('a column of 549 crossing an oblique bridge a seventh of its width', () => {
+describe('a column of 549 crossing an oblique bridge 3.1 cells wide', () => {
   it('keeps its ranks through the bridge mouths, where the trail passes cells that are solid on the grid', () => {
     // Every member as slow as the march: nobody can make up for a place that runs away from it
     const game = new BridgeGame(-44.12, -12, 6, false, {}, [0, 1, 2, 3].map(row => ({ row, radius: 7.2, speed: 33 }))).run(340);

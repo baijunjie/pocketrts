@@ -19,28 +19,42 @@
         <label>Map <select id="preset"></select></label>
         <label>Formation
           <select id="formation">
-            <option value="line" selected>Line</option>
+            <option value="column" selected>Column</option>
+            <option value="line">Line</option>
             <option value="wedge">Wedge</option>
             <option value="loose">Loose</option>
           </select>
         </label>
-        <div class="actions">
-          <button id="start" type="button"><span aria-hidden="true">▶</span> March</button>
-          <button id="reset" type="button"><span aria-hidden="true">↺</span> Start over</button>
-        </div>
+        <label>Speed
+          <select id="speed">
+            <option value="0.25">¼×</option>
+            <option value="0.5">½×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+            <option value="8">8×</option>
+          </select>
+        </label>
+        <button id="reset" type="button"><span aria-hidden="true">↺</span> Start over</button>
         <div class="overlays" role="group" aria-label="Show">
           <label><input type="checkbox" id="show-flow" /> Flow field</label>
           <label><input type="checkbox" id="show-route" checked /> Trail and band</label>
           <label><input type="checkbox" id="show-spots" checked /> Goal spots</label>
         </div>
       </div>
-      <p class="instructions" id="map-instructions">Click or tap the map to give an order. Drag to set the facing, or press March to head for the suggested goal.</p>
+      <p class="instructions" id="map-instructions">Click or tap a destination to march. Drag from the destination to set the facing.</p>
+      <div class="replay">
+        <button id="playback" type="button" disabled>Pause</button>
+        <input id="timeline" type="range" aria-label="Progress to destination" min="0" max="100" step="0.1" value="0" disabled />
+        <span id="time">0.0 s</span>
+      </div>
       <canvas id="map" role="img" aria-label="Army and terrain" aria-describedby="map-instructions">Interactive map for the marching army.</canvas>
       <ul id="legend" class="legend" aria-label="Unit classes, front rank first"></ul>
 
       <details>
         <summary>What am I looking at?</summary>
         <p>All units share a flow field that points toward the goal. A probe follows it and draws the trail that guides the column. The dashed band shows the width available to its ranks.</p>
+        <p>Drag the progress bar to pause and inspect the current march. Resume from there or choose a new destination to start a new timeline. The clock shows simulated seconds since the last destination was set.</p>
         <ul>
           <li><b>Several gates</b> — the column passes through nearby gates side by side, then opens out behind the wall.</li>
           <li><b>Parallel streets</b> — the flow field picks a way through the block and the ranks narrow to fit the street.</li>
@@ -48,7 +62,7 @@
           <li><b>Winding corridor</b> — the ranks follow the trail around wall ends, all the way to the back of the column.</li>
           <li><b>Boulder field</b> — the army threads between rocks. At the goal, units whose spots hit a rock step aside while the rest hold their formation.</li>
         </ul>
-        <p>Line, Wedge and Loose set how the army forms up at the goal. With a click, it faces the direction it arrives from. With a drag, it faces the direction you drag.</p>
+        <p>Column (the default), Line, Wedge and Loose set the formation the army keeps on open ground and at the goal. Ranks close up where a bend or a narrow passage calls for it, then spread out again. Changing formation halts the march until the ranks form up again. Click or tap to face the direction of travel on arrival. Drag from the destination to choose a different facing.</p>
       </details>
     </main>
 

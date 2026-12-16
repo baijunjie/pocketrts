@@ -68,37 +68,27 @@ export const STEP1: Record<string, { max: Bound; min?: Bound }> = {
 };
 
 /**
- * Pass thresholds of the turning-back scenarios, set from the march's measured results with a margin. A column
- * ordered behind it turns round: its front rank turns and leads on at once (it sets off within a second and a half
- * and never stands), and the column is laid out behind it afresh. The places move at the march pace from the first
- * step and every unit makes for its own at its own full speed: the front rank's place is put a stretch ahead of it,
- * so that it comes up with it while the slowest rank walks back to meet its own, and both are in place at the same
- * moment (turn-180, the corridor, turn-135, reroute-back-in-gate; an army ordered behind it while it stands forms up
- * behind its front rank the same way, turn-180-standing). The unit classes keep their order relative to the new
- * direction the whole way. The ranks walk through each other at their full speeds to fall in, so many pairs overlap
- * deeply for a moment (the most pairs in a step; the blocks of full rows make the column dense), each pair briefly.
- * An army asked to face back the way it comes in swaps ends at the goal, its ranks passing through each other on
- * their places (arrive-facing-back's overlapping pairs on places), and one ordered to a goal within the ground it
- * stands on, or behind its column and nearer than the group is across, walks straight to its spots, with no march
- * (reroute-back). A column turned by more than 45° pivots about its middle and keeps going; at a quarter turn its
- * members crowd through its middle (turn-90's overlapping pairs). Up to 45° it wheels (turn-45).
+ * Members take their new places at their own pace and may pass through one
+ * another. Bound peak and accumulated overlaps while they exchange ends.
+ * Check assembly time separately from how soon the column then sets off.
+ * A short return inside the ranks ends at the new places, with no march.
  */
 export const STEP2: Record<string, { max: Bound }> = {
   'turn-45': { max: { finishRatio: 1.42, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioP95: 1.4, heavyOverlapPairsMax: 75 } },
-  'turn-90': { max: { finishRatio: 1.26, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioP95: 1.45, heavyOverlapPairsMax: 315 } },
-  'turn-135': { max: { finishRatio: 1.2, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioMax: 1.95, walkRatioP95: 1.67, heavyOverlapPairsMax: 500, heavyOverlapPairS: 3350 } },
-  'turn-180': { max: { finishRatio: 1.18, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioMax: 2.2, walkRatioP95: 1.9, heavyOverlapPairsMax: 340, heavyOverlapPairS: 3100 } },
-  'turn-180-standing': { max: { finishRatio: 1.17, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioMax: 1.45, walkRatioP95: 1.35, heavyOverlapPairsMax: 330, heavyOverlapPairS: 4100 } },
-  'turn-180-corridor': { max: { finishRatio: 1.18, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioMax: 2, walkRatioP95: 1.8, heavyOverlapPairsMax: 355, heavyOverlapPairS: 3200 } },
+  'turn-90': { max: { gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, gatherS: 29, finishRatio: 1.55, walkRatioMax: 1.8, walkRatioP95: 1.55, heavyOverlapPairsMax: 205, heavyOverlapPairS: 1180 } },
+  'turn-135': { max: { gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, gatherS: 26, finishRatio: 1.5, walkRatioMax: 2.4, walkRatioP95: 1.98, heavyOverlapPairsMax: 180, heavyOverlapPairS: 1000 } },
+  'turn-180': { max: { gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, gatherS: 20, finishRatio: 1.42, walkRatioMax: 3.15, walkRatioP95: 2.05, heavyOverlapPairsMax: 215, heavyOverlapPairS: 835 } },
+  'turn-180-standing': { max: { gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, gatherS: 21, finishRatio: 1.9, walkRatioMax: 2.3, walkRatioP95: 1.75, heavyOverlapPairsMax: 310, heavyOverlapPairS: 835 } },
+  'turn-180-corridor': { max: { gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, gatherS: 29, finishRatio: 1.7, walkRatioMax: 3.7, walkRatioP95: 2.4, heavyOverlapPairsMax: 420, heavyOverlapPairS: 1565 } },
   'u-turn-wall': { max: { finishRatio: 1.37, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, heavyOverlapPairsMax: 460 } },
-  'u-turn-wall-quarter': { max: { finishRatio: 1.16, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, heavyOverlapPairsMax: 97 } },
+  'u-turn-wall-quarter': { max: { gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, finishRatio: 1.27, heavyOverlapPairsMax: 70 } },
   'arrive-facing-back': { max: { finishRatio: 1.56, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, walkRatioMax: 1.29, walkRatioP95: 1.25, heavyOverlapPairsMax: 280, heavyOverlapPairS: 3400, formationS: 34, marchOverlapPairsMax: 17 } },
-  'reroute-back': { max: { finishRatio: 1.45, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, walkRatioMax: 1.1, walkRatioP95: 1.07, heavyOverlapPairsMax: 190, heavyOverlapPairS: 2600 } },
-  'reroute-back-in-gate': { max: { finishRatio: 1.28, gaveUp: 0, cutOffUnits: 100, placeBackMemberTicks: 0, frontGoS: 1.5, walkRatioMax: 2.65, walkRatioP95: 2.3, heavyOverlapPairsMax: 330, heavyOverlapPairS: 4200 } },
+  'reroute-back': { max: { gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, gatherS: 12, finishRatio: 1.0, walkRatioMax: 1.1, walkRatioP95: 1.07, heavyOverlapPairsMax: 125, heavyOverlapPairS: 750 } },
+  'reroute-back-in-gate': { max: { gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, gatherS: 32, finishRatio: 1.56, walkRatioMax: 2.75, walkRatioP95: 2, heavyOverlapPairsMax: 335, heavyOverlapPairS: 1480 } },
 };
 
 /** The scenarios added after the baseline was written: they have no baseline entry. */
-export const NO_BASELINE: readonly string[] = ['room-door-ahead-free', 'dead-end-1wide', 'room-too-small', 'reroute-side', 'same-order-twice', 'edge-wind-up', 'bridge-1-far', 'turn-45', 'arrive-facing-back', 'reroute-back', 'reroute-back-in-gate', 'mud-strip', 'mud-bend', 'slow-class', 'weather', 'strung-out', 'split-two', 'split-three', 'stragglers', 'gate-scattered', 'door-before-goal', 'gate-formation-switch', 'room-corner', 'room-door-ahead', 'gate-against', 'gates-close-3', 'gates-close-2', 'gates-close-single', 'gates-apart', 'gates-far', 'grand-tour', 'grand-tour-north'];
+export const NO_BASELINE: readonly string[] = ['gates-wedge', 'gates-line', 'gates-loose', 'gates-column', 'room-door-ahead-free', 'dead-end-1wide', 'room-too-small', 'reroute-side', 'same-order-twice', 'edge-wind-up', 'bridge-1-far', 'turn-45', 'arrive-facing-back', 'reroute-back', 'reroute-back-in-gate', 'mud-strip', 'mud-bend', 'slow-class', 'weather', 'strung-out', 'split-two', 'split-three', 'stragglers', 'gate-scattered', 'door-before-goal', 'gate-formation-switch', 'room-corner', 'room-door-ahead', 'gate-against', 'gates-close-3', 'gates-close-2', 'gates-close-single', 'gates-apart', 'gates-far', 'grand-tour', 'grand-tour-north'];
 
 /**
  * Behind a narrow place the column flows out as one block and lays itself out rank by rank: how far members are from
@@ -202,11 +192,13 @@ export const ARRIVE: Record<string, Bound> = {
  * (`laneOutS`), no sheared ranks while it forms up (`formSlantShare`), no holes in a block (`holeShareMax`), and no
  * place going over to its spot further from the goal than one and a half formation widths (`deployFarMax`).
  * The exceptions: a way too short to fold the column for, or a loose formation, is walked in the formation, wider
- * than the lane (bend-corridor-45, turn-90, arrive-loose).
+ * than the lane (bend-corridor-45, the open turns after assembly, arrive-loose).
  */
 export const SHAPE: Record<string, Bound> = {
   'bend-corridor-45': { laneOutS: 24 },
   'turn-90': { laneOutS: 7 },
+  'turn-135': { laneOutS: 7 },
+  'turn-180': { laneOutS: 7 },
   'arrive-loose': { laneOutS: 18 },
 };
 
@@ -291,11 +283,6 @@ export const BLOCKS: Record<string, Bound> = {
   'reroute-side': { marchOverlapPairsMax: 5 },
   'edge-wind-up': { frontSpeedChange: 0.1 },
   'turn-45': { marchOverlapPairsMax: 6 },
-  'turn-135': { walkRatioMax: 2.05 },
-  'turn-180': { marchOverlapPairsMax: 5, walkRatioMax: 2.25, heavyOverlapPairsMax: 385 },
-  'turn-180-corridor': { marchOverlapPairsMax: 5, walkRatioMax: 2.06, heavyOverlapPairsMax: 385 },
-  'u-turn-wall-quarter': { finishRatio: 1.19 },
-  'reroute-back-in-gate': { finishRatio: 1.34 },
   'gate-crowded': { laneOutS: 1.5 },
   'forest-dense': { marchOverlapPairsMax: 6, rankHomeInversions: 1 },
   'town-3-gates': { rankHomeInversions: 1 },
@@ -321,6 +308,7 @@ export const BLOCKS: Record<string, Bound> = {
  * cells (`rankGapMax`).
  */
 export const GATHER: Record<string, { max: Bound; exact: Bound }> = {
+  'gate-formation-switch': { max: {}, exact: { gatherUnits: 549, aloneUnits: 0 } },
   'scattered': { max: { finishRatio: 1.5, gatherS: 40, formUpS: 1, offPlaceMaxS: 8, leftBehind: 0, cutOffUnits: 0, gaveUp: 0 }, exact: { columns: 1, aloneUnits: 0, gatherUnits: 549 } },
   'strung-out': { max: { finishRatio: 1.25, gatherS: 13, formUpS: 1, offPlaceMaxS: 2.5, walkBackMax: 36, leftBehind: 0, cutOffUnits: 0, gaveUp: 0 }, exact: { columns: 1, aloneUnits: 0, gatherUnits: 549 } },
   'split-two': { max: { finishRatio: 1.42, gatherS: 14, formUpS: 1, offPlaceMaxS: 2.5, leftBehind: 0, cutOffUnits: 0, gaveUp: 0, rankHomeInversions: 1 }, exact: { columns: 2, aloneUnits: 0, gatherUnits: 549 } },
@@ -384,12 +372,12 @@ export const QUEUE: Record<string, { max: Bound; min?: Bound }> = {
   'pass-narrowing': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 0.7 } },
   'gate-crowded': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 4, placeSideSpeedMax: 1 }, min: { openShareMin: 0.8 } },
   'gate-scattered': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 3, placeSideSpeedMax: 1, finishRatio: 2.25, gaveUp: 0, leftBehind: 0, laneOutS: 11 }, min: { openShareMin: 0.8 } },
-  'gate-formation-switch': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 12, placeSideSpeedMax: 1, finishRatio: 1.2, gaveUp: 0, heavyOverlapPairsMax: 70, rankHomeInversions: 2 }, min: { openShareMin: 0.78 } },
+  'gate-formation-switch': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 12, placeSideSpeedMax: 1, finishRatio: 1.2, gaveUp: 0, heavyOverlapPairsMax: 70, rankHomeInversions: 2 }, min: { openShareMin: 0.78, gatherS: 1 } },
   'door-before-goal': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1, finishRatio: 2.35, formationS: 75, gaveUp: 0, heavyOverlapPairsMax: 60, deployPaceMax: 1.7, rankHomeInversions: 2 }, min: { openShareMin: 0.87 } },
   'dead-end-1wide': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 1.5, millUnits: 48, placeSideSpeedMax: 1, gaveUp: 0, heavyOverlapPairsMax: 105, finishRatio: 1.8, formationS: 52, heavyOverlapTicks: 2800, restOffRowUnits: 55, restClassPieces: 32, restFarCells: 38 }, min: { openShareMin: 0.65 } },
   'room-too-small': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 1, millUnits: 35, placeSideSpeedMax: 1, gaveUp: 0, heavyOverlapPairsMax: 90, finishRatio: 1.5, formationS: 40, heavyOverlapTicks: 1650, restOffRowUnits: 14, restClassPieces: 20, restFarCells: 17 }, min: { openShareMin: 0.5 } },
   'room-corner': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 2, millUnits: 8, placeSideSpeedMax: 1, gaveUp: 0, heavyOverlapPairsMax: 90, finishRatio: 2, formationS: 80, deployPaceMax: 1.8, rankHomeInversions: 1, restOffRowUnits: 30, restClassPieces: 30, restFarCells: 19 }, min: { openShareMin: 0.4 } },
-  'room-door-ahead': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 1.5, millUnits: 8, placeSideSpeedMax: 1, gaveUp: 0, heavyOverlapPairsMax: 100, finishRatio: 2.25, formationS: 92, rankHomeInversions: 1, restOffRowUnits: 10, restClassPieces: 13, restFarCells: 17 }, min: { openShareMin: 0.9 } },
+  'room-door-ahead': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 1.5, millUnits: 0, placeSideSpeedMax: 1, gaveUp: 0, heavyOverlapPairsMax: 100, finishRatio: 2.25, formationS: 92, rankHomeInversions: 1, restOffRowUnits: 10, restClassPieces: 13, restFarCells: 17 }, min: { openShareMin: 0.9 } },
   'edge-wind-up': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 3, millUnits: 44, placeSideSpeedMax: 1, gaveUp: 1, heavyOverlapPairsMax: 175, finishRatio: 2.55, formationS: 104, heavyOverlapTicks: 2700 }, min: { openShareMin: 1 } },
   'gate-against': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 1.5, millUnits: 2, placeSideSpeedMax: 1, gaveUp: 0, leftBehind: 0, cutOffUnits: 0, finishRatio: 3.2, formationS: 50, heavyOverlapPairsMax: 250, heavyOverlapTicks: 2400, marchOverlapPairsMax: 55, rankHomeInversions: 3, laneOutS: 4.5 }, min: { openShareMin: 0.75 } },
   'reroute-back-in-gate': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 240, placeSideSpeedMax: 1 }, min: { openShareMin: 0.68 } },
@@ -490,6 +478,17 @@ export const ROCKS: Record<string, { max: Bound; min?: Bound }> = {
  * town-3-gates).
  */
 export const GATES: Record<string, { max: Bound; min?: Bound }> = {
+  // The column uses three gates and the wider formations five to seven. Check the members' detours and the gaps
+  // between streams while the wall separates them. No slack for a stopped front, a lost unit or a body in a wall.
+  // Its three streams are still joining as the column reaches the goal. Check overlap even for
+  // members off their places, including those going straight to their spots during arrival.
+  'gates-column': { max: { gaveUp: 0, cutOffUnits: 0, frontStallMaxS: 0, placeBackMemberTicks: 0, pathRatioP95: 1.08, frontSpeedChange: 0.08, marchOverlapPairsMax: 1, heavyOverlapPairsMax: 4, heavyOverlapPairS: 12, holeShareMax: 0.02 }, min: { openingsUsed: 3 } },
+  'gates-wedge': { max: { gaveUp: 0, cutOffUnits: 0, frontStallMaxS: 0, placeBackMemberTicks: 0, pathRatioP95: 1.12, frontSpeedChange: 0.18, marchOverlapPairsMax: 7, heavyOverlapPairS: 5, holeShareMax: 0.14 }, min: { openingsUsed: 5 } },
+  'gates-line': { max: { gaveUp: 0, cutOffUnits: 0, frontStallMaxS: 0, placeBackMemberTicks: 0, pathRatioP95: 1.16, frontSpeedChange: 0.12, marchOverlapPairsMax: 11, heavyOverlapPairS: 12, holeShareMax: 0.31 }, min: { openingsUsed: 5 } },
+  // Keeping the ranks level leaves only the outer files at the seventh gate. Six carry at least
+  // 5% each (openingsUsed). Check the seventh separately below. Two streams can close up
+  // together at the wall, so bound both the peak and the total overlap, and limit the detours.
+  'gates-loose': { max: { gaveUp: 0, cutOffUnits: 0, frontStallMaxS: 0, placeBackMemberTicks: 0, pathRatioP95: 1.06, frontSpeedChange: 0.19, holeShareMax: 0.06, marchOverlapPairsMax: 5, heavyOverlapPairS: 12 }, min: { openingsUsed: 6 } },
   'gates-close-3': { max: { columns: 1, laneOutS: 0, gaveUp: 0, finishRatio: 1.3, unitMixShare: 0.04, rowBentShare: 0.06, pathRatioP95: 1.2, millUnits: 10 }, min: { openingsUsed: 3, openSideShare: 0.55 } },
   'gates-close-2': { max: { columns: 1, laneOutS: 0, gaveUp: 0, finishRatio: 1.42, unitMixShare: 0.04, rowBentShare: 0.04, pathRatioP95: 1.2, millUnits: 10 }, min: { openingsUsed: 2, openSideShare: 0.4 } },
   'gates-close-single': { max: { columns: 1, laneOutS: 0, gaveUp: 0, openingsUsed: 1, openSideShare: 0, finishRatio: 1.85 } },
@@ -588,7 +587,6 @@ const CLEAR_MOVED: Record<string, { max?: Bound; min?: Bound }> = {
   'bend-open-135': { max: { marchOverlapPairsMax: 64 } },
   'bend-corridor-135': { max: { marchOverlapPairsMax: 5 }, min: { bendPaceShare: 0.82 } },
   'demo-corridor': { max: { frontSpeedChange: 0.14 } },
-  'u-turn-wall-quarter': { max: { finishRatio: 1.23 } },
   'boulders': { max: { frontSpeedChange: 0.185 } },
 };
 
@@ -713,6 +711,7 @@ export const STEP7_MOVED: Record<string, Bound> = {
  */
 export const SIDE_STEPS_MOST = 25;
 export const SIDE_STEPS: Record<string, number> = {
+  'gates-column': 20, 'gates-wedge': 95, 'gates-line': 260, 'gates-loose': 245,
   'demo-corridor': 130, 'bridge-1-short': 110, 'bridge-1-long': 125, 'bridge-1-far': 110, 'bridge-1-short-quarter': 45,
   'reroute-back-in-gate': 55, 'split-three': 105, 'room-corner': 50, 'room-door-ahead': 35, 'room-door-ahead-free': 60,
   'forest-dense': 140, 'boulders': 75, 'pillars': 385, 'gates-close-2': 95, 'gates-apart': 85,
@@ -737,6 +736,9 @@ export const FAR_SIDE: Record<string, number> = {
  * listed to none of either.
  */
 export const PLACE_THROUGH: Record<string, { placeCrossings?: number; placeBodyS: number }> = {
+  'gates-column': { placeCrossings: 0, placeBodyS: 60 },
+  'gates-wedge': { placeCrossings: 0, placeBodyS: 40 }, 'gates-line': { placeCrossings: 8, placeBodyS: 65 },
+  'gates-loose': { placeCrossings: 0, placeBodyS: 11 },
   'forest-sparse': { placeCrossings: 850, placeBodyS: 2000 }, 'forest-dense': { placeCrossings: 3750, placeBodyS: 10250 },
   'grand-tour': { placeCrossings: 3100, placeBodyS: 8400 },
   'grand-tour-north': { placeCrossings: 4050, placeBodyS: 10250 },
@@ -782,9 +784,19 @@ export const BUDGET = {
 /** Checks the scenario's metrics against every table above that has limits for it, the later tables overriding the earlier ones, and the rules every scenario keeps (`HARD`, `NO_BODY`). Every limit that is broken is reported, not only the first. */
 export function checkThresholds(id: string, m: Metrics): void {
   const t = STEP1[id];
+  if (STEP2[id]?.max.gatherS !== undefined) {
+    expect.soft(m.gatherUnits, `${id} assembled`).toBe(m.units);
+    expect.soft(m.aloneUnits, `${id} walking alone`).toBe(0);
+    if (id !== 'reroute-back') {
+      const delay = m.frontGoS - m.gatherS;
+      expect.soft(delay, `${id} left before ready`).toBeGreaterThanOrEqual(0);
+      expect.soft(delay, `${id} delay after assembly`).toBeLessThanOrEqual(1.5);
+    }
+  }
   const max = { ...HARD, ...EXIT[id], ...t?.max, ...STEP2[id]?.max, ...ARRIVE[id], ...SHAPE[id], ...SPEED[id]?.max, ...PLACES[id], ...BLOCKS[id], ...GATHER[id]?.max, ...QUEUE[id]?.max, ...ROCKS[id]?.max, ...GATES[id]?.max, ...FUNNEL_MOVED[id]?.max, ...CLEAR_MOVED[id]?.max, ...MEET[id], ...TOUR[id]?.max, ...STEP7_MOVED[id], ...(id in FAR_SIDE ? { farSideUnitS: FAR_SIDE[id] } : {}), sideSteps: SIDE_STEPS[id] ?? SIDE_STEPS_MOST, ...({ placeCrossings: 0, ...(PLACE_THROUGH[id] ?? { placeBodyS: 0 }) }), ...NO_BODY };
   for (const [k, v] of Object.entries(max)) expect.soft(m[k as keyof Metrics] as number, `${id} ${k}`).toBeLessThanOrEqual(v);
   for (const [k, v] of Object.entries({ ...t?.min, ...SPEED[id]?.min, ...QUEUE[id]?.min, ...ROCKS[id]?.min, ...GATES[id]?.min, ...FUNNEL_MOVED[id]?.min, ...CLEAR_MOVED[id]?.min, ...TOUR[id]?.min })) expect.soft(m[k as keyof Metrics] as number, `${id} ${k}`).toBeGreaterThanOrEqual(v);
+  if (id === 'gates-loose') expect.soft(m.openings.filter(o => o.units >= 0.04 * m.units).length, 'gates-loose streams').toBeGreaterThanOrEqual(7);
   if (FUNNEL[id] !== undefined) for (const c of m.classesAtOpenings) if (c.loose && c.open) expect.soft(c.loose, `${id} loose ${c.name}`).toBeLessThanOrEqual(c.open + FUNNEL[id]);
   for (const [k, v] of Object.entries(GATHER[id]?.exact ?? {})) expect.soft(m[k as keyof Metrics] as number, `${id} ${k}`).toBe(v);
 }

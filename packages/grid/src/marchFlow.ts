@@ -283,3 +283,18 @@ export function rankBehind(g: March, r: number, folded: boolean): number {
   while (u < g.runs - 1 && g.mRank[g.runAt[u]] !== r) u++;
   return runBehind(g, u, true);
 }
+
+/**
+ * How far the front rank keeps marching past the goal centre while the column winds up. A long
+ * column whose front settles there starts pulling its rear ranks straight to their goal spots
+ * while they are still between obstacles. Carry the front forward by its offset in the formation,
+ * projected onto the approach. Ease in from a square formation towards full reach as the files
+ * get deeper. Leave one width after forming up to settle into the march before counting any
+ * advance, so an order to re-form close to the goal does not lead the front out past it.
+ */
+export function frontReach(g: March): number {
+  const run = g.odo - g.depth - g.wide;
+  if (run <= 0 || g.depth <= g.wide) return 0;
+  const front = (g.depth - g.rowD[0]) / 2, aligned = Math.max(0, Math.min(1, g.fx * g.phx + g.fy * g.phy));
+  return Math.min(run, front * (1 - (g.wide / g.depth) ** 2)) * aligned;
+}

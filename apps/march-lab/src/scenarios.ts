@@ -1,10 +1,10 @@
 /**
  * The lab's scenarios, in nine groups (`Scenario.step`, see the lab's README): per scenario a map, an army and a
- * script of orders. The lab owns its scenario terrain. Coordinates are in cells
+ * script of orders. The lab owns the column fixtures and also replays orders from the live grid demo. Coordinates are in cells
  * (`CELL` world units each). No DOM here.
  */
 import type { FormationShape } from '@pocketrts/grid';
-import type { GridMap } from '@pocketrts/grid-demo/map';
+import { GATE_ROWS, H, presetOf, presetStart, W, type GridMap } from '@pocketrts/grid-demo/map';
 import { DEMO_MAPS, SPAWN } from './demo-maps.js';
 import { bendRoute, boulders, carve, crossWall, forest, solid, wallLine, type Point } from './maps.js';
 
@@ -58,6 +58,8 @@ export interface Scenario {
   start: Point;
   /** The share of the grid demo's 549-unit army it fields (each class scaled, at least one of each); default 1. */
   army?: number;
+  /** Optional marching width limit, in cells. Without it the ranks use their formation's full width. */
+  frontage?: number;
   /** The formation it starts in; default line. */
   formation?: FormationShape;
   orders: readonly ScenarioOrder[];
@@ -254,11 +256,12 @@ function meetGoal(): Scenario {
   };
 }
 
-export const SCENARIOS: readonly Scenario[] = [
+// These fixtures exercise folding into a column, including the transitions to and from the goal formation.
+const columns: readonly Scenario[] = [
   bendOpen(45), bendOpen(90), bendOpen(135),
   bendCorridor(45), bendCorridor(90), bendCorridor(135),
-  { ...demo('corridor'), id: 'demo-corridor', name: 'Winding corridor (grid demo)', step: 1,
-    about: 'The grid demo\'s winding corridor: four hairpin bends in a row.',
+  { ...demo('corridor'), id: 'demo-corridor', name: 'Winding corridor (lab preset)', step: 1,
+    about: 'Four hairpin bends in a row on the lab’s fixed corridor map.',
     orders: [go([66, 38])] },
   bridge(1, 4), bridge(1, 20), bridge(2, 4), bridge(4, 20), bridge(1, 4, 110),
   { id: 'bridge-1-short-quarter', name: 'Bridge 1 wide, short, quarter army', step: 1, family: 'Bridge', variant: '1 wide, short, quarter army',
@@ -279,7 +282,6 @@ export const SCENARIOS: readonly Scenario[] = [
       }
     },
     orders: [go([105, 28])], openings: [gap('pass', 70, 79, 26, 29)] },
-  arrival('line'), arrival('column'), arrival('wedge'), arrival('loose'),
   // Where the formation does not fit or the way runs out: a dead end, a small room, a sideways reroute, the same order
   // twice, winding up by the map's edge (no baseline entry: measured on the rebuilt march only)
   { ...demo('open'), id: 'dead-end-1wide', name: 'Dead end one cell wide', step: 1, family: 'Goal where the formation does not fit', variant: 'Dead end one cell wide',
@@ -386,7 +388,7 @@ export const SCENARIOS: readonly Scenario[] = [
     w: 90, h: 56, start: [16, 28], paint: m => crossWall(m, 50, 51, [[27, 28]]),
     orders: [go([58, 28], 0, { face: [1, 0] })], openings: [gap('door', 50, 51, 27, 28)] },
   { id: 'gate-formation-switch', name: 'Formation switch in a gate', step: 4,
-    about: 'The full army files through a gate 3 cells wide and is told to change to the column formation while it is half through.',
+    about: 'The full army files through a gate 3 cells wide and halts halfway through to form a column before continuing.',
     w: 100, h: 56, start: [16, 28], paint: m => crossWall(m, 50, 51, [[27, 29]]),
     orders: [go([82, 28]), go([82, 28], 75, { formation: 'column' })], openings: [gap('gate', 50, 51, 27, 29)] },
   // A formation that does not fit at its goal: rooms (no baseline entry)
@@ -453,7 +455,7 @@ export const SCENARIOS: readonly Scenario[] = [
     about: 'An impassable river 6 cells wide with two bridges 4 cells wide, 31 cells apart: one bridge is used.',
     w: 120, h: 70, start: [20, 35], paint: m => crossWall(m, 55, 60, [[15, 18], [50, 53]]),
     orders: [go([100, 35])], openings: [gap('north bridge', 55, 60, 15, 18), gap('south bridge', 55, 60, 50, 53)] },
-  { ...demo('gates'), id: 'demo-gates', name: 'Several gates (grid demo)', step: 6,
+  { ...demo('gates'), id: 'demo-gates', name: 'Several gates (limited column)', step: 6,
     about: 'The grid demo\'s wall with eight gates 2 and 3 cells wide, 2 or 3 cells of wall between them: the column goes through the gates within its width side by side.',
     orders: [go([56.5, 22.5], 0, { face: [1, 0] })],
     openings: [[3, 4], [8, 10], [14, 15], [19, 21], [24, 26], [30, 31], [35, 37], [40, 41]].map(([y0, y1]) => gap(`gate ${y0}`, 35, 36, y0, y1)) },
@@ -487,6 +489,25 @@ export const SCENARIOS: readonly Scenario[] = [
     paint: m => { solid(m); carve(m, [[4, 28], [116, 28]], 10, true); m.rect(5, 16, 30, 40, 'plain'); m.rect(60, 20, 61, 25, 'wall'); },
     orders: [go([100, 28])] },
   meetGoal(),
+];
+
+/** Drag east from the reference cell on the public demo map, without a frontage limit. */
+function severalGates(shape: FormationShape): Scenario {
+  const preset = presetOf('gates'), { cell, facing } = preset.demoGoal;
+  return {
+    id: `gates-${shape}`, name: `Several gates in ${shape}`, step: 6, family: 'Several gates (grid demo)', variant: shape,
+    about: `The grid demo's ${shape} formation, from its starting ranks to the reference point facing east.`,
+    w: W, h: H, paint: preset.paint, formation: shape,
+    start: presetStart(preset),
+    orders: [go(cell, 0, { face: facing })],
+    openings: GATE_ROWS.map(([y0, y1]) => gap(`gate ${y0}`, 35, 36, y0, y1)),
+  };
+}
+
+export const SCENARIOS: readonly Scenario[] = [
+  severalGates('column'), severalGates('line'), severalGates('wedge'), severalGates('loose'),
+  arrival('line'), arrival('column'), arrival('wedge'), arrival('loose'),
+  ...columns.map(sc => ({ ...sc, frontage: 7.5, about: `${sc.about} Marching width limited to 7.5 cells.` })),
 ];
 
 export const scenarioOf = (id: string): Scenario | undefined => SCENARIOS.find(s => s.id === id);

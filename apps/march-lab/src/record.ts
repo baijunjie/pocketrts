@@ -4,7 +4,7 @@
  */
 import { routeBand } from '@pocketrts/grid-demo/draw';
 import { CELL } from '@pocketrts/grid-demo/map';
-import { RULES, type Sim } from '@pocketrts/grid-demo/sim';
+import type { Sim } from '@pocketrts/grid-demo/sim';
 
 /** One recorded step for the replay. Positions in eighths of a world unit; a unit with no place has `NO_PLACE`. */
 export interface Frame {
@@ -64,7 +64,7 @@ function capture(frames: Frame[], keys: { tick: number; xy: Int32Array }[], last
     lastSpots.set(spots);
   }
   const on = sim.columns();
-  frames.push({ pos, place, bands: on.map(g => routeBand(g, RULES)), probes: Float32Array.from(on.flatMap(g => [g.px, g.py])), goal: sim.goalCell });
+  frames.push({ pos, place, bands: on.map(g => routeBand(g, sim.inside.motion.rules)), probes: Float32Array.from(on.flatMap(g => [g.px, g.py])), goal: sim.goalCell });
 }
 
 const equal = (a: Int32Array, b: Int32Array): boolean => a.every((v, k) => v === b[k]);

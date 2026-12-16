@@ -231,7 +231,8 @@ export class Run {
     if (options.record && !replayFits(sc.w, sc.h)) throw new RangeError(`${sc.id}: the map is too large for the replay's positions`);
     this.map = new GridMap(sc.w, sc.h);
     this.laneSeen = new Int32Array(sc.w * sc.h);
-    this.sim = createSim(this.map, armyOf(sc.army));
+    const rules = sc.frontage === undefined ? RULES : { ...RULES, widthMax: sc.frontage * CELL };
+    this.sim = createSim(this.map, armyOf(sc.army), rules, !sc.bodies);
     const N = (this.N = this.sim.N);
     this.sim.loadMap({ id: sc.id, name: sc.name, paint: sc.paint, start: sc.start });
     if (sc.formation) this.sim.setFormation(sc.formation);
@@ -520,11 +521,11 @@ export class Run {
         for (let r = 0; r < g.rows; r++) {
           const pad = g.rowRad[r] + (g.rowSp[r] - 2 * g.rowRad[r]) / 2;
           for (let i = g.rowStart[r]; i < g.rowStart[r + 1]; i++) {
-            marchTrailAt(g, RULES, g.mB[i]);
+            marchTrailAt(g, this.sim.inside.motion.rules, g.mB[i]);
             let L = TP.L - pad, R = TP.R - pad;
             const x = g.mT[i];
             // (where the ranks part round something, the parts beyond it have the room up to what bounds the way there)
-            marchPartsAt(g, RULES, g.mB[i]);
+            marchPartsAt(g, this.sim.inside.motion.rules, g.mB[i]);
             if (PARTS.n && PARTS.far[0] < 0 && -PARTS.far[0] - pad > L) L = -PARTS.far[0] - pad;
             if (PARTS.n && PARTS.far[PARTS.n - 1] > 0 && PARTS.far[PARTS.n - 1] - pad > R) R = PARTS.far[PARTS.n - 1] - pad;
             // (where there is less than no room, the place stands in the middle of what there is)
@@ -573,7 +574,7 @@ export class Run {
       for (let i = 0; i < n && !out; i++) {
         if (Math.abs(g.mT[i]) <= lane) continue;
         // (not where the ranks part round something: the parts pass it beside the lane)
-        marchPartsAt(g, RULES, g.mB[i]);
+        marchPartsAt(g, this.sim.inside.motion.rules, g.mB[i]);
         out = PARTS.n === 0;
       }
       if (out) this.laneOut++;
@@ -643,7 +644,7 @@ export class Run {
           }
           j += K;
           if (out || !n) continue;
-          marchPartsAt(g, RULES, b / K);
+          marchPartsAt(g, this.sim.inside.motion.rules, b / K);
           // (a row with files on both sides of an obstacle stands in parts; one that passes it on one side is whole)
           let parted = false;
           for (let k = 0; k < PARTS.n; k++) if (lo < PARTS.a[k] && hi > PARTS.b[k]) parted = true;
@@ -897,7 +898,7 @@ export class Run {
       const stamp = ++this.laneStamp;
       let cells = 0;
       for (let b = g.lead; b <= g.rear; b += CELL / 2) {
-        marchTrailAt(g, RULES, b);
+        marchTrailAt(g, this.sim.inside.motion.rules, b);
         const L = TP.L, R = TP.R, half = Math.min(g.width, L + R) / 2, lo = half - L, hi = R - half;
         const mid = lo > hi ? (R - L) / 2 : lo > 0 ? lo : hi < 0 ? hi : 0;
         for (let d = mid - half; d <= mid + half; d += CELL / 2) {
@@ -921,7 +922,7 @@ export class Run {
       const far = (g.wide > g.deploy ? g.wide : g.deploy) / 2 + SPREAD_FAR * CELL;
       const tx: number[] = [], ty: number[] = [], th: number[] = [];
       for (let b = 0; b <= g.rear + CELL; b += CELL) {
-        marchTrailAt(g, RULES, b);
+        marchTrailAt(g, this.sim.inside.motion.rules, b);
         tx.push(TP.x);
         ty.push(TP.y);
         th.push((TP.L > TP.R ? TP.L : TP.R) + SPREAD_OFF * CELL);
@@ -1067,7 +1068,10 @@ export class Run {
           continue;
         }
         const v = c.v / pace;
-        if (v > STOP_HI) this.frontUpOf[c.id] = true;
+        // A commanded halt to form new ranks ends the previous march. Keep
+        // measuring its speed, but do not count that order as a traffic jam.
+        if (c.gather) this.frontUpOf[c.id] = false;
+        else if (v > STOP_HI) this.frontUpOf[c.id] = true;
         else if (v < STOP_LO && this.frontUpOf[c.id]) {
           this.frontUpOf[c.id] = false;
           this.stopGo++;
@@ -1251,7 +1255,7 @@ export class Run {
       let time = 0;
       for (const c of classes) {
         const count = units.filter(u => u === c).length, d = 2 * c.radius + gap;
-        const through = c.speed * fileDensity(o.width * CELL - 2 * RULES.chokePad - d, d);
+        const through = c.speed * fileDensity(o.width * CELL - 2 * this.sim.inside.motion.rules.chokePad - d, d);
         // (the files of its block at the marching width: a count that halves evenly, as the march takes)
         let files = 1;
         const fit = Math.floor((lane - d) / d + 1 + 1e-9);
