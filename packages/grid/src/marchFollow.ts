@@ -117,7 +117,7 @@ export const FOLLOW_SLOT = 0, FOLLOW_SQUEEZE = 1, FOLLOW_APART = 2;
  *   offset it will need a cell on: of those where a member stands clear there, the one that costs least, by how far
  *   it is from the place, how far the member has to go over to it, and a little more where it is not clear a cell
  *   further on. Then the point nearest to that offset where a member stands clear now and that it can walk to
- *   straight. So it steps aside by as little as the obstacle asks, to the side its place passes nearest, and stays
+ *   straight. So it steps aside by as little as the obstacle asks, favouring the side nearer to the member, and stays
  *   beside a tree until it is past.
  * - The same rule on every ground and at every stage of the march. Clear means by its rank's largest radius and a
  *   sixteenth of a cell: where a body passes, the member does.
@@ -149,20 +149,35 @@ export function marchFollow(gr: MarchGround, ux: number, uy: number): number {
   let ahead = NaN;
   if (SLOT.rad > 0) {
     let best = Infinity;
-    if (discClear(gr, fx, fy, rad)) {
+    const lateral = mo < 0 ? -mo : mo, clear = discClear(gr, fx, fy, rad);
+    if (clear) {
       ahead = 0;
-      best = (mo < 0 ? -mo : mo) + (discClear(gr, gx, gy, rad) ? 0 : on);
+      best = lateral + (discClear(gr, gx, gy, rad) ? 0 : on);
     }
+    // A member stepping out round an obstacle can make up the extra distance as it advances past it.
+    // A place sweeping across the rank can make a member look further out than it is. Allow for up to
+    // one radius of that sweep: beyond a whole body width the member is already on its own side. Give it
+    // up to a cell to rejoin as its offset beyond the sweep grows from zero to a radius.
+    let advance = 0;
+    if (!clear) {
+      const across = Math.min(rad, Math.abs(hx * ex + hy * ey) * T);
+      advance = T * smooth((lateral - across) / rad);
+    }
+    const diagonal = advance > 0 ? Math.sqrt(advance * advance + mo * mo) : 0;
     // (towards the rank's middle first when level)
     const n = Math.ceil((2 * T + rad) / step), first = l > 0 ? -1 : 1;
     let one = false, other = false;
-    for (let k = 1; k <= n && k * step < best && !(one && other); k++) {
+    for (let k = 1; k <= n && best > 0 && !(one && other); k++) {
+      const offset = k * step;
+      // Charge only the extra length of the diagonal beyond the member's own offset. Up to that offset
+      // keep the full cost, so a member already clear closes in to the near edge.
+      const back = advance > 0 && offset > lateral ? lateral + (Math.sqrt(advance * advance + offset * offset) - diagonal) : offset;
+      if (back >= best) break;
       for (let side = 0; side < 2; side++) {
         if (side ? other : one) continue;
-        const o = (side ? -first : first) * k * step, over = o - mo;
-        let cost = k * step + (over < 0 ? -over : over);
+        const o = (side ? -first : first) * offset, over = o - mo;
+        let cost = back + (over < 0 ? -over : over);
         if (cost >= best || !discClear(gr, fx + ex * o, fy + ey * o, rad)) continue;
-        // (the nearest of a side that is clear a cell further on too is the last tried of it)
         if (discClear(gr, gx + ex * o, gy + ey * o, rad)) {
           if (side) other = true;
           else one = true;

@@ -801,6 +801,65 @@ describe('marchFollow beside trees and rocks', () => {
     expect(FOLLOW.y).toBeGreaterThan(30 * CELL + R);
   });
 
+  it.each([-1, 1])('takes the nearer side from the member when its place favours the other side (%s)', side => {
+    const gr = ground([[31, 29]]), px = mid(30), py = mid(29) - side * CELL / 4;
+    const uy = mid(29) + side * CELL / 5;
+    Object.assign(SLOT, { x: px, y: py, hx: 1, hy: 0, cx: px, cy: py - side * 64, l: side * 64, half: 100, rad: R, vx: CELL, vy: 0 });
+    expect(marchFollow(gr, px, uy)).toBe(FOLLOW_SQUEEZE);
+    expect((FOLLOW.y - mid(29)) * side).toBeGreaterThan(CELL / 2 + R);
+    expect(Math.abs(FOLLOW.y - uy)).toBeLessThan(CELL);
+  });
+
+  it('stays on the nearer side as the look-ahead and the place pass the edges of a tree', () => {
+    const gr = ground([[31, 29]]), px = 29.69 * CELL, py = mid(29) - CELL / 4, uy = mid(29) + CELL / 5;
+    Object.assign(SLOT, { x: px, y: py, hx: 1, hy: 0, cx: px, cy: py - 64, l: 64, half: 100, rad: R, vx: CELL, vy: 0 });
+    // The point two cells ahead clears the tree first, then the place itself comes up against it.
+    // Neither changes the ways past it for a member approaching just below the middle of the trunk.
+    for (let tick = 0; tick <= 31; tick++) {
+      SLOT.x = SLOT.cx = px + tick * CELL * DT;
+      expect(marchFollow(gr, SLOT.x, uy)).toBe(FOLLOW_SQUEEZE);
+      expect(FOLLOW.y).toBeGreaterThan(uy);
+    }
+  });
+
+  it('keeps a member on the near side when an oblique rank sweeps past the tree', () => {
+    const gr = ground([[31, 29]]), px = 30.33 * CELL, py = 29.16 * CELL, hx = Math.sqrt(0.84), hy = 0.4;
+    Object.assign(SLOT, { x: px, y: py, hx, hy, cx: px + hy * 64, cy: py - hx * 64, l: 64, half: 100, rad: R, vx: CELL, vy: 0 });
+    const uy = 29.78 * CELL;
+    for (let tick = 0; tick < 3; tick++) {
+      SLOT.x = px + tick * CELL * DT;
+      SLOT.cx = SLOT.x + hy * 64;
+      expect(marchFollow(gr, SLOT.x, uy)).toBe(FOLLOW_SQUEEZE);
+      expect(FOLLOW.y).toBeGreaterThan(uy);
+    }
+  });
+
+  it('allows for a place moving across its rank when the way on is still blocked', () => {
+    // The rank faces down and right, but this place travels almost due east, past the upper edge of a tree.
+    const gr = ground([[52, 22]]), px = 50.98 * CELL, py = 22.17 * CELL, hx = Math.sqrt(15) / 4, hy = 0.25;
+    Object.assign(SLOT, { x: px, y: py, hx, hy, cx: px + hy * 36, cy: py - hx * 36, l: 36, half: 85, rad: 6, vx: 20, vy: -1.2 });
+    expect(marchFollow(gr, 50.91 * CELL, 22.54 * CELL)).toBe(FOLLOW_SQUEEZE);
+    expect(FOLLOW.y).toBeLessThan(22 * CELL - SLOT.rad);
+  });
+
+  it('closes in to the near edge when already clear of the tree and comes back once past it', () => {
+    const gr = ground([[31, 29]]), px = mid(30), py = mid(29) + CELL / 4, uy = mid(28);
+    Object.assign(SLOT, { x: px, y: py, hx: 1, hy: 0, cx: px, cy: py + 64, l: -64, half: 100, rad: R, vx: CELL, vy: 0 });
+    expect(marchFollow(gr, px, uy)).toBe(FOLLOW_SQUEEZE);
+    expect(FOLLOW.y).toBeGreaterThan(uy);
+    expect(FOLLOW.y).toBeLessThan(29 * CELL - R);
+    SLOT.x = SLOT.cx = mid(32);
+    expect(marchFollow(gr, SLOT.x, uy)).toBe(FOLLOW_SLOT);
+    expect(FOLLOW.y).toBe(py);
+  });
+
+  it('takes the other side when the nearer edge leads straight into another tree', () => {
+    const gr = ground([[31, 29], [32, 28]]), px = mid(30), py = mid(29) + CELL / 4;
+    Object.assign(SLOT, { x: px, y: py, hx: 1, hy: 0, cx: px, cy: py + 64, l: -64, half: 100, rad: R, vx: CELL, vy: 0 });
+    expect(marchFollow(gr, px, mid(29) - CELL / 5)).toBe(FOLLOW_SQUEEZE);
+    expect(FOLLOW.y).toBeGreaterThan(30 * CELL + R);
+  });
+
   it('beside a tree with another further on on its side, stays where it is until its place is in reach: no further out', () => {
     // Its place is inside the first tree, the member above it; the second tree is ahead of the member, not of the place
     const gr = ground([[30, 29], [32, 28]]), px = mid(30), py = mid(29), uy = 29 * CELL - R - CELL / 8;
