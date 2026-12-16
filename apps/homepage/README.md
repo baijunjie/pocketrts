@@ -11,7 +11,9 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Run `pnpm typecheck` and `pnpm test` to check the workspace. To preview the production site, run the following commands from the same directory. The release check and preview server require Python 3.
+From the repository root, run `pnpm --filter @pocketrts/homepage run check` to type-check the homepage, generate the static site and demos, and validate the generated output. The release check and preview server require Python 3.
+
+To build and preview the production site from the repository root, run:
 
 ```sh
 pnpm generate

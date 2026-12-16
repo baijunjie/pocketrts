@@ -34,8 +34,9 @@ The demo apps and `march-lab` import their shared page layout, colors, typograph
 
 ## Workspace root
 
-- `package.json` and `pnpm-workspace.yaml`: workspace definition (`apps/*`, `packages/*`); most root scripts run a script across all packages or forward to `apps/homepage`; `publish:packages` instead runs `scripts/publish-packages.mjs`.
-- `scripts/publish-packages.mjs`: publishes the eight npm packages (`@pocketrts/net`, `@pocketrts/lockstep`, `@pocketrts/determinism`, `@pocketrts/grid`, `@pocketrts/units`, `@pocketrts/input`, `@pocketrts/sync`, `@pocketrts/three`) to npm in the order of its `PACKAGES` list, which puts a package after the workspace packages it depends on (root script `pnpm publish:packages`, optional `--dry-run`). It checks that a package's workspace dependencies are on npm or published in the same run, and builds them before packing. It is the only file under the root `scripts/`; the per-app `apps/netplay-demo/scripts/` is separate.
+- `package.json` and `pnpm-workspace.yaml` define the workspace (`apps/*`, `packages/*`) and its root commands.
+- [`scripts/check-affected.mjs`](../scripts/check-affected.mjs) implements `pnpm check:affected`, which selects and runs workspace checks based on changed files, package dependencies, and declared shared inputs.
+- `scripts/publish-packages.mjs` publishes the eight npm packages (`@pocketrts/net`, `@pocketrts/lockstep`, `@pocketrts/determinism`, `@pocketrts/grid`, `@pocketrts/units`, `@pocketrts/input`, `@pocketrts/sync`, `@pocketrts/three`) to npm in the order of its `PACKAGES` list, which puts a package after the workspace packages it depends on (root script `pnpm publish:packages`, optional `--dry-run`). It checks that a package's workspace dependencies are on npm or published in the same run, and builds them before packing.
 - `tsconfig.base.json` and `vitest.shared.ts`: shared TypeScript and Vitest settings of the libraries; both enable the `@pocketrts/source` export condition so workspace packages resolve each other's `src/` without a build.
 - `.github/workflows/pages.yml`: builds `apps/homepage` and publishes it to GitHub Pages on pushes to `main`. No other workflow exists.
 - `packages/net/tests/fakes.ts` imports `apps/signal/src/core.ts` by relative path, so `packages/net` tests run against the real signaling core.

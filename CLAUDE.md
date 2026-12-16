@@ -131,6 +131,16 @@ the test-adding subagent runs as its definition says, do not count).
 
 ### This project
 
+- For "Formatting and checks", run `pnpm check:affected --base <target>` in place of the generic
+  single-package and full-set scope rules above. Give it the branch this round targets, or the starting commit
+  for work on the target branch. Use `--plan` to inspect the selected commands before running them. The command
+  includes local edits, expands workspace dependents, and reports any unowned files requiring the full set.
+  Each package supplies its `check` script or individual validation commands. Declare file inputs read directly
+  by a package's build or tests in its `package.json` `checkInputs` array and packages built or consumed directly
+  in its `checkDependencies` array. Map shared files to their workspace consumers in the root manifest's
+  `sharedCheckInputs`. These patterns are relative to the workspace root.
+  Run direct verification where the changed behavior calls for it, including browser verification for UI changes.
+  Use the checks selected for the affected scope to decide whether delivery can proceed.
 - The full set of checks for "Formatting and checks", run from the repository root in this order: `pnpm typecheck`,
   `pnpm test`, `pnpm build`, then `pnpm check:seo` (it checks the homepage output that `pnpm build` generates). No
   formatter or lint is configured.

@@ -3,12 +3,14 @@
   "private": true,
   "type": "module",
   "author": "BaiJunjie <bjj19851010@gmail.com>",
+  "checkDependencies": ["apps/*-demo"],
   "scripts": {
     "dev": "node scripts/build-demos.mjs && nuxt dev",
     "generate": "node scripts/build-demos.mjs && nuxt generate",
     "build": "node scripts/build-demos.mjs && nuxt generate",
     "preview": "python3 scripts/preview.py",
     "typecheck": "nuxt prepare && nuxt typecheck",
+    "check": "pnpm run typecheck && pnpm run build && pnpm run check:seo",
     "check:seo": "python3 scripts/check-seo.py",
     "cards": "node scripts/generate-share-cards.mjs",
     "postinstall": "nuxt prepare"
