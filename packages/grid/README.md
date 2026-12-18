@@ -215,3 +215,10 @@ March trajectories and checksums change in 0.10.0. Pin the same grid version on 
 - Set `MoveOrder.assembly` to `'gather'` to form one group before setting off, or to `'formed'` for ranks already in place. Omit it to keep grouping nearby units by proximity. Update saved group state for the new `MoveGroup.together`, `requestX` and `requestY` fields.
 - When a group kept together reverses course or changes shape, members can pass through one another to regroup. A forward change of goal lets files finish crossing an occupied passage when it still leads onward. Files can yield along their path through crowded gates and settle on visible spots outside a final doorway.
 - On crowded maps, some planned places can still intersect obstacles. Test wide formations at closely spaced gates and allow time for the rear ranks to settle after a narrow crossing.
+
+## Upgrading the march from 0.10 to 0.11
+
+March results and checksums can change in 0.11.0. Use the same grid version on every peer in a lockstep match and play older replays with the version that recorded them.
+
+- After the front arrives, a group that breaks ranks pauses its layout while nobody follows the places. This avoids recalculating the entire formation each step during combat. The original time limit for the rear ranks to close up still runs. If the group reforms in time, its places resume from rest along the same trail.
+- A pause, including a ground speed scale of zero, no longer counts as the rear ranks settling. Re-test orders that end near a narrow crossing and engagements that end while the rear is still approaching.

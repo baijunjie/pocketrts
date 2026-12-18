@@ -1122,9 +1122,10 @@ function paceTop(g: March, M: MarchRules, dt: number): number {
  */
 const WIND_UP = 1.5;
 
-/** Whether every place of the column stands (moved less than `STAND` world units per second the last step). */
+/** Whether every place came to rest on the last active step. */
 function standing(g: March): boolean {
-  return g.vMax <= STAND;
+  // A paused layout reports zero velocities even if the rear ranks still have a way to go.
+  return g.pace > 0 && g.vMax <= STAND;
 }
 
 /**
@@ -1261,9 +1262,10 @@ export function updateMarches(marches: March[], grounds: (layer: number) => Marc
       continue;
     }
     const gr = grounds(g.layer);
-    // Gathering, or held: the ranks stand as they are, and the front rank sets off from rest afterwards. Once on its
-    // way the front rank waits for nobody
-    if (g.gather || (!g.tail && g.hold && g.engaged > M.holdEngaged) || gr.speedScale <= 0) {
+    // The front can advance while most members act independently. After arrival nobody
+    // follows a loose column's places. Keep them for a return to ranks until the deadline.
+    const held = g.tail ? g.loose : g.hold && g.engaged > M.holdEngaged;
+    if (g.gather || held || gr.speedScale <= 0) {
       g.mVx.fill(0);
       g.mVy.fill(0);
       g.v = g.vMax = g.pace = 0;

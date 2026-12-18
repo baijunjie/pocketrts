@@ -1037,6 +1037,90 @@ describe('steerMember', () => {
   });
 });
 
+describe('winding up with broken ranks', () => {
+  it('skips the layout of a large engaged column but still counts down and releases it', () => {
+    const count = 1787, game = new Game(plain(N), count, mid(30), mid(30));
+    const slow = { ...soldier, speed: 20 };
+    for (let i = 0; i < count; i++) {
+      game.ux[i] = mid(30) + (13.5 - Math.floor(i / 64)) * 15;
+      game.uy[i] = mid(30) + (i % 64 - 31.5) * 15;
+    }
+    const g = game.order(mid(31), mid(30), true, { aspect: 2.3 }, Array(count).fill(slow));
+    const step = () => updateMarches(game.marches, () => game.gr, game.members, M, DT, ++game.tick);
+    step();
+    expect([g.rows, g.arrived, g.tail]).toEqual([28, true, true]);
+    for (let i = 0; i < count; i++) {
+      steerMember(game.gr, g, M, game.f.row[i], game.f.col[i], game.ux[i], game.uy[i], game.spotX[i], game.spotY[i], slow.speed, false);
+    }
+    game.state.fill(MEMBER_ENGAGED | MEMBER_OPPOSED, 0, Math.ceil(count * 0.68));
+    while (game.tick < 8) step();
+    expect(g.loose).toBe(true);
+    // Count the work directly. A layout samples the ground under every place.
+    let samples = 0;
+    const speedAt = game.ground.speedAt.bind(game.ground);
+    game.ground.speedAt = cell => { samples++; return speedAt(cell); };
+    const { past, windUp } = g;
+    for (let t = 0; t < 300; t++) step();
+    expect(samples).toBe(0);
+    expect(g.past).toBe(past);
+    expect(g.windUp).toBeCloseTo(windUp - 300 * DT, 9);
+    expect(g.tail).toBe(true);
+    for (let t = 0; t < Math.ceil(windUp / DT) + 8 && g.alive; t++) step();
+    expect([g.tail, g.alive, game.left.length]).toEqual([false, false, count]);
+  });
+
+  it('keeps leading the rear through a gate when the front engages without a hold order', () => {
+    const game = new Game(gate(30, [28, 29, 30]), 40, mid(10), mid(29));
+    const g = game.order(mid(32), mid(29));
+    game.state.fill(MEMBER_ENGAGED);
+    while (!g.tail && game.tick < 1000) game.step();
+    expect(g.engaged).toBe(1);
+    expect(g.tail).toBe(true);
+    expect(Math.min(...game.ux)).toBeLessThan(mid(30));
+    const { past } = g;
+    game.run(8);
+    expect(g.past).toBeGreaterThan(past);
+    game.run(600);
+    expect(Math.min(...game.ux)).toBeGreaterThan(31 * CELL);
+    expect(g.alive).toBe(false);
+  });
+
+  it('does not mistake a stopped ground clock for a settled tail', () => {
+    const game = new Game(plain(N), 120, mid(30), mid(30));
+    const g = game.order(mid(31), game.centre()[1]);
+    game.run(7);
+    expect(g.past).toBeGreaterThan(0);
+    const { past } = g;
+    game.ground.speedScale = 0;
+    game.run(3);
+    expect([g.tail, g.past]).toEqual([true, past]);
+    game.ground.speedScale = 1;
+    game.step();
+    expect(g.past).toBeGreaterThan(past);
+  });
+
+  it.each([MEMBER_ENGAGED, MEMBER_FREE])('resumes the unfinished tail after state %i clears', state => {
+    const game = new Game(plain(N), 120, mid(30), mid(30));
+    const g = game.order(mid(31), game.centre()[1], state === MEMBER_ENGAGED);
+    game.run(7);
+    expect(g.past).toBeGreaterThan(0);
+    const { past } = g;
+    game.state.fill(state);
+    game.run(8);
+    expect([g.loose, g.tail, g.past, g.vMax]).toEqual([true, true, past, 0]);
+    expect(new Set(game.modes)).toEqual(new Set([STEER_IDLE]));
+    game.state.fill(0);
+    game.step();
+    expect([g.loose, g.tail]).toEqual([false, true]);
+    expect(g.past).toBeGreaterThan(past);
+    game.run(300);
+    expect(g.alive).toBe(false);
+    for (let i = 0; i < game.count; i++) {
+      expect(Math.hypot(game.ux[i] - game.spotX[i], game.uy[i] - game.spotY[i])).toBeLessThan(1);
+    }
+  });
+});
+
 describe('the tally', () => {
   it('takes out members that are out, and breaks ranks while enough members are engaged', () => {
     const game = new Game(plain(N), 40, mid(10), mid(30));
