@@ -4,6 +4,11 @@
 
 - [project-map.md](project-map.md) — which module owns a piece of code (apps, packages, workspace configuration) and which module README to read next.
 
+## Standards
+
+- [standards/coding.md](standards/coding.md) — coding conventions changes are reviewed against: general principles (follow the surrounding code, reuse what exists), simulation determinism (allowed `Math`, `dmath`, seeded `RNG`, the source check test), package interfaces (units in names, documented defaults, error types, kebab-case reason codes), package boundaries (browser adapters, imports between packages).
+- [standards/ui.md](standards/ui.md) — UI conventions for the homepage and the demos: messages in all 17 locales, the product name from `apps/brand.json`, right-to-left layout with logical properties, the shared demo theme, Escape and focus return, reduced motion.
+
 ## Product
 
 - [product/homepage.md](product/homepage.md) — the homepage at pocketrts.com as visitors see it: the 17 languages and their URLs, choosing and remembering a language, layout and navigation, analytics consent (shared across Pocket RTS sites, absent without a measurement ID), the showcase, vision and FAQ sections, the open-source package catalog and demos, error pages, publishing to GitHub Pages.

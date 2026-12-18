@@ -22,7 +22,9 @@ or other environment condition is reported as usual and does not count), or an i
 project, stop and ask the user to rerun the installer that installed this skill, saying which item needs changing and
 why.
 
-- Coding conventions: none
+- Coding conventions:
+  - `docs/standards/coding.md`
+  - `docs/standards/ui.md` (UI conventions)
 - UI code:
   - `apps/homepage/app/`
   - `apps/homepage/i18n/`
