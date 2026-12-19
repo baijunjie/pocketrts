@@ -380,9 +380,10 @@ export function steerMember(gr: MarchGround, g: March, M: MarchRules, row: numbe
   if (v > speed) {
     // More than it can do: it goes on as its place does and closes in with what speed it has left over that (`c`
     // towards the point, the whole being its full speed), so it makes for where it will meet its place instead of
-    // for where the place is now, and walks no further than it must. A place faster than the member leaves nothing
-    // over: it then makes for the place as best it can
-    const disc = away * away - p2 + speed * speed, c = d > 1e-9 && disc >= 0 ? Math.sqrt(disc) - away : 0;
+    // for where the place is now, and walks no further than it must. If the place itself is too fast, the far
+    // intersection with the speed circle can reverse a member just ahead of it. Cap the requested velocity instead.
+    const disc = away * away - p2 + speed * speed;
+    const c = p2 <= speed * speed && d > 1e-9 && disc >= 0 ? Math.sqrt(disc) - away : 0;
     if (c > 0) {
       vx = SLOT.vx + (ex / d) * c;
       vy = SLOT.vy + (ey / d) * c;

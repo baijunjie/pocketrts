@@ -250,7 +250,7 @@
    ],
    "msPerTick": 2.318,
    "msPerTickMax": 11.826,
-   "checksum": 3481586050
+   "checksum": 2676617323
   },
   "gates-line": {
    "units": 549,
@@ -1737,7 +1737,7 @@
    "earlyHomeUnitS": 0,
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
-   "leftSpeedMean": 0.179,
+   "leftSpeedMean": 0.18,
    "leftSpeedMax": 1.078,
    "leftFastShare": 0,
    "placeDistMean": 0.171,
@@ -1757,7 +1757,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 1117,
    "heavyOverlapPairsMax": 195,
-   "heavyOverlapPairS": 887.1,
+   "heavyOverlapPairS": 888.4,
    "marchOverlapPairsMax": 3,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -1893,7 +1893,7 @@
    ],
    "msPerTick": 1.852,
    "msPerTickMax": 4.878,
-   "checksum": 1135343181
+   "checksum": 1439884740
   },
   "bend-open-90": {
    "units": 549,
@@ -1935,7 +1935,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 1204,
    "heavyOverlapPairsMax": 249,
-   "heavyOverlapPairS": 918.7,
+   "heavyOverlapPairS": 918.8,
    "marchOverlapPairsMax": 2,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -2071,7 +2071,7 @@
    ],
    "msPerTick": 1.898,
    "msPerTickMax": 7.583,
-   "checksum": 373403583
+   "checksum": 2121957453
   },
   "bend-open-135": {
    "units": 549,
@@ -2111,9 +2111,9 @@
    "straightPaceShare": 0.828,
    "bendS": 38.37,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 1086,
+   "heavyOverlapTicks": 1087,
    "heavyOverlapPairsMax": 210,
-   "heavyOverlapPairS": 962.9,
+   "heavyOverlapPairS": 963.1,
    "marchOverlapPairsMax": 3,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -2122,8 +2122,8 @@
    "jitterRate": 0,
    "jitterWorst": 0.007,
    "rankGapMax": 0,
-   "leaveLateralMax": 0.27,
-   "leaveDistMax": 0.29,
+   "leaveLateralMax": 0.26,
+   "leaveDistMax": 0.28,
    "unitPaceMax": 4.893,
    "deployPaceMax": 1.033,
    "rankHomeInversions": 0,
@@ -2249,7 +2249,7 @@
    ],
    "msPerTick": 1.823,
    "msPerTickMax": 6.596,
-   "checksum": 2912701250
+   "checksum": 707502190
   },
   "bend-corridor-45": {
    "units": 549,
@@ -2467,9 +2467,9 @@
    "straightPaceShare": 0.807,
    "bendS": 20.67,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 936,
+   "heavyOverlapTicks": 934,
    "heavyOverlapPairsMax": 79,
-   "heavyOverlapPairS": 370.4,
+   "heavyOverlapPairS": 370.9,
    "marchOverlapPairsMax": 2,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -2510,8 +2510,8 @@
    "unitMixShare": 0.017,
    "rowBentShare": 0,
    "earlySpreadUnits": 4,
-   "looseEarlyMax": 19,
-   "looseEarlyUnitS": 384.5,
+   "looseEarlyMax": 18,
+   "looseEarlyUnitS": 384,
    "restInWall": 0,
    "restOffRowUnits": 1,
    "restClassPieces": 1,
@@ -2605,7 +2605,7 @@
    ],
    "msPerTick": 1.885,
    "msPerTickMax": 6.737,
-   "checksum": 2976726922
+   "checksum": 3921664579
   },
   "bend-corridor-135": {
    "units": 549,
@@ -2627,7 +2627,7 @@
    "earlyHomeUnitS": 0,
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
-   "leftSpeedMean": 0.181,
+   "leftSpeedMean": 0.182,
    "leftSpeedMax": 0.956,
    "leftFastShare": 0,
    "placeDistMean": 0.221,
@@ -2647,7 +2647,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 1482,
    "heavyOverlapPairsMax": 118,
-   "heavyOverlapPairS": 509.6,
+   "heavyOverlapPairS": 509.1,
    "marchOverlapPairsMax": 3,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -2689,7 +2689,7 @@
    "rowBentShare": 0.039,
    "earlySpreadUnits": 3,
    "looseEarlyMax": 33,
-   "looseEarlyUnitS": 559.5,
+   "looseEarlyUnitS": 560,
    "restInWall": 0,
    "restOffRowUnits": 1,
    "restClassPieces": 1,
@@ -2783,7 +2783,7 @@
    ],
    "msPerTick": 1.589,
    "msPerTickMax": 4.98,
-   "checksum": 3313217258
+   "checksum": 3021381731
   },
   "demo-corridor": {
    "units": 549,
@@ -3003,7 +3003,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 1899,
    "heavyOverlapPairsMax": 45,
-   "heavyOverlapPairS": 242.2,
+   "heavyOverlapPairS": 242.1,
    "marchOverlapPairsMax": 2,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -3149,7 +3149,7 @@
    ],
    "msPerTick": 2.103,
    "msPerTickMax": 36.157,
-   "checksum": 1644340406
+   "checksum": 1611698446
   },
   "bridge-1-long": {
    "units": 549,
@@ -3191,7 +3191,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 2058,
    "heavyOverlapPairsMax": 44,
-   "heavyOverlapPairS": 250.3,
+   "heavyOverlapPairS": 250.2,
    "marchOverlapPairsMax": 3,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -3337,7 +3337,7 @@
    ],
    "msPerTick": 1.779,
    "msPerTickMax": 21.953,
-   "checksum": 392202515
+   "checksum": 241704815
   },
   "bridge-2-short": {
    "units": 549,
@@ -3379,7 +3379,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 1007,
    "heavyOverlapPairsMax": 45,
-   "heavyOverlapPairS": 205.4,
+   "heavyOverlapPairS": 205.3,
    "marchOverlapPairsMax": 2,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -3525,16 +3525,16 @@
    ],
    "msPerTick": 2.115,
    "msPerTickMax": 16.477,
-   "checksum": 321184426
+   "checksum": 4026544922
   },
   "bridge-4-long": {
    "units": 549,
-   "ticks": 3812,
+   "ticks": 3808,
    "finished": true,
    "gaveUp": 0,
-   "finishS": 127.07,
+   "finishS": 126.93,
    "idealS": 94.86,
-   "finishRatio": 1.34,
+   "finishRatio": 1.338,
    "startDelayS": 0.03,
    "frontGoS": 1.03,
    "walkRatioMax": 1.145,
@@ -3567,7 +3567,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 904,
    "heavyOverlapPairsMax": 44,
-   "heavyOverlapPairS": 206.9,
+   "heavyOverlapPairS": 206.8,
    "marchOverlapPairsMax": 4,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -3583,7 +3583,7 @@
    "rankHomeInversions": 0,
    "frontStopGo": 0,
    "frontSpeedChange": 0.082,
-   "formationS": 25.03,
+   "formationS": 24.9,
    "laneOutS": 0,
    "formSlantShare": 0.084,
    "slantShareMax": 0.555,
@@ -3713,7 +3713,7 @@
    ],
    "msPerTick": 1.885,
    "msPerTickMax": 9.436,
-   "checksum": 2492670603
+   "checksum": 485198438
   },
   "bridge-1-far": {
    "units": 549,
@@ -3753,9 +3753,9 @@
    "straightPaceShare": 0.61,
    "bendS": 0,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 1115,
+   "heavyOverlapTicks": 1112,
    "heavyOverlapPairsMax": 44,
-   "heavyOverlapPairS": 197.6,
+   "heavyOverlapPairS": 197.5,
    "marchOverlapPairsMax": 3,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -3901,7 +3901,7 @@
    ],
    "msPerTick": 2.38,
    "msPerTickMax": 18.875,
-   "checksum": 3186613149
+   "checksum": 4267886504
   },
   "bridge-1-short-quarter": {
    "units": 138,
@@ -4131,7 +4131,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 857,
    "heavyOverlapPairsMax": 45,
-   "heavyOverlapPairS": 195.4,
+   "heavyOverlapPairS": 195.3,
    "marchOverlapPairsMax": 3,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -4277,7 +4277,7 @@
    ],
    "msPerTick": 1.915,
    "msPerTickMax": 8.808,
-   "checksum": 3142851176
+   "checksum": 915963659
   },
   "pass-narrowing": {
    "units": 549,
@@ -4317,9 +4317,9 @@
    "straightPaceShare": 0.969,
    "bendS": 0,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 495,
+   "heavyOverlapTicks": 490,
    "heavyOverlapPairsMax": 44,
-   "heavyOverlapPairS": 172.8,
+   "heavyOverlapPairS": 172.6,
    "marchOverlapPairsMax": 0,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -4465,7 +4465,7 @@
    ],
    "msPerTick": 2.058,
    "msPerTickMax": 9.405,
-   "checksum": 2974556464
+   "checksum": 2283419204
   },
   "dead-end-1wide": {
    "units": 549,
@@ -4883,7 +4883,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 1293,
    "heavyOverlapPairsMax": 95,
-   "heavyOverlapPairS": 745.1,
+   "heavyOverlapPairS": 745,
    "marchOverlapPairsMax": 3,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -5019,7 +5019,7 @@
    ],
    "msPerTick": 2.126,
    "msPerTickMax": 9.431,
-   "checksum": 2256511980
+   "checksum": 495715994
   },
   "same-order-twice": {
    "units": 549,
@@ -5197,22 +5197,22 @@
    ],
    "msPerTick": 1.738,
    "msPerTickMax": 18.341,
-   "checksum": 2768262042
+   "checksum": 687655698
   },
   "edge-wind-up": {
    "units": 549,
-   "ticks": 4326,
+   "ticks": 4329,
    "finished": true,
    "gaveUp": 0,
-   "finishS": 144.2,
+   "finishS": 144.3,
    "idealS": 66.17,
-   "finishRatio": 2.179,
+   "finishRatio": 2.181,
    "startDelayS": 0.07,
    "frontGoS": 1.23,
-   "walkRatioMax": 1.408,
-   "walkRatioP95": 1.286,
-   "pathRatioMax": 1.222,
-   "pathRatioP95": 1.193,
+   "walkRatioMax": 1.41,
+   "walkRatioP95": 1.285,
+   "pathRatioMax": 1.225,
+   "pathRatioP95": 1.191,
    "orderInvertShare": 0.0313,
    "frontStallMaxS": 0,
    "earlyHomeMax": 0,
@@ -5220,8 +5220,8 @@
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
    "leftSpeedMean": 0.957,
-   "leftSpeedMax": 1.737,
-   "leftFastShare": 0.0564,
+   "leftSpeedMax": 1.739,
+   "leftFastShare": 0.057,
    "placeDistMean": 0.156,
    "placeDistPeak": 6.327,
    "farSideUnitS": 0,
@@ -5237,25 +5237,25 @@
    "straightPaceShare": 0.808,
    "bendS": 1.2,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 1933,
-   "heavyOverlapPairsMax": 157,
-   "heavyOverlapPairS": 1185.5,
+   "heavyOverlapTicks": 1914,
+   "heavyOverlapPairsMax": 167,
+   "heavyOverlapPairS": 1210.9,
    "marchOverlapPairsMax": 4,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
    "unitSpeedMax": 1,
    "unitOverSpeedTicks": 0,
-   "jitterRate": 0.0003,
+   "jitterRate": 0.0004,
    "jitterWorst": 0.022,
    "rankGapMax": 0,
    "leaveLateralMax": 10.09,
    "leaveDistMax": 16.64,
    "unitPaceMax": 4.893,
-   "deployPaceMax": 4.293,
+   "deployPaceMax": 4.272,
    "rankHomeInversions": 0,
    "frontStopGo": 0,
    "frontSpeedChange": 0.081,
-   "formationS": 81.8,
+   "formationS": 81.9,
    "laneOutS": 0,
    "formSlantShare": 0.06,
    "slantShareMax": 0.131,
@@ -5268,8 +5268,8 @@
    "unitOverNowMax": 1,
    "paceOverMax": 1,
    "paceOverS": 0,
-   "drawnOutMax": 1.41,
-   "drawnOutS": 2.1,
+   "drawnOutMax": 1.45,
+   "drawnOutS": 2.03,
    "closeUpS": 0,
    "placeGapMin": 0.492,
    "classMixShare": 0,
@@ -5314,7 +5314,7 @@
     }
    ],
    "funnelLoose": 1.274,
-   "gatePaceMean": 3.923,
+   "gatePaceMean": 3.898,
    "gatePaceMax": 4.893,
    "gateFastShare": 0.103,
    "classesAtOpenings": [
@@ -5344,39 +5344,39 @@
     },
     {
      "name": "Horse archers",
-     "loose": 1.245,
+     "loose": 1.244,
      "open": 1.065,
-     "paceMean": 3.923,
+     "paceMean": 3.898,
      "paceMax": 4.893,
-     "fastShare": 0.886
+     "fastShare": 0.887
     },
     {
      "name": "Crossbowmen",
      "loose": 1.091,
      "open": 1.05,
-     "paceMean": 1.164,
+     "paceMean": 1.168,
      "paceMax": 1.964,
      "fastShare": 0
     },
     {
      "name": "Archers",
      "loose": 0.667,
-     "open": 1.071,
+     "open": 1.07,
      "paceMean": 1.064,
-     "paceMax": 1.687,
+     "paceMax": 1.688,
      "fastShare": 0
     },
     {
      "name": "Rocket carts",
-     "loose": 0.745,
+     "loose": 0.744,
      "open": 1.175,
-     "paceMean": 1.012,
+     "paceMean": 1.016,
      "paceMax": 1.179,
      "fastShare": 0
     },
     {
      "name": "Catapults",
-     "loose": 0.825,
+     "loose": 0.828,
      "open": 1.776,
      "paceMean": 0.999,
      "paceMax": 1,
@@ -5385,7 +5385,7 @@
    ],
    "msPerTick": 1.642,
    "msPerTickMax": 22.308,
-   "checksum": 1218800979
+   "checksum": 1199501579
   },
   "turn-45": {
    "units": 549,
@@ -5427,7 +5427,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 1048,
    "heavyOverlapPairsMax": 44,
-   "heavyOverlapPairS": 446,
+   "heavyOverlapPairS": 444.6,
    "marchOverlapPairsMax": 5,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -5469,7 +5469,7 @@
    "rowBentShare": 0.011,
    "earlySpreadUnits": 4,
    "looseEarlyMax": 13,
-   "looseEarlyUnitS": 219.5,
+   "looseEarlyUnitS": 221,
    "restInWall": 0,
    "restOffRowUnits": 1,
    "restClassPieces": 1,
@@ -5563,7 +5563,7 @@
    ],
    "msPerTick": 1.838,
    "msPerTickMax": 7.559,
-   "checksum": 4215361303
+   "checksum": 3609935037
   },
   "turn-90": {
    "units": 549,
@@ -6809,7 +6809,7 @@
    ],
    "msPerTick": 0.595,
    "msPerTickMax": 5.029,
-   "checksum": 3690423481
+   "checksum": 1097352320
   },
   "arrive-facing-back": {
    "units": 549,
@@ -6987,7 +6987,7 @@
    ],
    "msPerTick": 1.57,
    "msPerTickMax": 4.621,
-   "checksum": 661859047
+   "checksum": 3028853044
   },
   "reroute-back": {
    "units": 549,
@@ -7205,7 +7205,7 @@
    "straightPaceShare": 0.854,
    "bendS": 0,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 1982,
+   "heavyOverlapTicks": 1981,
    "heavyOverlapPairsMax": 280,
    "heavyOverlapPairS": 1396.9,
    "marchOverlapPairsMax": 3,
@@ -7353,7 +7353,7 @@
    ],
    "msPerTick": 1.823,
    "msPerTickMax": 8.842,
-   "checksum": 2831273585
+   "checksum": 2438699211
   },
   "long-march": {
    "units": 549,
@@ -8084,7 +8084,7 @@
    "orderInvertShare": 0.5661,
    "frontStallMaxS": 0,
    "earlyHomeMax": 357,
-   "earlyHomeUnitS": 10372.1,
+   "earlyHomeUnitS": 10372.2,
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
    "leftSpeedMean": 0.454,
@@ -8243,7 +8243,7 @@
    ],
    "msPerTick": 1.307,
    "msPerTickMax": 5.505,
-   "checksum": 4102547824
+   "checksum": 3064115951
   },
   "stragglers": {
    "units": 549,
@@ -8421,7 +8421,7 @@
    ],
    "msPerTick": 1.81,
    "msPerTickMax": 6.715,
-   "checksum": 3654989920
+   "checksum": 790204763
   },
   "gate-crowded": {
    "units": 549,
@@ -8443,7 +8443,7 @@
    "earlyHomeUnitS": 0,
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
-   "leftSpeedMean": 0.188,
+   "leftSpeedMean": 0.189,
    "leftSpeedMax": 1.236,
    "leftFastShare": 0.0021,
    "placeDistMean": 0.137,
@@ -8463,7 +8463,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 944,
    "heavyOverlapPairsMax": 61,
-   "heavyOverlapPairS": 221.2,
+   "heavyOverlapPairS": 221.1,
    "marchOverlapPairsMax": 2,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -8609,7 +8609,7 @@
    ],
    "msPerTick": 1.661,
    "msPerTickMax": 8.472,
-   "checksum": 661147684
+   "checksum": 3343773169
   },
   "gate-scattered": {
    "units": 549,
@@ -8651,7 +8651,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 1881,
    "heavyOverlapPairsMax": 42,
-   "heavyOverlapPairS": 374.2,
+   "heavyOverlapPairS": 374.1,
    "marchOverlapPairsMax": 4,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -8797,7 +8797,7 @@
    ],
    "msPerTick": 1.677,
    "msPerTickMax": 7.057,
-   "checksum": 765794687
+   "checksum": 2933181943
   },
   "door-before-goal": {
    "units": 549,
@@ -8821,7 +8821,7 @@
    "cutOffMaxS": 0,
    "leftSpeedMean": 0.857,
    "leftSpeedMax": 1.76,
-   "leftFastShare": 0.0094,
+   "leftFastShare": 0.0095,
    "placeDistMean": 0.168,
    "placeDistPeak": 5.804,
    "farSideUnitS": 0,
@@ -8936,7 +8936,7 @@
     },
     {
      "name": "Swordsmen",
-     "loose": 1.058,
+     "loose": 1.057,
      "open": 1.047,
      "paceMean": 1.793,
      "paceMax": 2,
@@ -8985,7 +8985,7 @@
    ],
    "msPerTick": 1.563,
    "msPerTickMax": 8.863,
-   "checksum": 3643907578
+   "checksum": 953079123
   },
   "gate-formation-switch": {
    "units": 549,
@@ -9177,12 +9177,12 @@
   },
   "room-corner": {
    "units": 549,
-   "ticks": 2988,
+   "ticks": 2985,
    "finished": true,
    "gaveUp": 0,
-   "finishS": 99.6,
+   "finishS": 99.5,
    "idealS": 68.46,
-   "finishRatio": 1.455,
+   "finishRatio": 1.453,
    "startDelayS": 0.07,
    "frontGoS": 1.43,
    "walkRatioMax": 1.37,
@@ -9196,8 +9196,8 @@
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
    "leftSpeedMean": 0.972,
-   "leftSpeedMax": 4.195,
-   "leftFastShare": 0.0675,
+   "leftSpeedMax": 4.201,
+   "leftFastShare": 0.0682,
    "placeDistMean": 0.224,
    "placeDistPeak": 6.952,
    "farSideUnitS": 0,
@@ -9213,9 +9213,9 @@
    "straightPaceShare": 0.87,
    "bendS": 0,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 1678,
+   "heavyOverlapTicks": 1675,
    "heavyOverlapPairsMax": 178,
-   "heavyOverlapPairS": 2686.5,
+   "heavyOverlapPairS": 2686.2,
    "marchOverlapPairsMax": 3,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -9231,7 +9231,7 @@
    "rankHomeInversions": 2,
    "frontStopGo": 0,
    "frontSpeedChange": 0.056,
-   "formationS": 41.1,
+   "formationS": 41,
    "laneOutS": 0,
    "formSlantShare": 0.058,
    "slantShareMax": 0.151,
@@ -9244,8 +9244,8 @@
    "unitOverNowMax": 1,
    "paceOverMax": 1,
    "paceOverS": 0,
-   "drawnOutMax": 1.83,
-   "drawnOutS": 10.43,
+   "drawnOutMax": 1.87,
+   "drawnOutS": 10.4,
    "closeUpS": 0,
    "placeGapMin": 0.019,
    "classMixShare": 0,
@@ -9322,9 +9322,9 @@
      "name": "Horse archers",
      "loose": 1.103,
      "open": 1.078,
-     "paceMean": 1.421,
+     "paceMean": 1.408,
      "paceMax": 4.893,
-     "fastShare": 0.148
+     "fastShare": 0.143
     },
     {
      "name": "Crossbowmen",
@@ -9361,22 +9361,22 @@
    ],
    "msPerTick": 1.879,
    "msPerTickMax": 7.57,
-   "checksum": 121486922
+   "checksum": 3990468925
   },
   "room-door-ahead": {
    "units": 549,
-   "ticks": 3876,
+   "ticks": 3877,
    "finished": true,
    "gaveUp": 0,
-   "finishS": 129.2,
+   "finishS": 129.23,
    "idealS": 66.37,
    "finishRatio": 1.947,
    "startDelayS": 0.07,
    "frontGoS": 1.2,
    "walkRatioMax": 1.803,
-   "walkRatioP95": 1.666,
+   "walkRatioP95": 1.664,
    "pathRatioMax": 1.687,
-   "pathRatioP95": 1.58,
+   "pathRatioP95": 1.579,
    "orderInvertShare": 0,
    "frontStallMaxS": 0,
    "earlyHomeMax": 0,
@@ -9385,15 +9385,15 @@
    "cutOffMaxS": 0,
    "leftSpeedMean": 0.981,
    "leftSpeedMax": 3.271,
-   "leftFastShare": 0.0802,
+   "leftFastShare": 0.0819,
    "placeDistMean": 0.416,
    "placeDistPeak": 11.271,
    "farSideUnitS": 0,
    "sideSteps": 10,
    "sideStepCells": 3.6,
-   "placeBackTicks": 386,
-   "placeBackMemberTicks": 481,
-   "rankEndBackTicks": 142,
+   "placeBackTicks": 388,
+   "placeBackMemberTicks": 483,
+   "rankEndBackTicks": 145,
    "overSpeedMemberTicks": 0,
    "overSpeedMax": 0,
    "placeSideSpeedMax": 1,
@@ -9401,9 +9401,9 @@
    "straightPaceShare": 0.704,
    "bendS": 0,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 2616,
-   "heavyOverlapPairsMax": 108,
-   "heavyOverlapPairS": 2622.5,
+   "heavyOverlapTicks": 2617,
+   "heavyOverlapPairsMax": 112,
+   "heavyOverlapPairS": 2606.1,
    "marchOverlapPairsMax": 2,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -9419,7 +9419,7 @@
    "rankHomeInversions": 1,
    "frontStopGo": 0,
    "frontSpeedChange": 0.053,
-   "formationS": 69.43,
+   "formationS": 69.47,
    "laneOutS": 0,
    "formSlantShare": 0.06,
    "slantShareMax": 0.25,
@@ -9433,7 +9433,7 @@
    "paceOverMax": 1,
    "paceOverS": 0,
    "drawnOutMax": 1.94,
-   "drawnOutS": 47.03,
+   "drawnOutS": 46.87,
    "closeUpS": 0,
    "placeGapMin": 0.103,
    "classMixShare": 0,
@@ -9445,7 +9445,7 @@
    "rowBentShare": 0.002,
    "earlySpreadUnits": 0,
    "looseEarlyMax": 6,
-   "looseEarlyUnitS": 221.5,
+   "looseEarlyUnitS": 219,
    "restInWall": 0,
    "restOffRowUnits": 0,
    "restClassPieces": 2,
@@ -9471,15 +9471,15 @@
      "name": "door",
      "width": 2,
      "units": 156,
-     "rate": 6.71,
+     "rate": 6.7,
      "capacity": 11.93,
-     "share": 0.562,
+     "share": 0.561,
      "waitMaxS": 0.6
     }
    ],
    "funnelLoose": 1.163,
    "gatePaceMean": 1.044,
-   "gatePaceMax": 1.512,
+   "gatePaceMax": 1.494,
    "gateFastShare": 0,
    "classesAtOpenings": [
     {
@@ -9516,31 +9516,31 @@
     },
     {
      "name": "Crossbowmen",
-     "loose": 0.684,
+     "loose": 0.683,
      "open": 1.042,
      "paceMean": 1.044,
-     "paceMax": 1.512,
+     "paceMax": 1.494,
      "fastShare": 0
     },
     {
      "name": "Archers",
-     "loose": 0.937,
+     "loose": 0.935,
      "open": 1.066,
      "paceMean": 1.024,
-     "paceMax": 1.26,
+     "paceMax": 1.265,
      "fastShare": 0
     },
     {
      "name": "Rocket carts",
-     "loose": 0.877,
+     "loose": 0.878,
      "open": 1.168,
-     "paceMean": 1.016,
+     "paceMean": 1.018,
      "paceMax": 1.179,
      "fastShare": 0
     },
     {
      "name": "Catapults",
-     "loose": 1.143,
+     "loose": 1.137,
      "open": 1.729,
      "paceMean": 1,
      "paceMax": 1,
@@ -9549,7 +9549,7 @@
    ],
    "msPerTick": 1.773,
    "msPerTickMax": 19.003,
-   "checksum": 298303351
+   "checksum": 1881536172
   },
   "gate-against": {
    "units": 549,
@@ -9737,7 +9737,7 @@
    ],
    "msPerTick": 1.275,
    "msPerTickMax": 4.869,
-   "checksum": 4190350090
+   "checksum": 3619850079
   },
   "room-door-ahead-free": {
    "units": 549,
@@ -9751,8 +9751,8 @@
    "frontGoS": 1.2,
    "walkRatioMax": 2.15,
    "walkRatioP95": 1.837,
-   "pathRatioMax": 1.754,
-   "pathRatioP95": 1.47,
+   "pathRatioMax": 1.757,
+   "pathRatioP95": 1.459,
    "orderInvertShare": 0.9716,
    "frontStallMaxS": 0,
    "earlyHomeMax": 0,
@@ -9760,16 +9760,16 @@
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
    "leftSpeedMean": 0.992,
-   "leftSpeedMax": 2.517,
-   "leftFastShare": 0.1009,
+   "leftSpeedMax": 2.515,
+   "leftFastShare": 0.1007,
    "placeDistMean": 0.568,
    "placeDistPeak": 11.997,
    "farSideUnitS": 0,
    "sideSteps": 41,
    "sideStepCells": 13.8,
-   "placeBackTicks": 810,
-   "placeBackMemberTicks": 1330,
-   "rankEndBackTicks": 242,
+   "placeBackTicks": 811,
+   "placeBackMemberTicks": 1335,
+   "rankEndBackTicks": 244,
    "overSpeedMemberTicks": 0,
    "overSpeedMax": 0,
    "placeSideSpeedMax": 0.994,
@@ -9777,15 +9777,15 @@
    "straightPaceShare": 0.64,
    "bendS": 0,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 2380,
-   "heavyOverlapPairsMax": 164,
-   "heavyOverlapPairS": 4305.2,
+   "heavyOverlapTicks": 2378,
+   "heavyOverlapPairsMax": 163,
+   "heavyOverlapPairS": 4298.2,
    "marchOverlapPairsMax": 4,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
    "unitSpeedMax": 1,
    "unitOverSpeedTicks": 0,
-   "jitterRate": 0.001,
+   "jitterRate": 0.0009,
    "jitterWorst": 0.045,
    "rankGapMax": 0,
    "leaveLateralMax": 19.88,
@@ -9821,7 +9821,7 @@
    "rowBentShare": 0.015,
    "earlySpreadUnits": 0,
    "looseEarlyMax": 13,
-   "looseEarlyUnitS": 348,
+   "looseEarlyUnitS": 355.5,
    "restInWall": 0,
    "restOffRowUnits": 0,
    "restClassPieces": 1,
@@ -9846,14 +9846,14 @@
     {
      "name": "door",
      "width": 2,
-     "units": 216,
-     "rate": 7.45,
+     "units": 217,
+     "rate": 7.44,
      "capacity": 11.93,
      "share": 0.624,
      "waitMaxS": 0.53
     }
    ],
-   "funnelLoose": 1.177,
+   "funnelLoose": 1.175,
    "gatePaceMean": 1.821,
    "gatePaceMax": 3.75,
    "gateFastShare": 0.062,
@@ -9868,9 +9868,9 @@
     },
     {
      "name": "Pikemen",
-     "loose": 0.867,
+     "loose": 0.869,
      "open": 1.036,
-     "paceMean": 1.283,
+     "paceMean": 1.281,
      "paceMax": 2,
      "fastShare": 0
     },
@@ -9878,24 +9878,24 @@
      "name": "Swordsmen",
      "loose": 1.024,
      "open": 1.04,
-     "paceMean": 1.236,
+     "paceMean": 1.239,
      "paceMax": 2,
      "fastShare": 0
     },
     {
      "name": "Horse archers",
-     "loose": 1.177,
+     "loose": 1.175,
      "open": 1.077,
-     "paceMean": 1.18,
-     "paceMax": 1.566,
+     "paceMean": 1.195,
+     "paceMax": 1.675,
      "fastShare": 0
     },
     {
      "name": "Crossbowmen",
-     "loose": 1.01,
+     "loose": 1.014,
      "open": 1.044,
      "paceMean": 0,
-     "paceMax": 0,
+     "paceMax": 1.271,
      "fastShare": 0
     },
     {
@@ -9908,7 +9908,7 @@
     },
     {
      "name": "Rocket carts",
-     "loose": 0.95,
+     "loose": 0.931,
      "open": 1.164,
      "paceMean": 0,
      "paceMax": 0,
@@ -9916,7 +9916,7 @@
     },
     {
      "name": "Catapults",
-     "loose": 0.95,
+     "loose": 0.947,
      "open": 1.77,
      "paceMean": 0,
      "paceMax": 0,
@@ -9925,7 +9925,7 @@
    ],
    "msPerTick": 1.493,
    "msPerTickMax": 5.434,
-   "checksum": 3283480319
+   "checksum": 660994348
   },
   "forest-sparse": {
    "units": 549,
@@ -10145,7 +10145,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 3905,
    "heavyOverlapPairsMax": 190,
-   "heavyOverlapPairS": 3652.7,
+   "heavyOverlapPairS": 3652.6,
    "marchOverlapPairsMax": 7,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -10281,20 +10281,20 @@
    ],
    "msPerTick": 1.804,
    "msPerTickMax": 6.216,
-   "checksum": 2618231830
+   "checksum": 1864061076
   },
   "boulders": {
    "units": 549,
-   "ticks": 4074,
+   "ticks": 4054,
    "finished": true,
    "gaveUp": 0,
-   "finishS": 135.8,
+   "finishS": 135.13,
    "idealS": 59.98,
-   "finishRatio": 2.264,
+   "finishRatio": 2.253,
    "startDelayS": 0.07,
    "frontGoS": 1.33,
    "walkRatioMax": 1.407,
-   "walkRatioP95": 1.293,
+   "walkRatioP95": 1.294,
    "pathRatioMax": 1.348,
    "pathRatioP95": 1.25,
    "orderInvertShare": 0.0011,
@@ -10304,9 +10304,9 @@
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
    "leftSpeedMean": 0.771,
-   "leftSpeedMax": 1.757,
-   "leftFastShare": 0.0597,
-   "placeDistMean": 0.153,
+   "leftSpeedMax": 1.737,
+   "leftFastShare": 0.059,
+   "placeDistMean": 0.154,
    "placeDistPeak": 6.149,
    "farSideUnitS": 0.4,
    "sideSteps": 49,
@@ -10314,32 +10314,32 @@
    "placeBackTicks": 0,
    "placeBackMemberTicks": 0,
    "rankEndBackTicks": 0,
-   "overSpeedMemberTicks": 615,
+   "overSpeedMemberTicks": 625,
    "overSpeedMax": 2.222,
-   "placeSideSpeedMax": 1.933,
+   "placeSideSpeedMax": 1.984,
    "bendPaceShare": 0.875,
    "straightPaceShare": 0.735,
    "bendS": 11.23,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 2920,
+   "heavyOverlapTicks": 2917,
    "heavyOverlapPairsMax": 69,
-   "heavyOverlapPairS": 684.9,
+   "heavyOverlapPairS": 687.9,
    "marchOverlapPairsMax": 6,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
    "unitSpeedMax": 1,
    "unitOverSpeedTicks": 0,
-   "jitterRate": 0.0051,
+   "jitterRate": 0.005,
    "jitterWorst": 0.16,
    "rankGapMax": 0.03,
    "leaveLateralMax": 7.27,
    "leaveDistMax": 9.26,
    "unitPaceMax": 4.893,
-   "deployPaceMax": 1.719,
+   "deployPaceMax": 1.723,
    "rankHomeInversions": 0,
    "frontStopGo": 0,
    "frontSpeedChange": 0.179,
-   "formationS": 69.97,
+   "formationS": 69.3,
    "laneOutS": 0,
    "formSlantShare": 0.229,
    "slantShareMax": 0.509,
@@ -10352,8 +10352,8 @@
    "unitOverNowMax": 1,
    "paceOverMax": 1,
    "paceOverS": 0,
-   "drawnOutMax": 1.64,
-   "drawnOutS": 19.23,
+   "drawnOutMax": 1.69,
+   "drawnOutS": 19.5,
    "closeUpS": 0,
    "placeGapMin": 0.321,
    "classMixShare": 0,
@@ -10379,7 +10379,7 @@
    "walkBackMax": 3.81,
    "leftBehind": 0,
    "entryWaitMaxS": 0,
-   "heldMaxS": 1.47,
+   "heldMaxS": 1.53,
    "heldUnitS": 0,
    "millUnits": 3,
    "millUnitS": 3,
@@ -10459,7 +10459,7 @@
    ],
    "msPerTick": 2.089,
    "msPerTickMax": 17.116,
-   "checksum": 2254324674
+   "checksum": 1155316635
   },
   "pillars": {
    "units": 549,
@@ -10481,7 +10481,7 @@
    "earlyHomeUnitS": 0,
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
-   "leftSpeedMean": 0.791,
+   "leftSpeedMean": 0.792,
    "leftSpeedMax": 1.189,
    "leftFastShare": 0.007,
    "placeDistMean": 0.475,
@@ -10637,7 +10637,7 @@
    ],
    "msPerTick": 1.83,
    "msPerTickMax": 5.333,
-   "checksum": 2724496511
+   "checksum": 843693702
   },
   "gates-close-3": {
    "units": 549,
@@ -10649,7 +10649,7 @@
    "finishRatio": 1.23,
    "startDelayS": 0.03,
    "frontGoS": 1.03,
-   "walkRatioMax": 1.184,
+   "walkRatioMax": 1.183,
    "walkRatioP95": 1.158,
    "pathRatioMax": 1.163,
    "pathRatioP95": 1.128,
@@ -10659,7 +10659,7 @@
    "earlyHomeUnitS": 0,
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
-   "leftSpeedMean": 0.197,
+   "leftSpeedMean": 0.196,
    "leftSpeedMax": 1.337,
    "leftFastShare": 0.0054,
    "placeDistMean": 0.226,
@@ -10679,7 +10679,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 1238,
    "heavyOverlapPairsMax": 45,
-   "heavyOverlapPairS": 214.2,
+   "heavyOverlapPairS": 214.1,
    "marchOverlapPairsMax": 2,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -10843,7 +10843,7 @@
    ],
    "msPerTick": 2.035,
    "msPerTickMax": 6.122,
-   "checksum": 2070569367
+   "checksum": 612335163
   },
   "gates-close-2": {
    "units": 549,
@@ -10885,7 +10885,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 1441,
    "heavyOverlapPairsMax": 25,
-   "heavyOverlapPairS": 141.7,
+   "heavyOverlapPairS": 141.6,
    "marchOverlapPairsMax": 2,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -11040,7 +11040,7 @@
    ],
    "msPerTick": 2.164,
    "msPerTickMax": 12.286,
-   "checksum": 1801200470
+   "checksum": 2441133628
   },
   "gates-close-single": {
    "units": 549,
@@ -11080,9 +11080,9 @@
    "straightPaceShare": 0.875,
    "bendS": 0,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 812,
+   "heavyOverlapTicks": 810,
    "heavyOverlapPairsMax": 45,
-   "heavyOverlapPairS": 188.8,
+   "heavyOverlapPairS": 188.7,
    "marchOverlapPairsMax": 2,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -11228,7 +11228,7 @@
    ],
    "msPerTick": 2.061,
    "msPerTickMax": 13.647,
-   "checksum": 3814860192
+   "checksum": 2850810259
   },
   "gates-apart": {
    "units": 549,
@@ -11268,9 +11268,9 @@
    "straightPaceShare": 0.844,
    "bendS": 12,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 1668,
+   "heavyOverlapTicks": 1666,
    "heavyOverlapPairsMax": 22,
-   "heavyOverlapPairS": 157.4,
+   "heavyOverlapPairS": 157.3,
    "marchOverlapPairsMax": 2,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -11425,7 +11425,7 @@
    ],
    "msPerTick": 2.388,
    "msPerTickMax": 26.266,
-   "checksum": 2397210443
+   "checksum": 1617797442
   },
   "gates-far": {
    "units": 549,
@@ -11662,9 +11662,9 @@
    "straightPaceShare": 0.829,
    "bendS": 0,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 698,
+   "heavyOverlapTicks": 695,
    "heavyOverlapPairsMax": 41,
-   "heavyOverlapPairS": 181.6,
+   "heavyOverlapPairS": 181.5,
    "marchOverlapPairsMax": 0,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -11828,16 +11828,16 @@
    ],
    "msPerTick": 1.938,
    "msPerTickMax": 11.701,
-   "checksum": 2924814766
+   "checksum": 2303556625
   },
   "streets": {
    "units": 549,
-   "ticks": 2471,
+   "ticks": 2470,
    "finished": true,
    "gaveUp": 0,
-   "finishS": 82.37,
+   "finishS": 82.33,
    "idealS": 52.38,
-   "finishRatio": 1.573,
+   "finishRatio": 1.572,
    "startDelayS": 0.03,
    "frontGoS": 1.03,
    "walkRatioMax": 1.359,
@@ -11851,7 +11851,7 @@
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
    "leftSpeedMean": 0.169,
-   "leftSpeedMax": 0.903,
+   "leftSpeedMax": 0.896,
    "leftFastShare": 0,
    "placeDistMean": 0.166,
    "placeDistPeak": 5.819,
@@ -11880,13 +11880,13 @@
    "jitterWorst": 0.014,
    "rankGapMax": 0,
    "leaveLateralMax": 0.15,
-   "leaveDistMax": 0.15,
+   "leaveDistMax": 0.16,
    "unitPaceMax": 4.893,
    "deployPaceMax": 1.085,
    "rankHomeInversions": 0,
    "frontStopGo": 0,
    "frontSpeedChange": 0.081,
-   "formationS": 39.3,
+   "formationS": 39.27,
    "laneOutS": 0,
    "formSlantShare": 0.163,
    "slantShareMax": 0.651,
@@ -12043,14 +12043,14 @@
    ],
    "msPerTick": 1.743,
    "msPerTickMax": 5.579,
-   "checksum": 1804835653
+   "checksum": 1870121368
   },
   "river-2-bridges": {
    "units": 549,
-   "ticks": 4536,
+   "ticks": 4534,
    "finished": true,
    "gaveUp": 0,
-   "finishS": 151.2,
+   "finishS": 151.13,
    "idealS": 105.63,
    "finishRatio": 1.431,
    "startDelayS": 0.07,
@@ -12065,10 +12065,10 @@
    "earlyHomeUnitS": 0,
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
-   "leftSpeedMean": 0.2,
+   "leftSpeedMean": 0.199,
    "leftSpeedMax": 1.254,
    "leftFastShare": 0.0021,
-   "placeDistMean": 0.445,
+   "placeDistMean": 0.444,
    "placeDistPeak": 13.059,
    "farSideUnitS": 0,
    "sideSteps": 0,
@@ -12083,9 +12083,9 @@
    "straightPaceShare": 0.687,
    "bendS": 36.43,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 1237,
+   "heavyOverlapTicks": 1195,
    "heavyOverlapPairsMax": 34,
-   "heavyOverlapPairS": 349.7,
+   "heavyOverlapPairS": 348.1,
    "marchOverlapPairsMax": 1,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -12101,7 +12101,7 @@
    "rankHomeInversions": 0,
    "frontStopGo": 0,
    "frontSpeedChange": 0.092,
-   "formationS": 32.9,
+   "formationS": 32.83,
    "laneOutS": 0,
    "formSlantShare": 0.094,
    "slantShareMax": 0.356,
@@ -12240,7 +12240,7 @@
    ],
    "msPerTick": 1.954,
    "msPerTickMax": 7.311,
-   "checksum": 2909311777
+   "checksum": 3466958848
   },
   "demo-gates": {
    "units": 549,
@@ -12751,7 +12751,7 @@
    ],
    "msPerTick": 2.215,
    "msPerTickMax": 14.496,
-   "checksum": 3625759593
+   "checksum": 4068273772
   },
   "grand-tour-north": {
    "units": 549,
@@ -13011,7 +13011,7 @@
    ],
    "msPerTick": 2.118,
    "msPerTickMax": 86.321,
-   "checksum": 1989555105
+   "checksum": 3099881445
   },
   "mud-strip": {
    "units": 549,
@@ -13905,10 +13905,10 @@
   },
   "meet-stub": {
    "units": 549,
-   "ticks": 3171,
+   "ticks": 3172,
    "finished": true,
    "gaveUp": 0,
-   "finishS": 105.7,
+   "finishS": 105.73,
    "idealS": 96,
    "finishRatio": 1.101,
    "startDelayS": 0.03,
@@ -13943,7 +13943,7 @@
    "wallOverlapMemberTicks": 0,
    "heavyOverlapTicks": 996,
    "heavyOverlapPairsMax": 44,
-   "heavyOverlapPairS": 434.3,
+   "heavyOverlapPairS": 434.4,
    "marchOverlapPairsMax": 1,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -13959,7 +13959,7 @@
    "rankHomeInversions": 0,
    "frontStopGo": 0,
    "frontSpeedChange": 0.03,
-   "formationS": 18.5,
+   "formationS": 18.53,
    "laneOutS": 0,
    "formSlantShare": 0.054,
    "slantShareMax": 0.173,
@@ -14079,7 +14079,7 @@
    ],
    "msPerTick": 1.544,
    "msPerTickMax": 5.626,
-   "checksum": 283035514
+   "checksum": 2172000939
   },
   "meet-goal": {
    "units": 549,
@@ -14101,7 +14101,7 @@
    "earlyHomeUnitS": 0,
    "cutOffUnits": 0,
    "cutOffMaxS": 0,
-   "leftSpeedMean": 0.179,
+   "leftSpeedMean": 0.18,
    "leftSpeedMax": 1.083,
    "leftFastShare": 0,
    "placeDistMean": 0.22,
@@ -14119,9 +14119,9 @@
    "straightPaceShare": 0.841,
    "bendS": 4.17,
    "wallOverlapMemberTicks": 0,
-   "heavyOverlapTicks": 1659,
+   "heavyOverlapTicks": 1658,
    "heavyOverlapPairsMax": 249,
-   "heavyOverlapPairS": 1605.5,
+   "heavyOverlapPairS": 1605.1,
    "marchOverlapPairsMax": 19,
    "placeOutsideMax": 0,
    "probeOffMapTicks": 0,
@@ -14257,7 +14257,7 @@
    ],
    "msPerTick": 1.637,
    "msPerTickMax": 4.805,
-   "checksum": 3979871614
+   "checksum": 2577730326
   }
  }
 }

@@ -935,6 +935,35 @@ describe('marchFollow beside trees and rocks', () => {
 });
 
 describe('steerMember', () => {
+  it('keeps moving forward when a faster place catches up from just behind on slower ground', () => {
+    const game = new Game(plain(N), 40, mid(10), mid(30));
+    const g = game.order(mid(50), mid(30));
+    game.run(120);
+    const i = 3, row = game.f.row[i], col = game.f.col[i], place = g.rowStart[row] + col;
+    g.mVx[place] = 62.859;
+    g.mVy[place] = 0;
+    const steer = (speed: number) => steerMember(game.ground, g, M, row, col,
+      g.mX[place] + 2.262, g.mY[place], game.spotX[i], game.spotY[i], speed, false);
+    expect(steer(90)).toBe(STEER_KEEP);
+    expect(STEER.vx).toBeCloseTo(62.859 - 2.262 / M.leadTime, 6);
+    expect(steer(53.55)).toBe(STEER_KEEP);
+    expect(STEER.vx).toBeCloseTo(53.55, 6);
+    expect(STEER.vy).toBeCloseTo(0, 6);
+  });
+
+  it('uses the speed left over from matching its place to close a sideways gap', () => {
+    const game = new Game(plain(N), 40, mid(10), mid(30));
+    const g = game.order(mid(50), mid(30));
+    game.run(120);
+    const i = 3, row = game.f.row[i], col = game.f.col[i], place = g.rowStart[row] + col;
+    g.mVx[place] = 30;
+    g.mVy[place] = 0;
+    expect(steerMember(game.ground, g, M, row, col, g.mX[place], g.mY[place] - 24,
+      game.spotX[i], game.spotY[i], 50, false)).toBe(STEER_KEEP);
+    expect(STEER.vx).toBeCloseTo(30, 6);
+    expect(STEER.vy).toBeCloseTo(40, 6);
+  });
+
   it('leaves an ended march, idles while the group is loose or the member is free, keeps its place otherwise', () => {
     const game = new Game(plain(N), 40, mid(10), mid(30));
     const g = game.order(mid(50), mid(30));

@@ -222,3 +222,9 @@ March results and checksums can change in 0.11.0. Use the same grid version on e
 
 - After the front arrives, a group that breaks ranks pauses its layout while nobody follows the places. This avoids recalculating the entire formation each step during combat. The original time limit for the rear ranks to close up still runs. If the group reforms in time, its places resume from rest along the same trail.
 - A pause, including a ground speed scale of zero, no longer counts as the rear ranks settling. Re-test orders that end near a narrow crossing and engagements that end while the rear is still approaching.
+
+## Upgrading the march from 0.11 to 0.12
+
+When a member enters slower ground just ahead of its place, the place can briefly move faster than the member can. If the requested velocity exceeds the member's limit, `steerMember` now keeps its direction and caps its speed in this case. The member can keep moving forward as the place catches up.
+
+March trajectories and checksums can change in 0.12.0. Use the same grid version on every peer and replay recordings with the version that produced them.
