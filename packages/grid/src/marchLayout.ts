@@ -609,7 +609,8 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
   const alignment = fileAlignment(g);
   const launch = g.departure;
   const travel = launch ? Math.max(0, g.odo - lead - launch.start) : 0;
-  const blend = launch ? Math.max(0, 1 - travel / launch.length) : 0;
+  const blend = launch && !(launch.places && g.pDone && lead <= 0) ? Math.max(0, 1 - travel / launch.length) : 0;
+  const aligned = launch?.places && blend > 0 ? launch.scale : 1;
   if (real && launch && !blend) g.departure = undefined;
   let rearAll = lead, vMax = 0, lagBlock = 0, drawn = 0;
   // How much further behind the probe a place stands than on the last step without having moved back along the
@@ -984,9 +985,14 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
       // Move the standing ranks into their files over the approach. Use the
       // same motion in the pace prediction, including the outer files.
       if (launch && blend) {
-        const along = travel + g.rowA[rank], across = mLat[i] * launch.scale;
-        px += blend * (launch.x + launch.hx * along - launch.hy * across - px);
-        py += blend * (launch.y + launch.hy * along + launch.hx * across - py);
+        if (launch.places) {
+          px += blend * launch.scale * (launch.places.x[i] + launch.hx * travel - px);
+          py += blend * launch.scale * (launch.places.y[i] + launch.hy * travel - py);
+        } else {
+          const along = travel + g.rowA[rank], across = mLat[i] * launch.scale;
+          px += blend * (launch.x + launch.hx * along - launch.hy * across - px);
+          py += blend * (launch.y + launch.hy * along + launch.hx * across - py);
+        }
       }
       if (!real) {
         AHEAD_B[i] = b;
@@ -1062,9 +1068,11 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
         // everything behind it on by a little at once), it follows over the next steps instead
         let dx = px - mX[i], dy = py - mY[i];
         const on = (dx * uy - dy * ux) * (g.mNear[i] >= 1 ? 1 - spot : 1);
+        // The part of a deployed rank that no longer fits may need to
+        // fall back to rejoin its file.
         if (on < 0) {
-          dx -= on * uy;
-          dy += on * ux;
+          dx -= on * uy * aligned;
+          dy += on * ux * aligned;
         }
         const d2 = dx * dx + dy * dy, far = Math.sqrt(d2);
         // And it keeps behind the place ahead of it in its file (in a block's first row, behind the last row of the
@@ -1076,7 +1084,12 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
           // (not where the way has the files run together: the place before it in its file is not the one ahead of
           // it there, and the places follow the flow one by one anyway)
           const ahead = fits < K ? 0 : at >= K ? LAGS[at - K] : lagBefore;
-          if (short < ahead) short = ahead < far ? ahead : far;
+          // A place still moving across to its file holds up those
+          // behind it only in proportion to the frontage kept.
+          if (short < ahead) {
+            const hold = ahead < far ? ahead : far;
+            short = hold - (hold - short) * (1 - aligned);
+          }
           LAGS[at] = short;
           if (at >= slots - K && short > lagBlock) lagBlock = short;
           if (short > drawn) drawn = short;
@@ -1095,7 +1108,12 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
         if (v2 > vMax) vMax = v2;
         g.mHome[i] = spot >= 1 && g.mLag[i] <= 0 ? 1 : 0;
       } else {
-        mVx[i] = mVy[i] = g.mLag[i] = g.mNear[i] = g.mHome[i] = 0;
+        // Recalculating the files during an order takes no simulation time.
+        if (launch?.places) {
+          px = mX[i];
+          py = mY[i];
+        } else mVx[i] = mVy[i] = 0;
+        g.mLag[i] = g.mNear[i] = g.mHome[i] = 0;
         LAGS[at] = 0;
       }
       mB[i] = b;

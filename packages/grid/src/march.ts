@@ -18,7 +18,7 @@ import type { Formation } from './formation.js';
 import { flowOrder, marchDepth, rankBehind, runBehind, slowRun } from './marchFlow.js';
 import { layout } from './marchLayout.js';
 import { BESIDE, besideWalk, forgetMarch, passageWidth, porousWalk } from './marchChoke.js';
-import { HOLES, TP, TRAIL, TRAIL_MAX, addPoint, approachRange, cutAhead, fileAlignment, layTrail, nearCell, routeCut, trailAt, usable, widthAt, wings } from './marchTrail.js';
+import { HOLES, TP, TRAIL, TRAIL_MAX, addPoint, approachRange, cutAhead, fileAlignment, layTrail, nearCell, parallelSpan, routeCut, trailAt, usable, widthAt, wings } from './marchTrail.js';
 import {
   MEMBER_ENGAGED, MEMBER_FREE, MEMBER_OPPOSED, MEMBER_OUT, type March, type MarchGround, type MarchMembers, type MarchRules,
 } from './marchTypes.js';
@@ -653,17 +653,40 @@ export function continueMarch(gr: MarchGround, g: March, M: MarchRules, destX: n
 
 function steerOntoRoute(gr: MarchGround, g: March, M: MarchRules): void {
   cutAhead(gr, g, M);
-  probeMove(gr, g, M, g.ahead);
+  probeMove(gr, g, M, g.ahead, g.turnWidth ?? parallelSpan(g, M));
   placeFront(g, M);
-  if (g.turnWidth && g.laid && !g.tail) {
-    // Changing the remaining route moves the probe, not the people already
-    // in the turn. Rebase their trail distances and let the next ordinary
-    // step ease them into the new spacing without walking back.
-    const shift = g.odo - g.laidOdo;
-    for (let i = 0; i < g.rowStart[g.rows]; i++) g.mB[i] += shift;
-    g.rear += shift;
-    g.laidOdo = g.odo;
-  } else layout(g, M, 0);
+  if (!g.laid || g.tail) return layout(g, M, 0);
+  const n = g.rowStart[g.rows], shift = g.odo - g.laidOdo;
+  forgetPlaces(g, n);
+  // A partly deployed rank can be well across its files. It sets out
+  // from where it stands, with no more travel than the new lead allows.
+  // Another order may shorten this transition but cannot prolong it.
+  const prior = g.departure;
+  if (prior?.places || g.mNear.subarray(0, n).some(v => v > 0)) {
+    const start = g.odo - g.lead;
+    const remaining = prior?.places ? prior.length - (start - prior.start) : g.width;
+    const length = Math.min(remaining, g.lead);
+    g.departure = undefined;
+    if (length > 0) {
+      // Only the share of the front that fits along the occupied trail
+      // can carry on abreast. The rest closes on the new files sooner.
+      let room = g.width;
+      for (let b = g.rec; b <= g.rear + shift; b += M.trailStep) room = Math.min(room, widthAt(g, M, b));
+      g.departure = {
+        x: g.x, y: g.y, hx: g.hx, hy: g.hy, scale: room / g.width, start, length,
+        places: { x: g.mX.slice(0, n), y: g.mY.slice(0, n) },
+      };
+      return layout(g, M, 0);
+    }
+  }
+  // Replacing the lead moves the probe without advancing time. Keep the
+  // occupied places at the same distances along the trail so the next
+  // step can ease them into the new spacing at their usual speed limits.
+  for (let i = 0; i < n; i++) g.mB[i] += shift;
+  g.rear += shift;
+  g.laidOdo = g.odo;
+  g.mNear.fill(0, 0, n);
+  g.mHome.fill(0, 0, n);
 }
 
 /** A click beyond a corner can still lead forward out of the current
@@ -947,10 +970,10 @@ function probeStepBlocked(gr: MarchGround, g: March, cell: number, nc: number, n
  * off its heading (at most `slide`), so the ranks sidestep onto the route. It stops while the route is still being
  * searched, and in front of a barred cell.
  */
-function probeMove(gr: MarchGround, g: March, M: MarchRules, dist: number): void {
+function probeMove(gr: MarchGround, g: March, M: MarchRules, dist: number, wheelSpan = 0): void {
   porousWalk();
   ADDED = false;
-  probeWalk(gr, g, M, dist);
+  probeWalk(gr, g, M, dist, wheelSpan);
   if (ADDED) usable(g, M);
 }
 
@@ -961,7 +984,7 @@ let ADDED = false;
 const GENTLE = 0.15;
 
 /** The walk of `probeMove`, which then works out the usable widths of the trail once for the points it added. */
-function probeWalk(gr: MarchGround, g: March, M: MarchRules, dist: number): void {
+function probeWalk(gr: MarchGround, g: March, M: MarchRules, dist: number, wheelSpan: number): void {
   const mw = gr.w, T = gr.cellSize;
   const sub = PROBE_SUB * M.scale, approach = approachRange(M, g.width);
   while (dist > 1e-9) {
@@ -1020,7 +1043,15 @@ function probeWalk(gr: MarchGround, g: March, M: MarchRules, dist: number): void
     // where its lane lies to one side of the trail (beside a gate with another within its width) most of all
     const swing = 1 - dmath.cos(da), slight = swing > 1e-9 ? (GENTLE * room) / swing : Infinity;
     const wide = fit < room ? fit : room, radius = approaching ? M.turnR / 2 : Math.max(M.turnR, wide, slight < fit ? slight : fit);
-    const turn = step / radius;
+    // A new bearing starts at an occupied rank. Taking the whole turn at the
+    // radius limit can fold files there before the rear has room to slow down.
+    // Ease the heading across the files still moving abreast. Files already
+    // folded into a column can follow the bend at the usual radius.
+    let turn = step / radius;
+    if (wheelSpan > 0 && !approaching) {
+      const span = Math.min(wheelSpan, room);
+      if (span > step) turn = Math.min(turn, Math.abs(da) * step / span);
+    }
     const na = ha + (da > turn ? turn : da < -turn ? -turn : da);
     g.phx = dmath.cos(na);
     g.phy = dmath.sin(na);

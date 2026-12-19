@@ -314,8 +314,12 @@ export interface March {
   width: number;
   /** Steering span on a confined return. The ranks keep their own full width wherever it fits. */
   turnWidth?: number | undefined;
-  /** Straight ranks at departure, before the approach to a confined bend. */
-  departure?: { x: number; y: number; hx: number; hy: number; scale: number; start: number; length: number } | undefined;
+  /** The ranks a march sets out from. An interrupted deployment starts from the places actually occupied. */
+  departure?: {
+    x: number; y: number; hx: number; hy: number; scale: number; start: number; length: number;
+    /** Places at the time of the order. The scale gives the share of the front that can still move abreast. */
+    places?: { x: Float64Array; y: Float64Array };
+  } | undefined;
   wide: number;
   depth: number;
   /** The usable width recorded on each side where nothing was measured: the whole width plus the largest member radius, so a rank has room to move over. */

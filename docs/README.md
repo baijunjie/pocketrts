@@ -7,6 +7,7 @@
 ## Standards
 
 - [standards/coding.md](standards/coding.md) — coding conventions changes are reviewed against: general principles (follow the surrounding code, reuse what exists), simulation determinism (allowed `Math`, `dmath`, seeded `RNG`, the source check test), package interfaces (units in names, documented defaults, error types, kebab-case reason codes), package boundaries (browser adapters, imports between packages).
+- [standards/testing.md](standards/testing.md) — choosing observable outcomes, testing transitions, justifying thresholds and distinguishing determinism from historical snapshots.
 - [standards/ui.md](standards/ui.md) — UI conventions for the homepage and the demos: messages in all 17 locales, the product name from `apps/brand.json`, right-to-left layout with logical properties, the shared demo theme, Escape and focus return, reduced motion.
 
 ## Product

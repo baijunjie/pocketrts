@@ -213,6 +213,125 @@ describe('friendly units', () => {
   });
 });
 
+describe('forward redirects', () => {
+  function column(speed: number, radius: number, walls: number[][] = []) {
+    const size = 180, count = 60, grid = plain(size, walls), ff = new FlowFields(size, size, [grid]);
+    const ground = new GridGround({ w: size, h: size, cellSize: CELL, block: grid.block, fields: ff });
+    const mo = createMotion({ capacity: count, grounds: () => ground, rules: DEFAULT_MARCH_RULES });
+    const unit = { speed, radius, row: 0 }, f = lineFormation(Array(count).fill(unit), 30 * CELL, 90 * CELL, 1, 0);
+    const all = Array.from({ length: count }, (_, i) => addUnit(mo, { ...unit, x: f.sx[i], y: f.sy[i] }));
+    const centreY = () => all.reduce((sum, i) => sum + mo.y[i], 0) / count;
+    const place = (i: number) => {
+      marchSlot(mo.marches[mo.marchOf[i]], mo.row[i], mo.col[i]);
+      const { x, y, vx, vy } = MARCH_SLOT;
+      return { x, y, vx, vy };
+    };
+    function redirect(x: number, y: number) {
+      // Follow each member across the command, even if the order changes how the ranks are stored.
+      const before = all.map(place);
+      orderMove(mo, all, { x: x * CELL, y: y * CELL });
+      let jump = 0, velocityChange = 0;
+      for (const [k, i] of all.entries()) {
+        const a = before[k], b = place(i);
+        jump = Math.max(jump, Math.hypot(b.x - a.x, b.y - a.y));
+        velocityChange = Math.max(velocityChange, Math.hypot(b.vx - a.vx, b.vy - a.vy));
+      }
+      // No step has elapsed. marchSlot reports the velocity of the last completed step.
+      expect.soft(jump, 'place displacement at the order').toBeCloseTo(0);
+      expect.soft(velocityChange, 'change to last-step velocity').toBeCloseTo(0);
+    }
+    let tick = 0;
+    function step() {
+      ground.tick = ++tick;
+      ff.maintain(tick);
+      stepMotion(mo, DT, tick);
+    }
+    function advance(steps: number) {
+      const start = centreY();
+      let slowest = Infinity, leastEast = Infinity;
+      for (let t = 0; t < steps; t++) {
+        const x = mo.x.slice(), y = mo.y.slice();
+        step();
+        // Allow the initial acceleration. Every turn, including its first step, is on clear ground.
+        if (tick > 31) for (const i of all) {
+          leastEast = Math.min(leastEast, mo.x[i] - x[i]);
+          slowest = Math.min(slowest, Math.hypot(mo.x[i] - x[i], mo.y[i] - y[i]));
+        }
+      }
+      expect.soft(leastEast, 'least eastward progress in a step').toBeGreaterThan(0);
+      expect.soft(slowest, 'least distance in a step').toBeGreaterThanOrEqual(0.15 * speed * DT);
+      return centreY() - start;
+    }
+    return { mo, all, redirect, advance, step, place, ground };
+  }
+
+  it.each([[102, 9], [56, 6]])('keeps moving and follows each alternating order at speed %i', (speed, radius) => {
+    const { mo, all, redirect, advance } = column(speed, radius);
+    orderMove(mo, all, { x: 130 * CELL, y: 90 * CELL });
+    advance(89);
+    for (let turn = 0; turn < 6; turn++) {
+      const side = turn % 2 ? -1 : 1;
+      redirect(130, 90 + side * 30);
+      expect(side * advance(turn === 5 ? 61 : 90)).toBeGreaterThan(radius);
+    }
+  }, 30_000);
+
+  it('continues past the old goal when redirected while turning into the arrival formation', () => {
+    const { mo, all, redirect, advance } = column(102, 9);
+    orderMove(mo, all, { x: 50 * CELL, y: 90 * CELL, fx: 0, fy: 1 });
+    advance(165);
+    redirect(80, 90);
+    advance(150);
+    expect(all.every(i => mo.x[i] > 50 * CELL)).toBe(true);
+  }, 30_000);
+
+  it('follows the closer goal without a detour for an order superseded in the same tick', () => {
+    const radius = 9, direct = column(102, radius), changed = column(102, radius);
+    for (const c of [direct, changed]) {
+      orderMove(c.mo, c.all, { x: 50 * CELL, y: 90 * CELL, fx: 0, fy: 1 });
+      c.advance(165);
+      if (c === changed) c.redirect(80, 90);
+      c.redirect(52, 90);
+    }
+    // No time elapsed on the longer route. A deviation larger than a
+    // member radius would be visible even if the group arrived on time.
+    let deviation = 0;
+    for (let t = 0; t < 10 / DT; t++) {
+      direct.step();
+      changed.step();
+      for (const i of changed.all) {
+        deviation = Math.max(deviation, Math.hypot(changed.mo.x[i] - direct.mo.x[i], changed.mo.y[i] - direct.mo.y[i]));
+      }
+    }
+    expect(deviation).toBeLessThan(radius);
+    for (const { mo, all } of [direct, changed]) {
+      expect(all.every(i => mo.state[i] === MOVE_HOME)).toBe(true);
+      const x = all.reduce((sum, i) => sum + mo.x[i], 0) / all.length;
+      const y = all.reduce((sum, i) => sum + mo.y[i], 0) / all.length;
+      expect(Math.hypot(x - 52 * CELL, y - 90 * CELL)).toBeLessThan(CELL);
+    }
+  }, 30_000);
+
+  it('folds into the first opening when redirected through successive walls during deployment', () => {
+    const walls: number[][] = [];
+    for (const x of [51, 53, 54, 55]) for (let y = 0; y < 180; y++) if (y !== 89 && y !== 90) walls.push([x, y]);
+    const { mo, all, redirect, advance, step, place, ground } = column(102, 9, walls);
+    orderMove(mo, all, { x: 50 * CELL, y: 90 * CELL, fx: 0, fy: 1 });
+    advance(165);
+    redirect(80, 90);
+    let blocked = 0;
+    for (let t = 0; t < 190; t++) {
+      step();
+      for (const i of all) {
+        const { x, y } = place(i);
+        if (!ground.standable(x, y) || ground.lineBlocked(mo.x[i], mo.y[i], x, y)) blocked++;
+      }
+    }
+    expect(blocked).toBe(0);
+    expect(all.some(i => mo.x[i] > 56 * CELL)).toBe(true);
+  }, 30_000);
+});
+
 describe('a column ordered behind it', () => {
   it('turns round: its front rank leads on at once and never stands, and the others fall in behind it in their order', () => {
     const w = world([12, 12, 8], 30, 30);

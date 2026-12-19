@@ -36,7 +36,8 @@ export async function checkScenario(sc: Scenario, needBaseline = true, cost?: nu
   expect(a.finished, `${sc.id} did not come to rest before the time limit`).toBe(true);
   expect(a.idealS).toBeGreaterThan(0);
   expect(replayFits(sc.w, sc.h), `${sc.id}: the map is too large for the replay's positions`).toBe(true);
-  expect(a.checksum, `${sc.id} moves otherwise than current.json records: regenerate it with pnpm --filter @pocketrts/march-lab current`).toBe(current[sc.id]?.checksum);
+  // A changed recording still fails the test, but the caller must also get to check motion quality.
+  expect.soft(a.checksum, `${sc.id} changed trajectory. Review the motion before updating current.json with pnpm --filter @pocketrts/march-lab current`).toBe(current[sc.id]?.checksum);
   if (needBaseline) expect(recorded[sc.id], `no baseline for ${sc.id}: run pnpm --filter @pocketrts/march-lab baseline`).toBeDefined();
   return a;
 }

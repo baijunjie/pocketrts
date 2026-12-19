@@ -228,3 +228,11 @@ March results and checksums can change in 0.11.0. Use the same grid version on e
 When a member enters slower ground just ahead of its place, the place can briefly move faster than the member can. If the requested velocity exceeds the member's limit, `steerMember` now keeps its direction and caps its speed in this case. The member can keep moving forward as the place catches up.
 
 March trajectories and checksums can change in 0.12.0. Use the same grid version on every peer and replay recordings with the version that produced them.
+
+## Upgrading the march from 0.12 to 0.13
+
+When a new order leads forward, the ranks keep their places and velocities as the probe takes the new route. The turn builds up gradually where there is room, so a change in spacing no longer sends rear ranks back at the instant of the order. Side pivots and reversals still form the column up again.
+
+If you serialize or hash a march field by field, include the optional `March.departure.places` coordinates. They record where the places stood when a new order interrupted deployment at the previous goal.
+
+March trajectories and checksums can change in 0.13.0. Use the same grid version on every peer and replay recordings with the version that produced them.

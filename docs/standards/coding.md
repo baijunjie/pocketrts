@@ -1,7 +1,7 @@
 # Coding conventions
 
 The rules a change in this repository is reviewed against. UI rules (the homepage and the demos' pages) are in
-`docs/standards/ui.md`.
+`docs/standards/ui.md`. For test design and changes to expected results, see [Testing conventions](testing.md).
 
 ## General principles
 
