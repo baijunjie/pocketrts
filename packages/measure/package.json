@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/measure",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Headless simulation batches and paired sample statistics for Node.js",
   "license": "MIT",
   "author": "BaiJunjie <bjj19851010@gmail.com>",
