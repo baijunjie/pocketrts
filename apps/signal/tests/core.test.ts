@@ -719,3 +719,47 @@ describe('restore after eviction (more)', () => {
     expect(gone).toContainEqual({ to: w.id, msg: { t: 'rooms', list: [expect.objectContaining({ name: 'room B' })] } });
   });
 });
+
+describe('private matches', () => {
+  it('rotates invitations, scopes handshakes, and preserves the lease and credentials over hibernation', () => {
+    const h = harness(), { host } = hostRoom(h);
+    const member = h.conn(), outsider = h.conn(), wrong = h.conn('other', 'v2');
+    host.send({ t: 'start-match', self: 0, ids: [0, 5] });
+    const started = host.last() as Extract<ServerMsg, { t: 'started' }>;
+    const invitation = started.tickets[1];
+    member.send({ t: 'bind-match', ticket: invitation });
+    const { ticket } = member.last() as Extract<ServerMsg, { t: 'bound' }>;
+    expect(ticket.token).not.toEqual(invitation.token);
+    member.close();
+    outsider.send({ t: 'bind-match', ticket: invitation });
+    expect(outsider.last()).toEqual({ t: 'match-error', reason: 'expired' });
+    wrong.send({ t: 'resume-match', ticket });
+    expect(wrong.last()).toEqual({ t: 'match-error', reason: 'version' });
+    outsider.send({ t: 'resume-match', ticket });
+    expect(host.last()).toEqual({ t: 'returning', peer: outsider.id, id: 5 });
+    outsider.send({ t: 'claim', term: 1, serial: 1 });
+    expect(outsider.last()).toEqual({ t: 'match-error', reason: 'unavailable' });
+    outsider.send({ t: 'signal', to: host.id, data: 'offer' });
+    expect(host.last()).toEqual({ t: 'signal', from: outsider.id, data: 'offer' });
+    host.take();
+    wrong.send({ t: 'signal', to: host.id, data: 'injected' });
+    expect(host.take()).toEqual([]);
+    host.send({ t: 'vacate', id: 5 });
+    host.send({ t: 'activate', id: 5, peer: member.id });
+    expect(h.core.state(outsider.id)?.binding?.pending).toBe(true);
+    host.send({ t: 'activate', id: 5, peer: outsider.id });
+    const states = [host.id, outsider.id].map(id => JSON.parse(JSON.stringify(h.core.state(id))));
+    expect(JSON.stringify(states)).not.toContain(ticket.token);
+    const restored = new SignalCore({ now: () => h.now.t });
+    restored.restore(states);
+    restored.close(host.id);
+    const claim = JSON.stringify({ t: 'claim', term: 1, serial: 2 });
+    expect(restored.message(outsider.id, claim)).toEqual([]);
+    h.now.t = 13_000;
+    expect(restored.message(outsider.id, claim)).toEqual([
+      { to: outsider.id, msg: { t: 'authority', host: 5, term: 2, serial: 2 } },
+    ]);
+    expect(restored.message(outsider.id, JSON.stringify({ t: 'lease', term: 1, serial: 3 })))
+      .toEqual([{ to: outsider.id, msg: { t: 'match-error', reason: 'unavailable' } }]);
+  });
+});

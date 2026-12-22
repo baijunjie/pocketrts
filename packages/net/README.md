@@ -100,7 +100,7 @@ language selection when the attribute is empty or absent.
 |------|---------|
 | `createRoom(deps, opts)` | Register a room and become member 0 and host. `opts` is `HostOptions` `{ name, hostName, max, password? }`. |
 | `joinRoom(deps, target, name, password?)` | Join by `{ code }` or `{ room }`. Resolves once linked to every member. |
-| `RoomDeps` | `{ signal: SignalClient, links: LinkFactory, version }`. The session owns `signal` and closes it when the room is left or the match starts. It sets the client's callbacks it uses; `onGameRefused` only once `createRoom` has registered the room or `joinRoom` has joined, so a lobby's own handler stays while either can still fail. |
+| `RoomDeps` | `{ signal: SignalClient, links: LinkFactory, version }`. The session owns `signal` and closes it when the room is left or an ordinary match starts. A resumable match retains the client until it ends. It sets the client's callbacks it uses; `onGameRefused` only once `createRoom` has registered the room or `joinRoom` has joined, so a lobby's own handler stays while either can still fail. |
 | `browserRoomDeps(config)` | `RoomDeps` for browsers: a new `SignalClient` over WebSocket, WebRTC links with `config.iceServers`, `config.version`. |
 | `RoomSession` | `self`, `host`, `members` (id → `{ name, rtt }`, ordered by id), `code` (`null` while the room has none), `max` (the room's member limit from `HostOptions.max`, the same on every member and after host changes); `send(to, msg)`; callbacks `onMessage`, `onMember`, `onHost`, `onClosed`, `onCode(code: string \| null)`, `onRegisterFailed`; `enterMatch()`, `backToRoom(signal)`, `setOccupancy(players, capacity)`, `drop(id)`, `setLinkTimeout(ms)`, `leave()`. |
 | `JoinError` | `reason: JoinReason`; `member` names the unreachable member for `link`. |
@@ -108,7 +108,7 @@ language selection when the attribute is empty or absent.
 
 Behaviour worth knowing:
 
-- Member ids grow in join order and are never reused. When the host leaves, the remaining member with the smallest id becomes host, and every peer reaches that conclusion on its own.
+- Member ids grow in join order and are never reused. In ordinary rooms and matches, the remaining member with the smallest id becomes host when the host leaves. Resumable matches use a service lease.
 - In the room phase the host rules the member list. When a link between two members breaks, the host removes the one that joined later. A member that can reach nobody leaves with `onClosed('link')`.
 - In the room phase a member whose link to the successor is already down does not leave at once, and does not change `host` either. It asks the members it can reach, and removes the successor and elects again when one of them answers that it is gone or when every reachable member lost it too. It leaves with `onClosed('link')` when it has no open link left, when the successor turns out to be alive and rules it out, or after about 30 s without an answer. During the wait `session.host` still names the departed host (already removed from `members`) until `onHost` fires. Under a genuine network partition the cut-off members can continue as a second room with their own host.
 - `enterMatch()` marks the room as playing and disconnects everybody from the signaling service; existing links stay. In a match a broken link between members removes nobody: your game decides (for example with `@pocketrts/lockstep`) and calls `drop(id)`.
@@ -116,6 +116,16 @@ Behaviour worth knowing:
 - `backToRoom(signal)` returns to the room phase with a new signaling client. The host registers the room again: the old code is void at once, so `code` becomes `null` (`onCode(null)`) until the new code arrives with `onCode(code)`.
 - When registering again fails (after a host change, after `backToRoom`, or when the signaling client registers the room by itself after reconnecting), the host gets `onRegisterFailed(reason)`, for example `rooms` when the network already has as many rooms as the game allows. The room stays unlisted with `code === null` (`onCode(null)` has fired, before `onRegisterFailed`) while the session keeps working, and registration is retried every `REGISTER_RETRY_MS` (5 s) while this peer stays host in the room phase (not after `game`, `limits` or `text`, which cannot clear up). The host also gets `onRegisterFailed('game')`, once, when the service closes its signaling connection with `CLOSE.game` in the room phase, and `code` becomes `null` (`onCode(null)` fires first). The event fires on the first failure and again only if the reason changes; `onCode(code)` fires once a retry succeeds. Retrying stops on `enterMatch()`, `leave()` and when the session closes.
 - `setOccupancy(players, capacity)` tells the room list how many places are taken and offered. The list shows `capacity` as the maximum, and the room counts as full when `players >= capacity`: the service refuses joins with `full`, and so does the host's own join check, so a joiner never gets in only to find no place. Without it the member count is reported against `max`; read `RoomSession.max` to clamp `capacity` to it. Both values must be integers with `1 <= players <= capacity <= max`; anything else throws a `RangeError` and nothing is sent: the signaling client and the service silently drop such values, so the list would keep showing the old numbers.
+
+### Resumable matches
+
+With a compatible signaling service, call `await session.enterResumableMatch()` on every peer instead of `enterMatch()`. Open channels before awaiting. The room leaves the public list and each member gets a private `ResumeTicket` with its original `self`. Store that JSON value securely with the original match setup. A failed start closes the session. The private roster is limited to 12 members or the room maximum, whichever is smaller.
+
+On involuntary disconnect, stop the old scheduler and leave the old session. Call `await resumeMatch(browserRoomDeps(config), ticket, abortSignal?)` for a new session with the original member id and fresh links to every member. Open new channels immediately. Failure closes the supplied signaling client. `ResumeError.reason` is one of `expired`, `duplicate`, `version`, `unavailable`, `link`, `timeout`, `game` or `cancelled`. A previous connection can briefly hold the seat. Do not run two attempts at once.
+
+Use `session.canAdvance()` to gate simulation progress and `session.confirmReturn(id)` after the host verifies the returning player's state. With `@pocketrts/lockstep`, wire these to `canAdvance` and `returned` respectively. Keep driving updates during elections. A reconnected link does not by itself demonstrate that a simulation is current. See the [integration guide](https://github.com/baijunjie/pocketrts/blob/main/docs/netplay/integration-guide.md#opting-into-match-recovery).
+
+Every member needs its signaling socket for the duration of a resumable match. The host renews a 12-second lease every four seconds and stops after ten seconds without a fresh grant. Only the service can grant the next term. Losing signaling closes that peer's session with `link`. The last socket closing erases the match. The service handles credentials, elections and handshakes. Game traffic, including snapshots, stays on direct links.
 
 ### Channels
 
@@ -220,7 +230,7 @@ The subpath has no dependencies and no environment access.
 | Code | Meaning |
 |------|---------|
 | `left` | You called `leave()`. |
-| `link` | You lost the room in the room phase: all your links broke, the successor to a departed host was unreachable and ruled you out or did not answer for about 30 s, or the host removed you after a broken link. |
+| `link` | You lost the room in the room phase: all your links broke, the successor to a departed host was unreachable and ruled you out or did not answer for about 30 s, or the host removed you after a broken link. In a resumable match this also covers signaling or lease loss. |
 
 ### Game limits and unregistered games
 
@@ -234,7 +244,7 @@ The subpath has no dependencies and no environment access.
 - **The host's word wins.** The host decides the member list in the room phase, the state of a `HostState`, and who may join. It checks version, capacity and room state itself and does not trust the service's answer.
 - **Access is the room code plus an optional password.** Anyone who can reach the service and knows the code (and the password, if set) can join. The service stores passwords only as salted hashes and limits wrong guesses.
 - **Every member can read the room password.** The host hands the room settings, password included, to every member that joins, so that whoever becomes host can register the room again with the same password.
-- **The signaling service sees the handshake.** It sees room names, host names, passwords and WebRTC session descriptions, which include network addresses. Joiners' names travel only over the direct links. After the handshake it sees nothing; game traffic is end-to-end encrypted by WebRTC (DTLS).
+- **The signaling service sees the handshake.** It sees room names, host names, passwords and WebRTC session descriptions, which include network addresses. Joiners' names travel only over the direct links. In resumable matches it also sees private seat and lease messages. Game traffic is end-to-end encrypted by WebRTC (DTLS).
 - **Same network means the same public address.** The service groups devices by public IP address (IPv4, or the IPv6 /64) to list nearby rooms. Browsers cannot discover each other on a LAN by themselves.
 
 ## Limits
@@ -242,7 +252,7 @@ The subpath has no dependencies and no environment access.
 - Rooms are small: the full mesh needs n(n−1)/2 links (28 for 8 players). The service allows `maxPlayers` per game (default 8).
 - STUN only, no relay. Peers behind symmetric NAT, some mobile networks and some corporate networks cannot link, and the join fails with `link`. Pass TURN servers in `NetConfig.iceServers` if you run one.
 - One message is at most `MAX_MSG_BYTES` (64 KiB) after encoding, channel envelope included. `send` throws a `RangeError` beyond that.
-- A room accepts joins only before `enterMatch()`. A dropped member cannot rejoin the same match.
+- A room accepts joins only before `enterMatch()`. Only an original ticket holder can return to a resumable match.
 - Only peers with the same `version` share a room.
 - The room code changes whenever the room is registered again: after a host change in the room phase, after `backToRoom`, and after the host's signaling connection drops and reconnects.
 - `onCode` fires on the host for every change of `session.code`: a new code after registering again, or `null` when the room loses its code (registering again starts after `backToRoom`, the signaling client's own re-registration after a reconnect is refused, or the service closes with `CLOSE.game`). It does not fire for the code `createRoom` resolves with. Handlers must accept `null`. `session.code` keeps the last code while the signaling connection is down and during a match, when the room is not listed.

@@ -237,3 +237,29 @@ describe('FlowFields', () => {
     expect(h.digest()).toBe(2636117957);
   });
 });
+
+it('resumes both a refresh and a first search on exactly the same budgeted steps', () => {
+  const n = 12, g = plain(n), options = { budget: 9, refreshEvery: 1 };
+  const a = new FlowFields(n, n, [g], options), b = new FlowFields(n, n, [g], options);
+  a.finish(a.get(1, 0, 0, seed(g.cell(2, 2))));
+  a.invalidate();
+  a.maintain(1);
+  a.get(2, 0, 1, seed(g.cell(8, 8)));
+  a.maintain(2);
+  const saved = a.save();
+  expect(saved.jobs).toHaveLength(2);
+  const stale = b.get(2, 0, 1, seed(g.cell(7, 7)));
+  b.restore(saved);
+  expect(stale.dead).toBe(true);
+  expect(() => b.restore({ ...saved, jobs: [] })).toThrow(RangeError);
+  for (let tick = 3; tick < 32; tick++) {
+    a.maintain(tick);
+    b.maintain(tick);
+    expect(b.fields).toEqual(a.fields);
+  }
+  expect(b.fields.get(2)?.pending).toBe(false);
+  expect(saved.fields[1].pending).toBe(true);
+  b.restore(saved);
+  b.finish(b.fields.get(2)!);
+  expect(b.fields.get(2)?.dirs).toEqual(a.fields.get(2)?.dirs);
+});

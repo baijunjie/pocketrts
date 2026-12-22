@@ -1,6 +1,6 @@
 # Netplay: signaling service
 
-The signaling service (`apps/signal`) does matchmaking for every game on the netplay layer: it keeps each game's room list per network, hands out room codes, checks room passwords, and passes WebRTC handshake messages between a joiner and the room's host. It never relays game data. Node and Cloudflare Workers share the lobby rules. Workers require browser verification before a connection reaches the lobby. Terms (game id, network, room id, room code, room phase) are defined in `docs/product/netplay-overview.md` "Terms".
+The signaling service (`apps/signal`) does matchmaking for every game on the netplay layer: it keeps each game's room list per network, hands out room codes, checks room passwords, and passes WebRTC handshake messages between a joiner and the room's host. It also manages private match seats and host leases. All game data travels between peers. Node and Cloudflare Workers share the lobby rules. Workers require browser verification before a connection reaches the lobby. Terms (game id, network, room id, room code, room phase) are defined in `docs/product/netplay-overview.md` "Terms".
 
 ## Lobbies per game
 
@@ -118,9 +118,18 @@ When every check passes, the host receives `peer` (the joiner's connection id) a
 - The service stores only `sha256(salt + password)` with a random salt per room, never the password.
 - Each connection counts consecutive wrong passwords (across rooms). A correct password resets the count. The **5th** wrong password in a row closes the connection with close code 4002 instead of answering `password`; a new connection starts counting from zero.
 
+## Private matches
+
+Only the registered room host can start a private match. The list of distinct, non-negative member ids must include the host and fit both the room’s `max` and `MATCH_MAX_SEATS` (12). Starting withdraws the room. Its code and id no longer resolve. The match survives while at least one bound socket remains, including across Worker hibernation. The last disconnect removes the match. There is no server copy of the simulation.
+
+- **Credentials.** A `ResumeTicket` holds `{ match, self, token }`, with a UUID for the match, the original numeric member id and a private UUID token. The host receives its own ticket and one single-use invitation per other member. Each member binds its invitation on its own socket and receives a fresh private ticket. Binding invalidates the invitation. The service keeps token hashes. A protected Worker still requires the separate connection ticket described under "Browser verification and tickets".
+- **Reconnection.** A new socket needs the same game and version, a valid ticket, a vacant seat and a connected host with an unexpired lease. Only one socket can occupy a seat, including while reconnecting. A returning member can negotiate a link to the host but cannot claim authority until the host activates its connection. Vacating a seat disconnects its occupant from the match and leaves its ticket usable. A delayed activation or removal naming a previous connection cannot affect its replacement.
+- **Host authority.** The host holds a 12-second lease (`MATCH_LEASE_MS`), renewed from receipt of each successful renewal. A claim during the lease waits for expiry or renewal. Renewal revokes the waiting claimants’ connections to the match. After expiry the first valid claim wins, the term increases, and the service revokes the old host and any pending returns. All remaining members learn the same successor. Even with just two peers, losing a direct link alone cannot confer authority.
+- **Limits.** A bound socket cannot introduce itself again, register a room or join a room. Match requests use the usual message size and rate limits. Renewals and claims wake a hibernating Worker.
+
 ## Handshake forwarding
 
-- `signal` messages are forwarded only between a host and a connection currently joining that host's room, in either direction. Anything else (unknown target, unrelated connections, a join already withdrawn) is dropped silently.
+- `signal` messages are forwarded in either direction between a host and a connection joining its room or returning to its private match while awaiting activation. Anything else (unknown target, unrelated connections, a join already withdrawn) is dropped silently.
 - The service does not look into handshake data and never forwards game data.
 
 ## Transport limits and disconnects
@@ -157,6 +166,10 @@ Client → service:
 | `{ t: 'watch' }` / `{ t: 'unwatch' }` | Start / stop receiving this network's room list. |
 | `{ t: 'join', room?, code?, password? }` | Ask to join by room id or by code. |
 | `{ t: 'signal', to, data }` | Handshake data for the host or the joiner. |
+| `{ t: 'start-match', self, ids }` | Host requests a private match for this roster. |
+| `{ t: 'bind-match', ticket }` / `{ t: 'resume-match', ticket }` | Exchange an invitation for a ticket or reclaim an original seat. |
+| `{ t: 'lease', term, serial }` / `{ t: 'claim', term, serial }` | Renew or claim host authority in this term. The serial identifies the request. |
+| `{ t: 'activate', id, peer? }` / `{ t: 'vacate', id, peer? }` | Host confirms a return or removes a connection. `peer` identifies a replacement admitted in this term. |
 
 Service → client:
 
@@ -170,3 +183,9 @@ Service → client:
 | `{ t: 'refused', reason }` | A host or join request was refused (see "Refusal reasons"). |
 | `{ t: 'signal', from, data }` | Handshake data from the host or the joiner. |
 | `{ t: 'gone', room }` | Joiner: the room being joined was withdrawn (its host disconnected). |
+| `{ t: 'started', tickets }` | Host receives its ticket and the invitations. |
+| `{ t: 'bound', ticket, host, term }` | Original member receives its private ticket. |
+| `{ t: 'returning', peer, id }` | Host receives the returning connection id and its member id. |
+| `{ t: 'resuming', peer, host, term }` | Returning peer receives the host connection id, member id and term. |
+| `{ t: 'authority', host, term, serial }` | Lease grant to the host or election result to all remaining members. |
+| `{ t: 'match-error', reason }` | A refusal or revocation (`expired`, `duplicate`, `version` or `unavailable`). See `docs/product/netplay-rooms.md` "ResumeReason". |

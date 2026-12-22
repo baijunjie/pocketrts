@@ -1,27 +1,28 @@
 # @pocketrts/signal
 
-Signaling service shared by Pocket RTS games (private workspace package). It only does matchmaking:
+Signaling service shared by Pocket RTS games (private workspace package). It handles matchmaking and optional private match coordination.
 
 - keeps the room list of each network (devices with the same public address count as one LAN, and the lobby lists only rooms on the caller's network),
 - hands out room codes and checks room passwords (stored as salted hashes),
-- passes WebRTC handshake messages between a joiner and the room's host.
+- passes WebRTC handshake messages between a joiner and the room's host,
+- holds private seat credentials as hashes and grants one host lease at a time for resumable matches.
 
 It never relays match data: members connect to each other directly (see [`@pocketrts/net`](../../packages/net)). The wire protocol is `@pocketrts/net/protocol`.
 
 Several games share one deployment. Each game has its own lobby: its own room table, room codes, network lists and limits. A client connects to `${signalUrl}/${game}`, and rooms of one game are invisible to every other game.
 
-## Why matchmaking only, and the constraints not to break
+## Signaling costs and constraints
 
 The goal is the lowest possible footprint on the free Cloudflare plan. An estimate from Cloudflare's published pricing (not a measurement): matchmaking costs about 2–3 requests per player joining, so the free daily allowance of 100,000 requests covers about 30,000 joins a day; relaying a whole match would cost about 230 GB-s of Durable Object duration per match, so the free allowance would last about 50 matches a day. Therefore:
 
 - Each game's rooms live in one Durable Object (`Lobby`, one per game via `idFromName(game)`), not one per room. Connections are accepted with the WebSocket hibernation API, so an idle object is evicted and costs no duration.
 - Client heartbeats (`ping`) are answered by the runtime's auto-response (`pong`) without waking the object.
-- Once a match starts, members disconnect from the signaling service; match data only flows over their direct links.
+- Ordinary matches disconnect at start. In resumable matches each player keeps one socket and the host renews a 12-second lease every four seconds. These requests wake the object and add cost over the ordinary matchmaking estimate. No work scales with simulation frames. Match data flows only over direct links.
 
 Any change must keep these properties:
 
 - No timers or alarms in the Durable Object (they prevent hibernation).
-- Nothing whose cost grows with message count, above all never relaying match messages through the service.
+- Never relay match data or schedule work per simulation step.
 - Room and connection state lives in WebSocket attachments (`ConnState`), so an evicted object can rebuild with `restore()`. SQLite records ticket redemptions only.
 
 ## Layout
@@ -29,9 +30,10 @@ Any change must keep these properties:
 | Path | Role |
 |------|------|
 | `src/core.ts` | `SignalCore`: input "connection opened (`open`) / message (`message`) / closed (`close`)", output the messages to send and connections to close (`Effect`). One core per game, with `limits?: Partial<GameLimits>`. `restore`, `takeDirty`, `parse`, `normalizeCode`, `resolveLimits` |
+| `src/matches.ts` | `Matches` manages private match seats, checks credentials, authorizes WebRTC handshakes and grants host leases. |
 | `src/games.ts` | Shared game registry types, validation and URL path lookup. |
 | `src/netKey.ts` | Network key from a client address (IPv4: whole address; IPv6: first 64 bits) |
-| `src/sha256.ts` | Synchronous SHA-256 for password hashes (the core stays synchronous; Web Crypto is async only) |
+| `src/sha256.ts` | Synchronous SHA-256 for room passwords and match credentials. |
 | `src/node/server.ts` | Node entry: `createSignalServer({ games, trustProxy })`, one core per game; unknown games are upgraded and closed at once with `CLOSE.game` |
 | `src/node/config.ts`, `src/node/main.ts` | Node command line: registry from `--games` / `SIGNAL_GAMES`, `PORT`, `HOST`, `TRUST_PROXY` |
 | `src/worker/index.ts` | Cloudflare Workers entry routes ticket requests and admits WebSocket connections to each game's `Lobby` Durable Object. |
@@ -105,7 +107,7 @@ Estimates from Cloudflare's published pricing, not measurements; check the curre
 
 - A protected connection uses a Worker request for the ticket and another for the WebSocket upgrade. The accepted upgrade also reaches the Durable Object. Incoming WebSocket messages count at a reduced ratio, and automatic heartbeat responses do not wake the object.
 - Ticket redemption writes a short-lived row to the lobby's SQLite storage. The next redemption clears expired rows. Room state lives in the WebSocket attachments.
-- Duration: hibernated objects are not billed. Objects are only awake while handling a message, so duration stays far below the free allowance in normal use.
+- Resumable matches keep one socket per player. Each host sends about 15 renewals per minute, plus seat changes and elections. Include those messages and wake-ups when estimating duration. Hibernated objects are not billed for duration.
 - A request for an unregistered game returns HTTP 404 from the Worker without waking a Durable Object. The `limits` answer to `hello` is an outgoing message and does not count as a request.
 - More games add no fixed cost: each game's Durable Object only exists while it has connections and sleeps between messages.
 - Beyond the free plan, the Workers Paid plan (5 USD a month) raises the allowances; at this service's footprint that is unlikely to be needed.

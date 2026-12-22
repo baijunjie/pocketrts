@@ -1,5 +1,5 @@
 /**
- * Synchronous SHA-256 (hexadecimal output). The signaling service only uses it to store room passwords as hashes:
+ * Synchronous SHA-256 (hexadecimal output). The signaling service uses it to hash room passwords and match credentials.
  * Web Crypto, available in both runtimes (Workers, Node), is asynchronous only, and the core must stay a synchronous
  * pure function, so it ships its own.
  */

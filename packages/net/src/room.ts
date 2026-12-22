@@ -22,7 +22,8 @@
  * A new host in the room phase registers the room with the signaling service again (the room code changes); in a
  * match it does not.
  */
-import type { RoomState } from './protocol.js';
+import { MatchControl, ResumeError } from './match.js';
+import type { ResumeTicket, ResumeReason, RoomState } from './protocol.js';
 import { RefusedError, SignalClient, type HostOptions, type SignalReason } from './signalClient.js';
 import type { Link, LinkFactory } from './transport.js';
 
@@ -101,6 +102,12 @@ export interface RoomSession {
    * (the room leaves the list). Existing links are unaffected.
    */
   enterMatch(): void;
+  /** Start with private signaling and a per-member bearer ticket. Failure closes this session. */
+  enterResumableMatch(): Promise<ResumeTicket>;
+  /** Check before ordering or consuming slots. False while awaiting an election or after losing authority. */
+  canAdvance(): boolean;
+  /** Host: allow this reconnected peer to succeed the host once its state has been verified. */
+  confirmReturn(id: number): void;
   /**
    * Back to the room after a match: hand the session a new signaling client (the old one was closed by
    * `enterMatch`). The host registers the room with it (the code changes); other members keep it in case they
@@ -192,7 +199,8 @@ const HOST_REASONS: readonly string[] = ['version', 'playing', 'full', 'cancelle
 /** Internal messages on links. */
 type Wire =
   | { t: 'hello'; name: string; version: string }
-  | { t: 'welcome'; id: number; host: number; members: [number, string][]; nextId: number; room: HostOptions }
+  | { t: 'invite'; ticket: ResumeTicket }
+  | { t: 'welcome'; roster?: [number, string][]; id: number; host: number; members: [number, string][]; nextId: number; room: HostOptions }
   | { t: 'reject'; reason: HostReason }
   | { t: 'incoming'; id: number; name: string }
   | { t: 'relay'; to?: number; from?: number; data: unknown }
@@ -233,12 +241,14 @@ interface Peer {
    * when it goes back. Its heartbeat is judged by the match limit meanwhile, even after we went back ourselves.
    */
   inMatch?: boolean;
+  returningPeer?: string;
 }
 
 /** Host side: someone joining (handshake through the signaling service). */
 interface Incoming {
   link: Link;
   id?: number;
+  returning?: number;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -255,6 +265,9 @@ class Room implements RoomSession {
   onRegisterFailed: (reason: SignalReason) => void = () => {};
 
   private readonly peers = new Map<number, Peer>();
+  private match?: MatchControl;
+  private invitation?: ResumeTicket;
+  private roster = new Map<number, string>();
   private nextId = 0;
   private name = '';
   private opts: HostOptions | null = null;
@@ -366,12 +379,13 @@ class Room implements RoomSession {
   }
 
   /** Host: the service forwards a join request; open a link and wait for hello. */
-  private acceptPeer(peer: string): void {
+  private acceptPeer(peer: string, returning?: number): void {
     if (this.host !== this.self || this.closed) return;
     // The same person came again: drop the previous attempt first (timer, queue entry and link)
     this.dropIncoming(peer);
     const link = this.deps.links(true);
     const inc: Incoming = {
+      returning,
       link,
       timer: setTimeout(() => this.dropIncoming(peer), HANDSHAKE_MS),
     };
@@ -414,18 +428,22 @@ class Room implements RoomSession {
       inc.timer = setTimeout(() => this.dropIncoming(peer), 1000);
     };
     if (m.version !== this.deps.version) return reject('version');
-    if (this.state !== 'lobby') return reject('playing');
-    if (this.isFull()) return reject('full');
-    const id = this.nextId++;
+    if (inc.returning !== undefined) {
+      if (!this.match?.canAdvance() || !this.roster.has(inc.returning) || this.peers.has(inc.returning)) return reject('cancelled');
+    } else {
+      if (this.state !== 'lobby') return reject('playing');
+      if (this.isFull()) return reject('full');
+    }
+    const id = inc.returning ?? this.nextId++;
     inc.id = id;
     clearTimeout(inc.timer);
     this.incoming.delete(peer);
-    const p: Peer = { id, name: String(m.name).slice(0, 32), link: inc.link, open: true, joined: false, rtt: -1, lastSeen: Date.now() };
+    const p: Peer = { id, name: this.roster.get(id) ?? String(m.name).slice(0, 32), link: inc.link, returningPeer: inc.returning === undefined ? undefined : peer, open: true, joined: false, rtt: -1, lastSeen: Date.now() };
     this.peers.set(id, p);
     this.wirePeer(p);
     this.pendingTimers.set(id, setTimeout(() => this.cancelPending(id), HANDSHAKE_MS * 2));
     const members: [number, string][] = [...this.members].map(([mid, info]) => [mid, info.name]);
-    this.sendTo(p, { t: 'welcome', id, host: this.self, members, nextId: this.nextId, room: this.opts! });
+    this.sendTo(p, { t: 'welcome', roster: this.match ? [...this.roster] : undefined, id, host: this.self, members, nextId: this.nextId, room: this.opts! });
     for (const q of this.peers.values()) if (q.joined) this.sendTo(q, { t: 'incoming', id, name: p.name });
   }
 
@@ -479,6 +497,10 @@ class Room implements RoomSession {
     this.host = w.host;
     this.nextId = Math.max(w.nextId, joinedNext);
     this.opts = w.room;
+    if (w.roster && this.match) {
+      this.roster = new Map(w.roster);
+      this.name = name = this.roster.get(w.id) ?? name;
+    }
     this.setMember(w.id, { name, rtt: 0 });
     const now = Date.now();
     for (const p of j.peers.values()) {
@@ -495,8 +517,12 @@ class Room implements RoomSession {
 
   /** Attach the regular handlers to a member's link (closing means leaving). */
   private wirePeer(p: Peer): void {
-    p.link.onmessage = text => this.fromPeer(p.id, decode(text));
-    p.link.onclose = () => this.linkLost(p.id);
+    p.link.onmessage = text => {
+      if (this.peers.get(p.id) === p) this.fromPeer(p.id, decode(text));
+    };
+    p.link.onclose = () => {
+      if (this.peers.get(p.id) === p) this.linkLost(p.id);
+    };
     p.link.onopen = () => {
       p.open = true;
       p.lastSeen = Date.now();
@@ -509,6 +535,12 @@ class Room implements RoomSession {
     p.lastSeen = Date.now();
     const fromHost = from === this.host;
     switch (m.t) {
+      case 'invite':
+        if (fromHost && p.joined && m.ticket?.self === this.self) {
+          if (this.match) this.match.bind(m.ticket);
+          else if (this.state === 'lobby') this.invitation = m.ticket;
+        }
+        break;
       case 'ping':
         this.sendTo(p, { t: 'pong', s: m.s });
         break;
@@ -529,6 +561,10 @@ class Room implements RoomSession {
         }
         break;
       case 'incoming':
+        if (fromHost && this.match && this.roster.has(m.id) && m.id !== this.self && m.id !== this.host) {
+          // A previous attempt may have lost its link before it ever entered the scheduler's roster.
+          this.removePeer(m.id);
+        }
         if (fromHost && !this.peers.has(m.id)) this.expect(m.id, m.name);
         break;
       case 'cancel':
@@ -694,7 +730,7 @@ class Room implements RoomSession {
     this.linkTimeout = ms;
   }
 
-  private removePeer(id: number): void {
+  private removePeer(id: number, elect = true): void {
     const p = this.peers.get(id);
     if (!p) return;
     this.peers.delete(id);
@@ -705,6 +741,7 @@ class Room implements RoomSession {
     }
     if (!p.joined || this.closed) return;
     this.members.delete(id);
+    if (this.match && this.host === this.self) this.deps.signal.match({ t: 'vacate', id, peer: p.returningPeer });
     const reporters = this.reported.get(id);
     this.reported.delete(id);
     for (const r of this.reported.values()) r.delete(id);
@@ -719,7 +756,7 @@ class Room implements RoomSession {
       }
     }
     this.onMember(id, false);
-    if (id === this.host || id === this.awaiting) this.migrate();
+    if (elect && (id === this.host || id === this.awaiting)) this.migrate();
     else {
       this.reportPlayers();
       this.checkAwaiting();
@@ -732,13 +769,14 @@ class Room implements RoomSession {
   }
 
   /** The host left: the smallest member id takes over. */
-  private migrate(): void {
+  private migrate(elected?: number): void {
+    if (this.match && elected === undefined) return this.match.lostHost();
     this.stopAwaiting();
     // Pick the smallest id. In the room phase, if our link to it is already down (between members it is only
     // marked down while the host rules), we cannot tell whether it left too or only our link to it broke: wait (see
     // awaitSuccessor). In a match pick it anyway: the game's scheduler rules the member list, and its migration rules
     // handle a host we cannot reach (we drop out)
-    const h = Math.min(...this.members.keys());
+    const h = elected ?? Math.min(...this.members.keys());
     if (this.state === 'lobby' && h !== this.self && !this.peers.get(h)?.open) return this.awaitSuccessor(h);
     this.host = h;
     // Joins the old host had not completed are void
@@ -748,6 +786,9 @@ class Room implements RoomSession {
         p.link.close();
       }
     }
+    // A previous recovery may have lost a link before ever joining the scheduler's roster. No drop
+    // verdict will remove that link, and it must not block a fresh handshake with the new host.
+    if (this.match && this.host === this.self) this.removeUnreachable();
     this.onHost(this.host);
     if (this.host === this.self && this.state === 'lobby') {
       this.removeUnreachable();
@@ -965,6 +1006,11 @@ class Room implements RoomSession {
   }
 
   enterMatch(): void {
+    this.beginMatch();
+    this.deps.signal.close();
+  }
+
+  private beginMatch(): void {
     this.state = 'playing';
     for (const p of this.peers.values()) p.inMatch = true;
     clearTimeout(this.registerTimer);
@@ -975,11 +1021,97 @@ class Room implements RoomSession {
     this.nextJoin();
     this.reportPlayers();
     this.signalOn = false;
-    this.deps.signal.close();
+  }
+
+  private control(failed: (reason: ResumeReason) => void, connect = (_peer: string, _host: number): void => {}): MatchControl {
+    return new MatchControl(this.deps.signal, this.self, this.host, {
+      failed, connect,
+      invite: (id, ticket) => {
+        const p = this.peers.get(id);
+        if (p?.joined) this.sendTo(p, { t: 'invite', ticket });
+      },
+      returning: (peer, id) => this.acceptPeer(peer, id),
+      elected: host => {
+        if (host !== this.self && !this.peers.get(host)?.open) return this.shutdown('link');
+        this.removePeer(this.host, false);
+        this.migrate(host);
+      },
+    });
+  }
+
+  enterResumableMatch(): Promise<ResumeTicket> {
+    if (this.closed || this.state !== 'lobby' || this.awaiting !== null) {
+      this.shutdown('link');
+      return Promise.reject(new ResumeError('unavailable'));
+    }
+    this.roster = new Map([...this.members].map(([id, m]) => [id, m.name]));
+    this.match = this.control(() => this.shutdown('link'));
+    this.beginMatch();
+    const ready = this.match.start([...this.roster.keys()]);
+    if (this.invitation) this.match.bind(this.invitation);
+    this.invitation = undefined;
+    return ready;
+  }
+
+  canAdvance(): boolean {
+    return !this.closed && (this.match?.canAdvance() ?? true);
+  }
+
+  confirmReturn(id: number): void {
+    if (this.match && this.self === this.host && this.members.has(id)) this.deps.signal.match({ t: 'activate', id, peer: this.peers.get(id)?.returningPeer });
+  }
+
+  resume(ticket: ResumeTicket, abort?: AbortSignal): Promise<void> {
+    const sig = this.deps.signal;
+    this.state = 'playing';
+    this.signalOn = false;
+    this.self = ticket.self;
+    return new Promise((resolve, reject) => {
+      let joined = false;
+      let joiner: Joiner | undefined;
+      const cancel = (): void => fail('cancelled');
+      const timer = setTimeout(() => fail('timeout'), JOIN_MS + 90_000);
+      const cleanup = (): void => {
+        clearTimeout(timer);
+        abort?.removeEventListener('abort', cancel);
+      };
+      const fail = (reason: ResumeReason): void => {
+        if (this.closed) return;
+        cleanup();
+        this.shutdown('link');
+        if (!joined) {
+          joiner?.cancel();
+          reject(new ResumeError(reason));
+        }
+      };
+      this.match = this.control(fail, (peer, host) => {
+        joiner = new Joiner(this.deps, peer, '', (j, next) => {
+          cleanup();
+          joined = true;
+          this.adopt(j, '', next);
+          resolve();
+        }, e => fail(e.reason === 'join-timeout' ? 'timeout' : 'link'), { self: ticket.self, host });
+        joiner.start();
+      });
+      if (abort?.aborted) return cancel();
+      abort?.addEventListener('abort', cancel, { once: true });
+      void sig.ready().then(() => {
+        if (!this.closed) sig.match({ t: 'resume-match', ticket });
+      }, () => fail(sig.gameRefused ? 'game' : 'unavailable'));
+    });
   }
 
   backToRoom(signal: SignalClient): void {
-    if (this.closed) return signal.close();
+    if (!this.canAdvance()) {
+      signal.close();
+      return this.shutdown('link');
+    }
+    this.match?.stop();
+    this.match = undefined;
+    this.roster.clear();
+    this.invitation = undefined;
+    for (const id of [...this.pendingTimers.keys()]) this.cancelPending(id);
+    for (const peer of [...this.incoming.keys()]) this.dropIncoming(peer);
     this.deps.signal.close();
     this.deps = { ...this.deps, signal };
     this.state = 'lobby';
@@ -1013,6 +1145,8 @@ class Room implements RoomSession {
   }
 
   private shutdown(reason: CloseReason): void {
+    if (this.closed) return;
+    this.match?.stop();
     this.closed = true;
     this.stopAwaiting();
     clearInterval(this.pingTimer);
@@ -1059,6 +1193,7 @@ class Joiner {
     private readonly name: string,
     private readonly onSuccess: (j: Joiner, joinedNext: number) => void,
     private readonly onFail: (e: JoinError) => void,
+    private readonly expected?: { self: number; host: number },
   ) {
     this.hostLink = deps.links(false);
   }
@@ -1094,6 +1229,9 @@ class Joiner {
         clearTimeout(this.connectTimer);
         return;
       case 'welcome':
+        if (this.expected && (m.id !== this.expected.self || m.host !== this.expected.host || !Array.isArray(m.roster))) {
+          return this.fail('cancelled');
+        }
         if (!w) this.connectAll(m);
         return;
       case 'relay':
@@ -1143,6 +1281,10 @@ class Joiner {
       }, HANDSHAKE_MS));
     }
     allOpen();
+  }
+
+  cancel(): void {
+    this.fail('cancelled');
   }
 
   private finish(): void {
@@ -1202,4 +1344,16 @@ export async function joinRoom(deps: RoomDeps, target: { room: string } | { code
   const r = new Room(deps);
   await r.join(target, name, password);
   return r;
+}
+
+/** Restore the original member id on a fresh mesh. Failure or cancellation closes the supplied signaling client. */
+export async function resumeMatch(deps: RoomDeps, ticket: ResumeTicket, abort?: AbortSignal): Promise<RoomSession> {
+  if (!ticket || !Number.isSafeInteger(ticket.self) || ticket.self < 0 || typeof ticket.match !== 'string'
+    || ticket.match.length !== 36 || typeof ticket.token !== 'string' || ticket.token.length !== 36) {
+    deps.signal.close();
+    throw new ResumeError('expired');
+  }
+  const room = new Room(deps);
+  await room.resume(ticket, abort);
+  return room;
 }

@@ -242,3 +242,9 @@ March trajectories and checksums can change in 0.13.0. Use the same grid version
 During wind-up, a member whose place has no straight route to its spot through a thick obstacle can leave for a detour before its rank reaches its line. Its place must be more than one row spacing beyond the last narrowing, or the route must have no narrowing. Games driving the march directly should route the member to its spot when `steerMember` returns `STEER_LEAVE`.
 
 March trajectories and checksums can change in 0.14.0. Use the same grid version on every peer and replay recordings with the version that produced them.
+
+## Saving an in-progress simulation
+
+`FlowFields.save()` returns a detached `FlowFieldsSnapshot` including the search queue and live heap entries. Recreate the same grid, layers and options before calling `fields.restore(snapshot)`. Existing references become dead. Resolve live references again by key through `fields.fields.get(key)`, including each march's field. A refresh keeps its separate direction buffer until the search finishes.
+
+Alongside each ordinary `March`, save the `MarchMemory` returned by `exportMarchMemory(march)`. Call `restoreMarchMemory(march, memory)` on the restored object to reinstate obstacles and passage widths remembered during movement. Preserve typed arrays, NaN and Infinity in your codec. Use the same game and grid build for capture and restore, and validate imported data before handing it to the simulation.

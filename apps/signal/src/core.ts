@@ -27,6 +27,7 @@ import {
   validRoomSize,
   validUpdate,
 } from '@pocketrts/net/protocol';
+import { Matches, type Binding } from './matches.js';
 import { sha256, utf8 } from './sha256.js';
 
 /** The room registered on a host's connection. */
@@ -53,6 +54,7 @@ export interface ConnState {
   net: string;
   version?: string;
   watching?: boolean;
+  binding?: Binding;
   room?: HostedRoom;
   /** The room being joined and its host's connection id. */
   joining?: { room: string; host: string };
@@ -96,6 +98,7 @@ export class SignalCore {
   /** Room code → host connection id. */
   private readonly codes = new Map<string, string>();
   private readonly dirty = new Set<string>();
+  private readonly matches = new Matches(this.dirty);
   private readonly rand: () => number;
   private readonly now: () => number;
 
@@ -152,7 +155,21 @@ export class SignalCore {
     c.tokens -= 1;
     const m = parse(raw);
     if (!m) return this.kick(id, CLOSE.protocol, 'protocol', out);
+    if (c.binding && (m.t === 'host' || m.t === 'join' || m.t === 'hello')) {
+      return [{ to: id, msg: { t: 'match-error', reason: 'unavailable' } }];
+    }
     switch (m.t) {
+      case 'start-match':
+      case 'bind-match':
+      case 'resume-match':
+      case 'lease':
+      case 'claim':
+      case 'vacate':
+      case 'activate':
+        return this.matches.handle(c, m, now, out, () => {
+          this.unhost(c, out);
+          delete c.joining;
+        });
       case 'hello':
         if (!isText(m.version, 1)) {
           // Refuse rather than disconnect (the client would reconnect and say the same hello again); the connection is
@@ -273,7 +290,7 @@ export class SignalCore {
   private signal(c: ConnState, to: string, data: unknown, out: Effect[]): Effect[] {
     const t = this.conns.get(to);
     if (!t) return out;
-    const ok =
+    const ok = this.matches.canSignal(c, t) || this.matches.canSignal(t, c) ||
       (c.joining !== undefined && c.joining.host === to) ||
       (c.room !== undefined && t.joining !== undefined && t.joining.room === c.room.room && t.joining.host === c.id);
     if (ok) out.push({ to, msg: { t: 'signal', from: c.id, data } });
@@ -289,6 +306,7 @@ export class SignalCore {
     const c = this.conns.get(id);
     if (!c) return out;
     if (c.room) this.unhost(c, out);
+    this.matches.detach(c);
     this.conns.delete(id);
     this.dirty.delete(id);
     const set = this.nets.get(c.net);
@@ -335,6 +353,7 @@ export class SignalCore {
 
   private add(s: ConnState): void {
     this.conns.set(s.id, s);
+    if (s.binding) this.matches.attach(s, s.binding);
     let set = this.nets.get(s.net);
     if (!set) this.nets.set(s.net, (set = new Set()));
     set.add(s.id);
@@ -379,7 +398,22 @@ export function parse(raw: string): ClientMsg | null {
   const str = (x: unknown): x is string => typeof x === 'string';
   const optStr = (x: unknown): boolean => x === undefined || str(x);
   const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+  const id = (x: unknown): x is number => num(x) && Number.isSafeInteger(x) && x >= 0;
   switch (m.t) {
+    case 'start-match':
+      return id(m.self) && Array.isArray(m.ids) && m.ids.every(id) ? { t: m.t, self: m.self, ids: m.ids } : null;
+    case 'bind-match':
+    case 'resume-match': {
+      const ticket = m.ticket as Record<string, unknown> | undefined;
+      if (!ticket || !str(ticket.match) || !id(ticket.self) || !str(ticket.token)) return null;
+      return { t: m.t, ticket: { match: ticket.match, self: ticket.self, token: ticket.token } };
+    }
+    case 'claim':
+    case 'lease':
+      return id(m.term) && id(m.serial) ? { t: m.t, term: m.term, serial: m.serial } : null;
+    case 'activate':
+    case 'vacate':
+      return id(m.id) && optStr(m.peer) ? { t: m.t, id: m.id, peer: m.peer as string | undefined } : null;
     case 'hello':
       return str(m.version) ? { t: 'hello', version: m.version } : null;
     case 'watch':

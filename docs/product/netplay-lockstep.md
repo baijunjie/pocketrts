@@ -4,12 +4,12 @@
 
 ## When to use lockstep
 
-Lockstep applies only when **every peer runs the same deterministic simulation and only commands are exchanged**: the same commands must give bit-identical results on every device (seeded randomness, no wall-clock reads, deterministic iteration order, controlled floating point). `@pocketrts/determinism` provides cross-engine math, seeded randomness and world checksums for this (`docs/product/algorithms-determinism.md`). In return bandwidth stays small whatever the size of the world. The costs:
+Lockstep requires every peer to run the same deterministic simulation. The same commands must give bit-identical results on every device. This requires seeded randomness, deterministic iteration order, controlled floating point and no wall-clock reads. `@pocketrts/determinism` provides cross-engine math, seeded randomness and world checksums for this (`docs/product/algorithms-determinism.md`).
 
-- the match runs at the pace of the slowest peer;
-- commands take effect about `lead` turns after they are issued (0.2 s with the defaults);
-- membership is fixed at the start: no joining mid-match, no reconnect, a dropped peer is out for good;
-- divergence is detected (checksums) but never repaired: a diverging peer is dropped.
+- Ordinary turns carry commands. Only recovery may transfer a full simulation snapshot.
+- The match runs at the pace of the slowest active peer. Commands take effect about `lead` turns after they are issued (0.2 s with the defaults).
+- Only members on the original roster can return, and only when recovery is enabled.
+- A checksum mismatch drops the diverging peer. A fresh recovery attempt can replace its simulation with a host snapshot.
 
 Anything where one peer can own the state (turn-based games, lobbies, menus) uses host-authoritative state instead (`docs/product/netplay-rooms.md` "Host-authoritative state").
 
@@ -27,11 +27,11 @@ Anything where one peer can own the state (turn-based games, lobbies, menus) use
 
 - A turn has `turnTicks` slots; a slot is one simulation step (a paused world still consumes slots, so turn numbers are not world tick numbers). Turn n's commands run in its first slot.
 - Before each step the game takes the commands for the next slot; when the next turn has not arrived there is nothing to take and the game must not step. `available()` is the number of slots that can be advanced now.
-- Commands are opaque strings (binary data goes through `bytesToText` / `textToBytes`, base64). A peer can issue a command at any time; the host puts it into the next turn it sends, in the order received. What runs is always the copy carried by the turn, identical on every peer.
-- The host checks each member's command with the game's `authorize(from, data)` and silently discards what fails. The host's own commands and the system commands from `dropCommands` are not checked.
+- Commands are opaque strings (binary data goes through `bytesToText` / `textToBytes`, base64). An active peer can issue a command at any time, and the host puts it into the next turn it sends, in the order received. What runs is always the copy carried by the turn, identical on every peer.
+- The host checks each member's command with the game's `authorize(from, data)` and silently discards what fails. The host's own commands and the system commands from `dropCommands` and `returnCommands` are not checked.
 - Each command carries a per-member sequence number. A member keeps its commands until it sees them in a turn and resends them after a host migration; the host never takes the same sequence number twice.
-- One turn carries at most `turnBytes` of command data, counting `entryBytes` per command; the rest waits for later turns. A single command larger than that still goes out alone in one turn and may exceed the transport's message limit.
-- If sending a turn fails (for example over the transport's message limit), the error is logged and the scheduler carries on; peers that missed the turn fall behind and are eventually dropped.
+- The host reserves space for system commands first, then fills the remaining `turnBytes` budget in order. It counts each command’s string length plus `entryBytes`. Ordinary commands run before system commands in the same turn. Excess input waits for later turns. A single ordinary command larger than that still goes out alone in one turn and may exceed the transport's message limit.
+- If sending a turn throws, the host logs the error. For a turn announcing a return the host closes with `selfDropped('left')` without confirming the seat. For other turns it carries on and peers that missed the turn fall behind and are eventually dropped.
 
 ## Waiting for slow peers
 
@@ -48,10 +48,28 @@ At the end of turn n, when `(n + 1)` is a multiple of `checkTurns`, every peer p
 ## Drops
 
 - Only the host drops members. Its verdicts travel inside turns, so every peer applies a drop at the same point in the command stream; the game's `dropCommands(id, reason)` can insert system commands (for example an AI taking over the dropped player's side) into that same turn.
-- Every remaining peer gets `dropped(id, reason)` once per dropped member and must remove it from the connection layer. The dropped member is told directly and gets `selfDropped(reason)`.
+- Every remaining peer gets `dropped(id, reason)` once per drop and must remove it from the connection layer. The dropped member is told directly and gets `selfDropped(reason)`.
 - The host drops a member when the connection layer reports it lost (`left`), when it stalls (`stall`), desyncs (`desync`) or fails to load (`load`), or when the game calls `drop(id, reason)` on the host (ignored on other peers).
 - A member that sees another member's link lost waits for the host's verdict; if the host leaves first, the new host announces it.
 - `dropCommands` runs only on the host (or the peer becoming host). It may be called and its result discarded when the drop turns out to be announced already, so it must have no side effects.
+
+## Recovering a match
+
+Recovery requires an external authority check, supplied as `canAdvance()` on every scheduler. With `@pocketrts/net`, use the session’s check (see `docs/product/netplay-rooms.md` "Host election and migration"). While it returns false, `available()` returns zero and the host stops ordering turns. Keep calling `update()` through elections and close the scheduler when the session closes.
+
+1. **Request.** On a fresh non-host scheduler with the original roster, call `resume(slot?)` in place of `ready()`. The slot is the next one the retained world must execute, including paused steps. A supplied slot must be a non-negative safe integer or the call throws `RangeError`. Calling `resume` after setup, twice, on a host or without `canAdvance` throws `Error`. A running host accepts only a dropped original member outside migration.
+2. **Catch up.** The host sends the saved turns starting with the turn containing the requested slot. A partial turn resumes without running its first-slot commands again. Historical takeover and return commands run in order. Old membership notifications are suppressed. The receiver takes up to eight turns at a time, then adopts current membership and command sequence numbers as it switches to live broadcasts. A recovering member cannot stall the host and `submit()` ignores its input.
+3. **Verify.** Continue stepping and reporting checkpoints while `recovering`. Admission requires a matching checksum for a turn in the live stream. The last completed turn must be at least that checkpoint, fewer than `checkTurns + lagTurns` turns beyond it, and fewer than `lagTurns` behind the latest broadcast. Checksums can arrive asynchronously. Outstanding comparisons survive admission.
+4. **Return.** The host lists the member in a turn’s `returned` array with the game’s optional `returnCommands(id)`. This hook can run again if the commands need to wait for space. Each peer restores membership and calls `returned(id)` on receiving the ordered turn. The returning peer clears `recovering`. Control changes when the simulation executes the commands. During migration the new host also accounts for returns and subsequent drops found in turns supplied by other peers.
+
+### Full simulation snapshots
+
+Omitting the slot requests a host snapshot. If the retained slot lies outside the available history, the host falls back to a snapshot when both peers provide `snapshot`. The game’s `SnapshotProvider` supplies two operations, each synchronous or asynchronous.
+
+- `save()` captures a `MatchSnapshot` containing the exact next `slot` and `data`, a stable `Uint8Array` of 1 byte through 32 MiB (`MAX_SNAPSHOT_BYTES`). With a worker, the slot must describe the steps actually applied to the captured world. The scheduler’s `slot` counts steps already taken from the queue, which can include work still in flight.
+- `restore(data, slot)` replaces the entire simulation before resolving. The game owns the encoding, validation and any decompression limits. The host sends at most eight 24 KiB chunks per request, base64-encoded over the peer link. After restore the same history and verification rules apply from the saved slot. The host continues playing throughout, so the needed history can expire during transfer.
+
+A recovery attempt has a 60-second deadline including capture, transfer, restore, catch-up and admission. On a recovery protocol failure the scheduler closes and calls `resumeFailed(reason)` (see "ResumeFailure"). Discard that connection and scheduler before retrying. A failed or interrupted restore can leave the game’s world incomplete.
 
 ## Host silence and migration
 
@@ -99,7 +117,7 @@ Every peer in a match must use the same values, except `freezeMarginMs`. Invalid
 | `turnTicks` | 3 | Slots per turn. |
 | `turnMs` | 100 | Beat length (ms): one turn per beat. |
 | `lead` | 2 | Turns sent ahead of the beat; commands run about `lead` turns after being issued. |
-| `keepTurns` | 600 | Recent turns kept for resending during migration. |
+| `keepTurns` | 600 | Recent turns kept for migration and recovery. |
 | `lagTurns` | 8 | The host halts while someone lags more than this many turns. |
 | `waitShowMs` | 600 | Accumulated halt time before the wait list is shown. |
 | `waitKeepMs` | 1500 | Members that blocked this recently stay on the wait list. |
@@ -128,3 +146,14 @@ Every peer in a match must use the same values, except `freezeMarginMs`. Invalid
 | `isolated` | `SelfDropReason` only | This peer became host but no member reported within the wait (three or more peers only). |
 | `hidden` | `SelfDropReason` only | The page stayed in the background for `silentMs` or longer during the match, or this peer was out of touch for the freeze limit while the page was hidden. |
 | `frozen` | `SelfDropReason` only | This peer was out of touch for the freeze limit with the page not hidden: the others may already have replaced or dropped it, so it leaves instead of playing on alone. |
+
+### ResumeFailure
+
+| Code | Meaning |
+|------|---------|
+| `unavailable` | The host cannot readmit this member now, or the return commands alone exceed the turn budget. |
+| `history` | Required turns are unavailable without a usable fallback, or replay data is inconsistent. |
+| `snapshot` | An explicit snapshot has no provider, or capture, size, chunk, slot or restore checks failed. |
+| `desync` | The returning peer’s live checksum differs from the host’s. |
+| `timeout` | Recovery did not finish within the deadline. |
+| `host-changed` | The scheduler received a host change during recovery. |

@@ -568,6 +568,10 @@ The fields a game reads:
 | `narrowB` | Distance from the probe to the nearest narrow place on the trail. |
 | `mMember`, `mEmpty` | From the last tally, per place: whether a member holds it; and, while the column winds up with a narrow place on its trail, for a held place short of the narrow place how many places directly ahead of it in the flow order, short of it too, nobody holds (see "Arriving and winding up"). |
 
+For deterministic recovery, save `exportMarchMemory(march)` alongside each `March`. The returned `MarchMemory` holds obstacles already treated as walls for the goal and field version (`barred`), whether new ones were found (`changed`), and remembered passage widths (`beyond`). Copying the march’s own properties alone loses this information. Preserve the order of entries, typed arrays and values such as `Infinity` when serializing the simulation.
+
+`restoreMarchMemory(march, memory)` replaces the memory of that particular march object. Apply it to the object the simulation will use. Restore live flow field references by key as described in `docs/product/algorithms-grid.md` "Saving and restoring flow fields".
+
 When saving or hashing a march field by field, include `departure.places` whenever present. Its `x` and `y` are `Float64Array`s in place order, one coordinate pair per place at the time of the order. They affect subsequent steps.
 
 The other fields are working state. A march's buffers are kept when `createMarch` reuses it.

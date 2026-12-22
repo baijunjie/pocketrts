@@ -90,6 +90,21 @@ interface Job {
   version: number;
 }
 
+/** Same-version simulation state. The game supplies the same layers, costs, step rules and options on restore. */
+export interface FlowFieldsSnapshot {
+  w: number;
+  h: number;
+  version: number;
+  computed: number;
+  fields: FlowField[];
+  /** A null direction buffer shares the field's visible directions during its first search. */
+  jobs: { key: number; dirs: Uint8Array | null; dist: Uint32Array; hd: Uint32Array; hc: Int32Array; version: number }[];
+}
+
+function copyField(f: FlowField): FlowField {
+  return { ...f, seeds: f.seeds.slice(), dirs: f.dirs.slice() };
+}
+
 export class FlowFields {
   /** Number of cells. */
   readonly n: number;
@@ -109,6 +124,50 @@ export class FlowFields {
     this.n = w * h;
     this.options = { ...DEFAULT_FLOW_FIELD_OPTIONS, ...options };
     this.off = Int32Array.from(DIRX.map((dx, i) => dx + DIRY[i] * w));
+  }
+
+  /** Detached copy including unfinished searches. Only the live heap prefix influences future steps. */
+  save(): FlowFieldsSnapshot {
+    return {
+      w: this.w, h: this.h, version: this.version, computed: this.computed,
+      fields: [...this.fields.values()].map(copyField),
+      jobs: this.jobs.map(j => ({
+        key: j.field.key, dirs: j.dirs === j.field.dirs ? null : j.dirs.slice(), dist: j.dist.slice(),
+        hd: j.hd.slice(0, j.hs), hc: j.hc.slice(0, j.hs), version: j.version,
+      })),
+    };
+  }
+
+  /** Replace the cache atomically. Rebind any external field references by key afterwards. */
+  restore(snapshot: FlowFieldsSnapshot): void {
+    if (snapshot.w !== this.w || snapshot.h !== this.h) throw new RangeError('snapshot must match grid dimensions');
+    const fields = new Map<number, FlowField>();
+    const pending = new Set<number>();
+    for (const f of snapshot.fields) {
+      if (fields.has(f.key) || !this.layers[f.layer] || f.dirs.length !== this.n || f.dead) {
+        throw new RangeError('snapshot must contain unique live fields for this grid');
+      }
+      fields.set(f.key, copyField(f));
+      if (f.pending) pending.add(f.key);
+    }
+    const jobs = snapshot.jobs.map(j => {
+      const field = fields.get(j.key);
+      if (!field || !pending.delete(j.key) || j.hd.length !== j.hc.length || j.dist.length !== this.n
+        || (j.dirs !== null && j.dirs.length !== this.n)) throw new RangeError('snapshot must match pending searches');
+      const hs = j.hd.length, capacity = Math.max(this.n * 2, hs);
+      const hd = new Uint32Array(capacity), hc = new Int32Array(capacity);
+      hd.set(j.hd);
+      hc.set(j.hc);
+      return { field, dirs: j.dirs?.slice() ?? field.dirs, dist: j.dist.slice(), hd, hc, hs, version: j.version };
+    });
+    if (pending.size) throw new RangeError('snapshot must include all pending searches');
+    for (const f of this.fields.values()) f.dead = true;
+    this.fields.clear();
+    for (const [key, field] of fields) this.fields.set(key, field);
+    this.jobs.length = 0;
+    for (const job of jobs) this.jobs.push(job);
+    this.version = snapshot.version;
+    this.computed = snapshot.computed;
   }
 
   /** Call after changing any layer's costs or step rules. */

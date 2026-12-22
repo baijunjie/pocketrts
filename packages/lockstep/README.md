@@ -11,7 +11,7 @@ Use it only when **every peer runs the same deterministic simulation and only co
 - The simulation must produce bit-identical results on every device from the same commands (fixed-point or carefully controlled floating point, deterministic iteration order, seeded randomness, no wall-clock reads).
 - The whole match runs at the pace of the slowest device.
 - Commands run about `lead` turns after being issued (0.2 s with the defaults).
-- No joining mid-match and no reconnecting: a dropped peer is out for good.
+- Only members of the original roster can return, and only when recovery is enabled.
 
 In exchange, bandwidth stays tiny whatever the size of the world, and there is no separate state-sync format to maintain. For turn-based games, lobbies or any game where one peer can own the state, use a host-authoritative model instead (for example `HostState` in `@pocketrts/net`).
 
@@ -21,14 +21,14 @@ In exchange, bandwidth stays tiny whatever the size of the world, and there is n
 pnpm add @pocketrts/lockstep
 ```
 
-ES module, TypeScript types included. Needs `btoa` / `atob` (browsers, Node.js 16+, Workers) only for the text helpers.
+ES module, TypeScript types included. Needs `btoa` / `atob` (browsers, Node.js 16+, Workers) for the text helpers and snapshot transfers.
 
 ## Interface
 
 | Export | Role |
 |--------|------|
 | `Lockstep` | The scheduler, one per peer per match. |
-| `LockstepConfig` | Start-up data: `self`, `host`, `members`, `authorize`, `dropCommands`, `now`, `options`. |
+| `LockstepConfig` | Start-up data: `self`, `host`, `members`, `authorize`, `dropCommands`, `canAdvance`, `returnCommands`, `snapshot`, `now`, `options`. |
 | `LockstepHooks` | Callbacks: `send`, `dropped`, `selfDropped`, `dropHost`, `status`. |
 | `LockstepOptions`, `DEFAULT_LOCKSTEP_OPTIONS`, `lockstepOptions()` | Parameters, their defaults, and defaults filled in for a partial object. |
 | `frameSteps()`, `catchupSlots()`, `FrameOptions` | How many slots to advance in a render frame, with catch-up. |
@@ -44,7 +44,7 @@ ES module, TypeScript types included. Needs `btoa` / `atob` (browsers, Node.js 1
 | `self`, `host` | This peer's member id and the current host's id (from the room session). |
 | `members` | Every member at the start of the match, including `self`. Spectators may be members too. |
 | `authorize(from, data)` | Runs on the host for each member command. Return `false` to drop it (for example: a member may only command its own side, system commands are host-only). The host's own commands and `dropCommands` results are not checked. |
-| `dropCommands?(id, reason)` | Returns system commands to insert into the same turn that announces `id`'s drop. Also called with `(oldHost, 'left')` on the peer that becomes host after a migration. Runs only on the (new) host. It may be called and its result discarded when the drop turns out to be announced already, so keep it free of side effects. Default: no commands. |
+| `dropCommands?(id, reason)` | Returns system commands to insert into the same turn that announces `id`'s drop. Also called with `(oldHost, 'left')` on the peer that becomes host after a migration. Runs only on the (new) host. Keep the hook free of side effects. Default: no commands. |
 | `now()` | Monotonic clock in milliseconds, for example `() => performance.now()`. |
 | `options?` | `Partial<LockstepOptions>`; every peer must use the same values. |
 
@@ -228,6 +228,16 @@ Every peer in a match must use the same values, except `freezeMarginMs`. `lockst
 - The host's verdicts travel inside turns (`drop`), so every peer applies them at the same point in the command stream, together with the `dropCommands` inserted in that turn.
 - When the host goes, the connection layer picks the next host (`@pocketrts/net`: the remaining member with the smallest id). The new host asks everyone for their last turn, fills the gaps, announces the old host's drop, and continues. A peer that only lost its own link to the host is told `stale` by the others and leaves.
 
+## Recovering a dropped player
+
+For a transport that authenticates replacement connections and grants a single host authority, supply `canAdvance()` in every scheduler's config. With `@pocketrts/net` 0.5 use `() => session.canAdvance()` and wire the `returned(id)` hook to `session.confirmReturn(id)`. Keep calling `update()` during elections. A game can supply pure `returnCommands(id)` alongside `dropCommands` to hand control back in the same ordered turn. Keep all verdict commands together within one turn's budget.
+
+A replacement uses a fresh scheduler, the original `members`, and the current `host`. Instead of `ready()`, call `resume(slot)` with the exact number of slots already executed, or `resume()` to request a full snapshot. A running scheduler reports the next slot as `slot`. Drain any worker batches before relying on that number. Keep stepping and reporting checksums normally while `recovering` is true. Input is suppressed until a live checksum agrees, the player is close enough to the host and the host announces the return in a turn.
+
+The optional `snapshot` config has `save()` returning `{ slot, data: Uint8Array }` and `restore(data, slot)` replacing the authoritative world. Both can return promises. The host uses a snapshot on refresh or if the history no longer covers the requested slot. The maximum is `MAX_SNAPSHOT_BYTES` (32 MiB), transferred over the same ordered peer channel in bounded windows. The entire attempt has 60 seconds, including restoration, replay and verification.
+
+Handle `resumeFailed(reason)` by closing the replacement connection. `ResumeFailure` is `unavailable`, `history`, `snapshot`, `desync`, `timeout` or `host-changed`. Discard uncertain state and request a new snapshot after a failed restore or a mismatch. Also handle the normal connection close and self-drop paths. See the [integration guide](https://github.com/baijunjie/pocketrts/blob/main/docs/netplay/integration-guide.md#opting-into-match-recovery).
+
 ## Freezes
 
 A page can stop running (blocked main thread, long garbage collection, a hidden tab) long enough for the others to replace or drop it. Such a peer would otherwise carry on alone once it thaws, and the match would split into two that each believe the other left. So a peer that was out of touch for the freeze limit leaves with `frozen` (or `hidden`, when `visibility(true)` was called meanwhile).
@@ -242,9 +252,9 @@ A page can stop running (blocked main thread, long garbage collection, a hidden 
 
 ## Limitations
 
-- Determinism is your job: the scheduler only guarantees that every peer runs the same commands in the same slot. Use checksums to catch divergence; a diverging peer is dropped, it is never resynchronized.
-- No late join, no reconnect, no spectator catch-up from a snapshot.
+- Determinism is your job: the scheduler only guarantees that every peer runs the same commands in the same slot. Use checksums to catch divergence; a diverging peer is dropped. To replace its world, start a fresh recovery attempt with a snapshot.
+- Recovery requires a surviving host and authenticated replacement links. No new players or spectators can join mid-match.
 - The connection layer must provide reliable, ordered delivery per peer pair, detect lost peers (`memberLost`) and choose the same new host on every peer (`hostChanged`).
 - With three or more peers, if all others really drop at the same moment, the new host leaves (`isolated`) instead of continuing alone.
 - Commands are strings and travel inside JSON; encode binary data with `bytesToText`. A single command larger than `turnBytes` still goes out alone in one turn, and may exceed the transport's limit.
-- Membership is fixed at the start; members can only leave.
+- Keep a copy of the original membership for recovery. The active set changes as members leave and return.

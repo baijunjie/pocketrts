@@ -215,6 +215,30 @@ export const GAPS = { n: 0, end: 0, wall: false, a: new Float64Array(GAPS_MAX), 
 const BEYOND = new WeakMap<March, Map<string, number>>();
 const BEYOND_MAX = 4096;
 
+/** Save alongside the March object. Preserve Infinity in passage widths when serializing. */
+export interface MarchMemory {
+  barred: { cell: number; version: number; ids: number[] } | null;
+  changed: boolean;
+  beyond: [string, number][];
+}
+
+export function exportMarchMemory(g: March): MarchMemory {
+  const b = BARRED.get(g);
+  return {
+    barred: b ? { cell: b.cell, version: b.version, ids: [...b.ids] } : null,
+    changed: BAR_NEW.has(g),
+    beyond: [...(BEYOND.get(g) ?? [])],
+  };
+}
+
+export function restoreMarchMemory(g: March, memory: MarchMemory): void {
+  const b = memory.barred;
+  forgetMarch(g);
+  if (b) BARRED.set(g, { cell: b.cell, version: b.version, ids: new Set(b.ids) });
+  if (memory.changed) BAR_NEW.add(g);
+  if (memory.beyond.length) BEYOND.set(g, new Map(memory.beyond));
+}
+
 /** How wide the passage through the free cell (cx, cy) is, the least over the four directions a line of free cells through it runs in, no more than `cap`. */
 export function passageWidth(gr: MarchGround, cx: number, cy: number, cap: number): number {
   const T = gr.cellSize;

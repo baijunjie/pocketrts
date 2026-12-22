@@ -5,8 +5,9 @@ export { DEFAULT_ICE_SERVERS, browserRoomDeps, rtcLinkFactory, webSocketFactory 
 export { turnstileSignalTicket } from './turnstile.js';
 export { REQUEST_MS, RefusedError, SignalClient, type HostOptions, type SignalClientOptions, type SignalReason } from './signalClient.js';
 export {
-  HANDSHAKE_MS, JOIN_MS, JoinError, MAX_MSG_BYTES, PING_MISSES, PING_MS, PLAY_PING_MISSES, REGISTER_RETRY_MS, createRoom, joinRoom,
+  HANDSHAKE_MS, JOIN_MS, JoinError, MAX_MSG_BYTES, PING_MISSES, PING_MS, PLAY_PING_MISSES, REGISTER_RETRY_MS, createRoom, joinRoom, resumeMatch,
   type CloseReason, type JoinReason, type MemberInfo, type RoomDeps, type RoomSession,
 } from './room.js';
 export { channels, type Channel, type Channels } from './channels.js';
 export { HostState, MAX_PENDING_REQUESTS, type HostStateHooks } from './hostState.js';
+export { ResumeError } from './match.js';

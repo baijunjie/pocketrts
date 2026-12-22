@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createMarch, DEFAULT_MARCH_RULES as M, FlowFields, GridGround, lineFormation, MARCH_SLOT, marchSlot, rerouteMarch, updateMarches,
+  createMarch, exportMarchMemory, restoreMarchMemory, DEFAULT_MARCH_RULES as M, FlowFields, GridGround, lineFormation, MARCH_SLOT, marchSlot, rerouteMarch, updateMarches,
   type FormationUnit, type March, type MarchMembers,
 } from '../src/index.js';
 import { plain } from './helpers.js';
@@ -33,9 +33,9 @@ function ground(): { gr: GridGround; ff: FlowFields } {
  * March `count` soldiers from cell (sx, sy) to cell (gx, gy) for up to `steps` steps, each member on its place: a
  * hash of where every place stood at every step.
  */
-function march(marches: March[], w: { gr: GridGround; ff: FlowFields }, count: number, sx: number, sy: number, gx: number, gy: number, steps: number): { g: March; hash: number } {
+function march(marches: March[], w: { gr: GridGround; ff: FlowFields }, count: number, sx: number, sy: number, gx: number, gy: number, steps: number, restoreAt?: number): { g: March; hash: number } {
   const f = lineFormation(Array(count).fill(soldier), mid(gx), mid(gy), 1, 0);
-  const g = createMarch(marches, w.gr, M, {
+  let g = createMarch(marches, w.gr, M, {
     layer: 0, x: mid(sx), y: mid(sy), destX: mid(gx), destY: mid(gy), destCell: w.gr.cellAt(mid(gx), mid(gy)), hold: false, fx: 1, fy: 0, formation: f,
   });
   const place = (i: number): typeof MARCH_SLOT => (marchSlot(g, f.row[i], f.col[i]), MARCH_SLOT);
@@ -45,6 +45,15 @@ function march(marches: March[], w: { gr: GridGround; ff: FlowFields }, count: n
   };
   let hash = 0;
   for (let tick = 1; tick <= steps && !g.arrived; tick++) {
+    if (tick === restoreAt) {
+      const memory = exportMarchMemory(g);
+      expect(memory.beyond.length).toBeGreaterThan(0);
+      const restored = structuredClone(g);
+      w.ff.restore(w.ff.save());
+      if (g.field) restored.field = w.ff.fields.get(g.field.key)!;
+      restoreMarchMemory(restored, memory);
+      marches[g.id] = g = restored;
+    }
     w.gr.tick = tick;
     w.ff.maintain(tick);
     updateMarches(marches, () => w.gr, mem, M, DT, tick);
@@ -123,4 +132,18 @@ describe('a column turned round', () => {
       expect(g.mBlock[i]).toBe(0);
     }
   });
+});
+
+it('carries remembered passages across a change of march identity and clears a reused destination', () => {
+  const { g, hash } = march([], ground(), 250, 56, 50, 38, 31, 320);
+  expect(march([], ground(), 250, 56, 50, 38, 31, 320, 180).hash).toBe(hash);
+  const memory = exportMarchMemory(g);
+  expect(memory.beyond.length).toBeGreaterThan(0);
+  const copy = { ...g };
+  const empty = exportMarchMemory(copy);
+  restoreMarchMemory(copy, memory);
+  expect(exportMarchMemory(copy)).toEqual(memory);
+  restoreMarchMemory(copy, empty);
+  expect(exportMarchMemory(copy)).toEqual(empty);
+  expect(exportMarchMemory(g)).toEqual(memory);
 });

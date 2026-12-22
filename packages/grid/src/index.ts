@@ -21,3 +21,4 @@ export {
   FOLLOW as MARCH_FOLLOW, FOLLOW_APART, FOLLOW_SLOT, FOLLOW_SQUEEZE, SLOT as MARCH_SLOT, marchFollow, marchRelease, marchSlot,
   STEER, STEER_APART, STEER_IDLE, STEER_KEEP, STEER_LEAVE, STEER_PUSH, steerMember,
 } from './marchFollow.js';
+export { exportMarchMemory, restoreMarchMemory, type MarchMemory } from './marchChoke.js';

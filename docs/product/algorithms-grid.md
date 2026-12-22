@@ -52,6 +52,14 @@ A `FlowField` exposes `key`, `layer`, `cell` (the first goal cell), `seeds`, `di
 - `finish(field)` completes the field's queued search (first or refresh) at once; it does nothing when the field has no queued search.
 - `fields` (the cache by key, in creation order), `version`, `computed` (searches started so far) and `options` are readable.
 
+### Saving and restoring flow fields
+
+`FlowFields.save()` returns an independent `FlowFieldsSnapshot` for the same grid package version. It preserves the dimensions, grid version, search count, cached fields in creation order and queued searches in execution order, including progress within each search. A job with `dirs: null` writes directly into the field’s visible directions. A refresh has its own directions until it finishes.
+
+`restore(snapshot)` replaces the cache and queue from copies. Supply the same layers, costs, step rules and options separately. Old field objects become `dead`. Rebind references to each live field through `fields.get(key)` on the restored cache map so that all users share the same object. Calling the four-argument `get` would change its last-use tick.
+
+A dimension mismatch, duplicate or dead field, missing layer, inconsistent direction or distance lengths, unequal heap array lengths, or failure to pair each pending field with exactly one job throws `RangeError` and leaves the previous cache and queue intact.
+
 ### Options
 
 `FlowFieldOptions`, defaults in `DEFAULT_FLOW_FIELD_OPTIONS`:

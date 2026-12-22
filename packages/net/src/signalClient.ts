@@ -4,7 +4,7 @@
  */
 import {
   CLOSE, GAME_ID, PING, PONG, SIGNAL_TICKET_PROTOCOL, isText, validHostText, validJoinText, validRoomSize, validUpdate,
-  type ClientMsg, type GameLimits, type RefuseReason, type RoomInfo, type RoomState, type ServerMsg,
+  type MatchRequest, type MatchReply, type ClientMsg, type GameLimits, type RefuseReason, type RoomInfo, type RoomState, type ServerMsg,
 } from './protocol.js';
 import { signalEndpoint, type NetConfig } from './config.js';
 import type { SocketFactory, SocketLike } from './transport.js';
@@ -66,6 +66,14 @@ export class SignalClient {
   onTicketError: (() => void) | null = null;
   /** Host side: someone asks to join; `peer` is their connection id on the service. */
   onPeer: ((peer: string) => void) | null = null;
+  onMatch: ((message: MatchReply) => void) | null = null;
+
+  /** A private match replaces public hosting, including any automatic re-registration. */
+  match(message: MatchRequest): void {
+    this.hosting = null;
+    this.send(message);
+  }
+
   onSignal: ((from: string, data: unknown) => void) | null = null;
   /** Joiner side: the room being joined was withdrawn (its host disconnected). */
   onGone: ((room: string) => void) | null = null;
@@ -329,6 +337,7 @@ export class SignalClient {
       this.sock = null;
       this.rehost = null;
       this.stopPing();
+      if (code === CLOSE.game) this.badGame = true;
       this.setConnected(false);
       if (code === CLOSE.game) {
         this.refuseGame();
@@ -360,6 +369,14 @@ export class SignalClient {
       return;
     }
     switch (m.t) {
+      case 'started':
+      case 'bound':
+      case 'returning':
+      case 'resuming':
+      case 'authority':
+      case 'match-error':
+        this.onMatch?.(m);
+        break;
       case 'limits':
         this.limits = m.limits;
         this.onLimits?.(m.limits);

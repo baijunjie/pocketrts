@@ -25,6 +25,8 @@
  *   or hidden for about `silentMs`) leaves on its own instead of playing on alone next to them.
  */
 
+import { RecoveryHost, Replay, type RecoveryMsg, type ResumeFailure, type SnapshotProvider } from './recovery.js';
+
 /** Global in browsers, Node.js and Workers; declared here so the package builds without DOM or Node typings. */
 declare const console: { error(...data: unknown[]): void };
 
@@ -155,10 +157,12 @@ export interface Turn {
   n: number;
   c: [number, number, string][];
   drop?: [number, DropReason][];
+  returned?: number[];
 }
 
 /** Lockstep messages (exchanged between members through the room session). */
 export type LockstepMsg =
+  | RecoveryMsg
   /** member → host: one command */
   | { k: 'cmd'; s: number; d: string }
   /** host → all */
@@ -197,6 +201,10 @@ export interface LockstepHooks {
   dropHost(): void;
   /** UI state changed: wait list, migration, loading progress, phase. */
   status(): void;
+  /** A verified player rejoined in an ordered turn. Confirm the return with the transport. */
+  returned?(id: number): void;
+  /** This recovery attempt failed. Discard the connection and scheduler before retrying. */
+  resumeFailed?(reason: ResumeFailure): void;
 }
 
 export interface LockstepConfig {
@@ -211,10 +219,16 @@ export interface LockstepConfig {
   authorize(from: number, data: string): boolean;
   /**
    * System commands to insert into the same turn that announces a member's drop, including the old host's drop after
-   * a migration (reason `left`). Called only on the host (or the peer becoming host). It may be called and its result
-   * discarded (when the drop turns out to be announced already), so keep it free of side effects. Default: none.
+   * a migration (reason `left`). Called only on the host (or the peer becoming host). Keep this hook free of side effects.
+   * Default: none.
    */
   dropCommands?(id: number, reason: DropReason): string[];
+  /** Opt into recovery with an external authority check. Default: ordinary peer election without recovery. */
+  canAdvance?(): boolean;
+  /** Host-only system commands in the turn restoring the member. May run again if the turn is full. Default: none. */
+  returnCommands?(id: number): string[];
+  /** Optional full simulation state for refresh or expired history. */
+  snapshot?: SnapshotProvider;
   /** Monotonic clock in ms (for example `performance.now`). */
   now(): number;
   options?: Partial<LockstepOptions>;
@@ -237,7 +251,18 @@ export class Lockstep {
   loaded = new Set<number>();
 
   /** Slots consumed. */
-  private slot = 0;
+  private consumed = 0;
+  private readonly recovery: RecoveryHost;
+  private replay?: Replay;
+
+  get slot(): number {
+    return this.consumed;
+  }
+
+  get recovering(): boolean {
+    return !!this.replay;
+  }
+
   /** Last turn received in sequence. */
   private recv = -1;
   private readonly turns = new Map<number, Turn>();
@@ -285,8 +310,7 @@ export class Lockstep {
   /** New host during migration: members yet to report and the deadline, reported last turns, commands held meanwhile. */
   private mig: {
     left: Set<number>; asked: number; until: number; last: Map<number, number>; held: [number, number, string][];
-    /** Drops prepared at migration start for members gone but unannounced: member → sequence numbers of its drop commands. */
-    gone: Map<number, number[]>;
+    gone: Set<number>;
   } | null = null;
   /** New host: when it became host through migration (-1 when host from the start); `stale` is honoured only within silentMs. */
   private hostSince = -1;
@@ -303,6 +327,14 @@ export class Lockstep {
 
   constructor(private readonly cfg: LockstepConfig, private readonly hooks: LockstepHooks) {
     this.options = Object.freeze(lockstepOptions(cfg.options));
+    this.recovery = new RecoveryHost(cfg, hooks, {
+      tip: () => this.recv,
+      turn: n => this.turns.get(n),
+      live: id => ({
+        k: 'live', next: this.recv + 1, members: [...this.members], seen: [...this.seen],
+        seq: Math.max(this.accepted.get(id) ?? 0, this.seen.get(id) ?? 0),
+      }),
+    }, this.options.turnTicks);
     this.self = cfg.self;
     this.host = cfg.host;
     for (const m of cfg.members) this.members.add(m);
@@ -310,6 +342,43 @@ export class Lockstep {
     this.lastHost = now;
     this.lastSentAll = now;
     this.loadUntil = now + this.options.loadMs;
+  }
+
+  /** On a fresh scheduler, instead of ready(). Omit the next slot to request a complete snapshot. */
+  resume(slot?: number): void {
+    if (this.closed || this.phase !== 'loading' || this.selfReady || this.replay || this.isHost || !this.cfg.canAdvance) {
+      throw new Error('resume requires a new member scheduler with canAdvance');
+    }
+    if (slot !== undefined && (!Number.isSafeInteger(slot) || slot < 0)) throw new RangeError('slot must be a non-negative safe integer');
+    const replay: Replay = new Replay(this.cfg, this.options.turnTicks, slot, {
+      send: m => {
+        if (this.replay === replay && !this.closed) this.hooks.send(this.host, m);
+      },
+      fail: reason => {
+        if (this.replay === replay) this.resumeFailed(reason);
+      },
+      begin: start => {
+        this.consumed = start;
+        this.recv = this.turn - 1;
+        this.startRunning(this.cfg.now());
+      },
+      history: t => this.addTurn(t, true),
+      live: m => {
+        this.members.clear();
+        for (const id of m.members) this.members.add(id);
+        for (const [id, seq] of m.seen) this.seen.set(id, seq);
+        this.seq = m.seq;
+        this.hooks.status();
+      },
+    });
+    this.replay = replay;
+    this.hooks.send(this.host, { k: 'resume', slot, snapshot: !!this.cfg.snapshot });
+  }
+
+  private resumeFailed(reason: ResumeFailure): void {
+    if (this.closed) return;
+    this.close();
+    this.hooks.resumeFailed?.(reason);
   }
 
   get isHost(): boolean {
@@ -328,7 +397,7 @@ export class Lockstep {
 
   /** Slots that can be advanced right now. */
   available(): number {
-    if (this.phase !== 'running' || this.closed) return 0;
+    if (this.phase !== 'running' || this.closed || this.cfg.canAdvance?.() === false) return 0;
     return Math.max(0, (this.recv + 1) * this.options.turnTicks - this.slot);
   }
 
@@ -336,7 +405,7 @@ export class Lockstep {
 
   /** A local command: the host puts it in the next turn; a member sends it to the host and keeps a copy. */
   submit(d: string): void {
-    if (this.closed || this.phase === 'over') return;
+    if (this.closed || this.recovering || this.phase === 'over') return;
     const s = ++this.seq;
     this.pending.push({ s, d });
     if (this.isHost && !this.mig) this.accept(this.self, s, d);
@@ -348,7 +417,7 @@ export class Lockstep {
     if (!this.available()) return null;
     const n = this.turn;
     const first = this.slot % this.options.turnTicks === 0;
-    this.slot++;
+    this.consumed++;
     return first ? this.turns.get(n)!.c.map(e => e[2]) : [];
   }
 
@@ -358,7 +427,7 @@ export class Lockstep {
     if (this.slot % tt !== 0) return null;
     const n = this.slot / tt - 1;
     if (this.isHost) this.setProgress(this.self, n);
-    else this.hooks.send(this.host, { k: 'at', n });
+    else if (!this.replay || this.replay.live) this.hooks.send(this.host, { k: 'at', n });
     return n;
   }
 
@@ -374,7 +443,11 @@ export class Lockstep {
 
   /** The game's checksum of its world at the end of turn n (an integer). */
   checksum(n: number, v: number): void {
-    if (this.isHost) this.addSum(n, this.self, v);
+    if (this.closed || (this.replay && !this.replay.live)) return;
+    if (this.isHost) {
+      this.addSum(n, this.self, v);
+      this.recovery.checkpoint(n, v);
+    }
     else this.hooks.send(this.host, { k: 'sum', n, v });
   }
 
@@ -411,6 +484,13 @@ export class Lockstep {
   /** Call every frame (or on a timer). */
   update(): void {
     if (this.closed) return;
+    // Awaiting a lease can exceed the freeze limit while the page keeps rendering normally.
+    if (this.cfg.canAdvance?.() === false) {
+      this.lastUpdate = this.cfg.now();
+      return;
+    }
+    if (this.replay && this.cfg.now() >= this.replay.until) return this.resumeFailed('timeout');
+    this.recovery.update(this.cfg.now());
     const o = this.options;
     const now = this.cfg.now();
     if (this.leaveIfOutOfTouch(now)) return;
@@ -429,7 +509,7 @@ export class Lockstep {
     }
     if (this.phase === 'over') return;
     if (this.isHost) this.hostUpdate(now);
-    else if (now - this.lastHost >= o.silentMs) {
+    else if (!this.replay && now - this.lastHost >= o.silentMs) {
       // The new host stays silent during migration: most likely only we lost the old host, which others still have
       if (this.migrating) return this.die('left');
       this.lastHost = now;
@@ -497,7 +577,7 @@ export class Lockstep {
     }
     // Too many beats behind (the page froze): do not send a burst, restart the beat from now
     if (now - this.beatAt > o.turnMs * 3) this.beatAt = now;
-    while (now >= this.beatAt) {
+    while (!this.closed && now >= this.beatAt) {
       this.broadcast();
       this.beatAt += o.turnMs;
     }
@@ -559,11 +639,15 @@ export class Lockstep {
 
   /** This peer's match is over (results screen): stop ordering and stop checking the host's silence. */
   finish(): void {
+    this.recovery.clear();
+    this.replay = undefined;
     this.phase = 'over';
     this.claim = null;
   }
 
   close(): void {
+    this.recovery.clear();
+    this.replay = undefined;
     this.closed = true;
   }
 
@@ -582,32 +666,61 @@ export class Lockstep {
   /** Send the next turn (command data beyond `turnBytes` waits for later turns). */
   private broadcast(): void {
     const { turnBytes, entryBytes } = this.options;
-    let bytes = 0, k = 0;
-    const size = (e: [number, number, string]): number => e[2].length + entryBytes;
-    while (k < this.inbox.length && (k === 0 || bytes + size(this.inbox[k]) <= turnBytes)) bytes += size(this.inbox[k++]);
-    const t: Turn = { n: this.nextTurn++, c: this.inbox.splice(0, k) };
-    if (this.drops.length) t.drop = this.drops.splice(0);
+    const t: Turn = { n: this.nextTurn, c: [] };
+    // Reserve the verdicts first. A system command carries sequence zero so that it cannot acknowledge
+    // the host's own earlier commands still waiting for room in the next turn.
+    let bytes = 0;
+    const system = (commands: string[]): void => {
+      for (const d of commands) {
+        t.c.push([this.self, 0, d]);
+        bytes += d.length + entryBytes;
+      }
+    };
+    if (this.drops.length) {
+      t.drop = this.drops.splice(0);
+      for (const [id, reason] of t.drop) system(this.cfg.dropCommands?.(id, reason) ?? []);
+    }
+    const ready = this.recovery.ready(this.options.lagTurns, this.options.checkTurns);
+    for (const [id] of ready) {
+      const commands = this.cfg.returnCommands?.(id) ?? [];
+      const size = commands.reduce((n, d) => n + d.length + entryBytes, 0);
+      if (size > turnBytes) {
+        this.recovery.fail(id, 'unavailable');
+        continue;
+      }
+      if (bytes + size > turnBytes) continue;
+      (t.returned ??= []).push(id);
+      system(commands);
+    }
+    let k = 0;
+    while (k < this.inbox.length) {
+      const size = this.inbox[k][2].length + entryBytes;
+      if ((k || t.c.length) && bytes + size > turnBytes) break;
+      bytes += size;
+      k++;
+    }
+    t.c = this.inbox.splice(0, k).concat(t.c);
     try {
       this.sendAll({ k: 'turn', t });
     } catch (e) {
-      // A failed send (for example over the connection layer's message limit) must not throw into the main loop;
-      // the turn is still recorded, members that missed it fall behind and are eventually dropped
       console.error('[lockstep] failed to send turn', e);
+      // Never confirm a seat on a turn that the other members may not have received.
+      if (t.returned) return this.die('left');
     }
+    this.nextTurn++;
     this.addTurn(t);
-  }
-
-  /** The game's system commands for a drop, sequenced as the host's own. */
-  private dropCommands(id: number, reason: DropReason): [number, number, string][] {
-    const cmds = this.cfg.dropCommands?.(id, reason) ?? [];
-    return cmds.map(d => [this.self, ++this.seq, d]);
+    for (const [id, transfer] of ready) {
+      if (!t.returned?.includes(id)) continue;
+      this.recovery.remove(id);
+      this.setProgress(id, transfer.done);
+      for (const [n, value] of transfer.sums) this.addSum(n, id, value);
+    }
   }
 
   /** Host: announce that `id` is dropped (in the next turn), with the game's drop commands in the same turn. */
   drop(id: number, reason: DropReason): void {
     if (!this.isHost || id === this.self || !this.members.has(id) || this.drops.some(d => d[0] === id)) return;
     this.drops.push([id, reason]);
-    this.inbox.push(...this.dropCommands(id, reason));
     this.hooks.send(id, { k: 'kicked', reason });
     this.mig?.left.delete(id);
   }
@@ -637,7 +750,7 @@ export class Lockstep {
   // ------------------------------------------------------------------ receiving turns
 
   /** Take a turn (in order only: with a gap it is not taken; the new host fills gaps during migration). */
-  private addTurn(t: Turn): void {
+  private addTurn(t: Turn, historical = false): void {
     if (t.n !== this.recv + 1) return;
     this.turns.set(t.n, t);
     this.recv = t.n;
@@ -647,6 +760,22 @@ export class Lockstep {
     for (const [from, s] of t.c) if ((this.seen.get(from) ?? 0) < s) this.seen.set(from, s);
     const mine = this.seen.get(this.self) ?? 0;
     if (this.pending.length && this.pending[0].s <= mine) this.pending = this.pending.filter(p => p.s > mine);
+    // Historical system commands still run, but old verdicts must never close a replacement link.
+    if (historical) return;
+    for (const id of Array.isArray(t.returned) ? t.returned : []) {
+      if (!this.cfg.members.includes(id) || this.members.has(id)) continue;
+      this.members.add(id);
+      if (this.mig && !this.mig.last.has(id)) {
+        // Only another reporter saw this return before the old host vanished. Include the newly discovered
+        // member in the same reporting deadline, even if its link has already gone.
+        this.mig.left.add(id);
+        this.hooks.send(id, { k: 'mig', last: this.recv });
+      }
+      this.unannounced.delete(id);
+      if (id === this.self) this.replay = undefined;
+      this.hooks.returned?.(id);
+      this.hooks.status();
+    }
     for (const [id, raw] of t.drop ?? []) {
       const reason = dropReason(raw);
       // Members already gone and awaiting announcement (old hosts removed earlier) are reported once too; members in
@@ -656,6 +785,8 @@ export class Lockstep {
         this.die(reason);
         return;
       }
+      this.mig?.left.delete(id);
+      this.mig?.last.delete(id);
       const member = this.members.delete(id);
       if (!member && !pending) continue;
       this.progress.delete(id);
@@ -670,7 +801,15 @@ export class Lockstep {
   receive(from: number, m: LockstepMsg): void {
     if (this.closed || typeof m !== 'object' || m === null) return;
     // A thawed host could answer queued messages with a broadcast; a member reads its queued verdict (kicked) first
-    if (this.isHost && this.leaveIfOutOfTouch(this.cfg.now())) return;
+    if (this.isHost && (this.cfg.canAdvance?.() === false || this.leaveIfOutOfTouch(this.cfg.now()))) return;
+    if (this.replay) {
+      if (from !== this.host) return;
+      if (!this.replay.live || m.k === 'failed') {
+        this.lastHost = this.cfg.now();
+        this.replay.receive(m as RecoveryMsg);
+        return;
+      }
+    }
     if (from === this.host) this.lastHost = this.cfg.now();
     if (this.claim && from === this.host && !this.isHost) {
       // Our host still talks: the claimant is the one that lost the old host
@@ -730,7 +869,22 @@ export class Lockstep {
   }
 
   private hostReceive(from: number, m: LockstepMsg): void {
-    if (!this.members.has(from)) return;
+    if (!this.members.has(from)) {
+      if (!this.cfg.canAdvance || !this.cfg.members.includes(from)) return;
+      switch (m.k) {
+        case 'resume':
+          if (this.phase !== 'running' || this.migrating) return this.recovery.fail(from, 'unavailable');
+          return this.recovery.start(from, m.slot, m.snapshot === true);
+        case 'pull': return this.recovery.pull(from, m.offset);
+        case 'more': return this.recovery.more(from, m.next);
+        case 'at': return this.recovery.progress(from, m.n);
+        case 'sum':
+          if (this.isCheckTurn(m.n)) this.recovery.sum(from, m.n, m.v, this.sums.get(m.n)?.get(this.self));
+          return;
+      }
+      return;
+    }
+    if (m.k === 'resume' && this.cfg.canAdvance) return this.recovery.fail(from, 'unavailable');
     switch (m.k) {
       case 'cmd':
         if (!Number.isInteger(m.s) || typeof m.d !== 'string') return;
@@ -778,6 +932,8 @@ export class Lockstep {
 
   /** The connection layer lost a member (host changes go through `hostChanged`): the host drops it, members await the verdict. */
   memberLost(id: number): void {
+    this.recovery.remove(id);
+    if (this.closed || this.replay) return;
     if (this.leaveIfOutOfTouch(this.cfg.now(), true)) return;
     if (this.isHost) {
       this.drop(id, 'left');
@@ -793,6 +949,7 @@ export class Lockstep {
   /** The connection layer's host changed (the old host is already removed from its member list). */
   hostChanged(id: number): void {
     if (this.closed || id === this.host) return;
+    if (this.replay) return this.resumeFailed('host-changed');
     if (this.leaveIfOutOfTouch(this.cfg.now(), true)) return;
     const old = this.host;
     this.host = id;
@@ -815,7 +972,7 @@ export class Lockstep {
       // Migration while loading: members may still be building their world (a phone can freeze for many seconds)
       // and cannot report; wait until the load deadline
       const wait = this.phase === 'loading' ? Math.max(o.migrateMs, this.loadUntil - now) : o.migrateMs;
-      this.mig = { left, asked: left.size, until: now + wait, last: new Map(), held: [], gone: new Map() };
+      this.mig = { left, asked: left.size, until: now + wait, last: new Map(), held: [], gone: new Set() };
       this.hostSince = now;
       this.reportedBy.clear();
       // Migration while loading: members say again whether they are ready when they report
@@ -827,9 +984,7 @@ export class Lockstep {
       for (const gone of this.unannounced) {
         if (this.drops.some(d => d[0] === gone)) continue;
         this.drops.push([gone, 'left']);
-        const cmds = this.dropCommands(gone, 'left');
-        this.mig.held.push(...cmds);
-        this.mig.gone.set(gone, cmds.map(e => e[1]));
+        this.mig.gone.add(gone);
       }
       this.setProgress(this.self, this.turn - 1);
       this.finishMigration();
@@ -858,10 +1013,9 @@ export class Lockstep {
     this.mig = null;
     // Drops already announced in old turns received during migration (no longer unannounced): withdraw the prepared
     // drop and its commands to avoid duplicates
-    for (const [id, seqs] of mg.gone) {
+    for (const id of mg.gone) {
       if (this.unannounced.has(id)) continue;
       this.drops = this.drops.filter(d => d[0] !== id);
-      if (seqs.length) mg.held = mg.held.filter(e => !(e[0] === this.self && seqs.includes(e[1])));
     }
     const keep = this.options.keepTurns;
     for (const [id, last] of mg.last) {
@@ -905,7 +1059,7 @@ export class Lockstep {
 
   private die(reason: SelfDropReason): void {
     if (this.closed) return;
-    this.closed = true;
+    this.close();
     this.hooks.selfDropped(reason);
   }
 }

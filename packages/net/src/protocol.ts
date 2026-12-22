@@ -40,8 +40,36 @@ export interface RoomInfo {
  */
 export type RefuseReason = 'no-hello' | 'no-room' | 'full' | 'playing' | 'password' | 'version' | 'rooms' | 'limits' | 'text';
 
+/** The service grants a lease on receipt. Clients count from sending, with a safety margin. */
+export const MATCH_LEASE_MS = 12_000;
+export const MATCH_MAX_SEATS = 12;
+
+export interface ResumeTicket {
+  match: string;
+  self: number;
+  token: string;
+}
+
+export type ResumeReason = 'expired' | 'duplicate' | 'version' | 'unavailable' | 'link' | 'timeout' | 'game' | 'cancelled';
+
+export type MatchRequest =
+  | { t: 'start-match'; self: number; ids: number[] }
+  | { t: 'bind-match' | 'resume-match'; ticket: ResumeTicket }
+  | { t: 'lease'; term: number; serial: number }
+  | { t: 'claim'; term: number; serial: number }
+  | { t: 'vacate' | 'activate'; id: number; peer?: string };
+
+export type MatchReply =
+  | { t: 'started'; tickets: ResumeTicket[] }
+  | { t: 'bound'; ticket: ResumeTicket; host: number; term: number }
+  | { t: 'returning'; peer: string; id: number }
+  | { t: 'resuming'; peer: string; host: number; term: number }
+  | { t: 'authority'; host: number; term: number; serial: number }
+  | { t: 'match-error'; reason: ResumeReason };
+
 /** Client → service. */
 export type ClientMsg =
+  | MatchRequest
   | { t: 'hello'; version: string }
   | { t: 'host'; name: string; hostName: string; max: number; password?: string }
   /**
@@ -57,6 +85,7 @@ export type ClientMsg =
 
 /** Service → client. */
 export type ServerMsg =
+  | MatchReply
   | { t: 'hosted'; room: string; code: string }
   | { t: 'rooms'; list: RoomInfo[] }
   | { t: 'peer'; peer: string }

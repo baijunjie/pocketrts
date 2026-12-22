@@ -14,7 +14,7 @@ A game always needs the service and `@pocketrts/net`. It adds `@pocketrts/lockst
 
 ## When to use lockstep
 
-Use `@pocketrts/lockstep` only when **every peer runs the same deterministic simulation and only commands are exchanged**: bit-identical results from the same commands (no `Math.random` without a shared seed, no wall-clock reads, deterministic iteration order, carefully controlled floating point). In return bandwidth stays tiny whatever the size of the world. The price: the match runs at the pace of the slowest device, commands take effect about 0.2 s after they are issued, and a dropped peer cannot come back.
+Use `@pocketrts/lockstep` only when **every peer runs the same deterministic simulation and only commands are exchanged**: bit-identical results from the same commands (no `Math.random` without a shared seed, no wall-clock reads, deterministic iteration order, carefully controlled floating point). In return bandwidth stays tiny whatever the size of the world. The price: the match runs at the pace of the slowest device, commands take effect about 0.2 s after they are issued, and a dropped peer needs a resumable match to come back.
 
 For everything else (turn-based games, card games, lobbies, menus, anything where one peer can own the state) use `HostState`: the host holds the whole state, members send requests, the host applies them and broadcasts the result. Most games use `HostState` for the room and lockstep for the match, as the demo does.
 
@@ -74,6 +74,60 @@ Flush with `stopOnPause` false in a match (see `docs/product/netplay-overview.md
 
 Run the demos to see it all: [the netplay demo README](../../apps/netplay-demo/README.md#run) (two commands, with the signaling service) and [the lockstep demo README](../../apps/lockstep-demo/README.md#run) (one page, no server).
 
+## Opting into match recovery
+
+Use a service with private match support, net 0.5, lockstep 0.3 and the same game build on every peer. Ordinary `enterMatch()` remains available for games that disconnect signaling during play. In a resumable match each player keeps a signaling socket open. The host renews a lease every four seconds, regardless of simulation speed. This costs additional signaling requests and wakes the Worker. No simulation data goes there.
+
+1. Before starting, keep the original roster, seed, rules and build id. Open the game channel synchronously on every peer. Buffer its messages until the scheduler exists. Call `const ticket = await session.enterResumableMatch()` **instead of** `enterMatch()` on every peer. On failure the session closes. Persist only this player's ticket with the setup needed to rebuild the match, in storage appropriate for a bearer credential. Never put it in a URL, log or public room state. Clear it on deliberate exit or match end.
+2. Wire the scheduler to the session. Both the initial session and a replacement use the same hooks. The game supplies the codec, command validation, snapshot provider and a single teardown path that stops the old scheduler, closes the channel and leaves the old session. Handle duplicate close notifications idempotently.
+
+```ts
+function schedule(session: RoomSession, ch: Channel, originalIds: number[], game: Game) {
+  const ls = new Lockstep({
+    self: session.self, host: session.host, members: originalIds,
+    now: () => performance.now(), canAdvance: () => session.canAdvance(),
+    authorize: (id, data) => game.mayIssue(id, data),
+    dropCommands: id => game.takeover(id),
+    returnCommands: id => game.giveBack(id),
+    snapshot: game.snapshot, // optional
+  }, {
+    send: (to, msg) => ch.send(to, msg),
+    dropHost: () => session.drop(session.host),
+    dropped: id => session.drop(id),
+    returned: id => session.confirmReturn(id),
+    selfDropped: reason => game.disconnected(reason),
+    resumeFailed: reason => game.recoveryFailed(reason),
+    status: () => game.renderStatus(),
+  });
+  ch.onMember = (id, joined) => {
+    if (!joined && id !== ls.host) ls.memberLost(id);
+  };
+  ch.onHost = id => ls.hostChanged(id);
+  ch.onMessage = (from, msg) => ls.receive(from, msg as LockstepMsg);
+  ch.onClosed = reason => { ls.close(); game.disconnected(reason); };
+  return ls;
+}
+```
+
+3. Initially call `ls.ready()` after loading. Keep calling `ls.update()` during elections too. The old host must stop if its lease expires, even when playing alone. A member waits for the service to name the successor. Never elect a local replacement on a timer. A peer that loses signaling closes and needs a fresh connection. If every private socket disappears, the service forgets the match.
+4. On involuntary disconnection, stop issuing commands, preserve the world if possible and record its **next slot**. `ls.slot` counts slots already taken. With a worker, flush and await all outstanding steps first or take the slot from the worker itself. Preserve paused steps as well. Discard unsent input and any queued messages from the old session. If state is uncertain, request a full snapshot.
+
+```ts
+const replacement = await resumeMatch(browserRoomDeps(config), ticket, abort.signal);
+const ch = channels(replacement).channel('lockstep');
+const ls = schedule(replacement, ch, originalIds, game);
+ls.resume(retainedSlot); // undefined on refresh, instead of ready()
+```
+
+5. Continue normal steps, including asynchronous checkpoints, while `ls.recovering`. Block local input until the host has checked a live checksum and the ordered return arrives. The system commands in the turn transfer control in simulation time. The `returned` notification is for membership, so never change simulation state directly in it. A reconnected transport alone does not authorize commands or host succession. Keep the combined system commands small enough to fit a single turn including JSON overhead.
+6. On `ResumeError`, stop for `expired`, `version`, `game` or `cancelled`. A previous socket may briefly occupy the seat (`duplicate`), or an election may be in progress (`unavailable`). Retry transient failures with bounded backoff and fresh dependencies. A permanent direct-link failure may require TURN. On `resumeFailed`, tear down the attempt. After `history` or `desync` try an explicit snapshot if supported. Discard a partially restored world before retrying. Abort any pending operations from an older attempt before starting a new one.
+
+### Full simulation snapshots
+
+Implement `snapshot.save()` on every possible host. Return `{ slot, data: Uint8Array }` from the same simulation boundary, synchronously or via a promise. Capture the bytes before handing control back to the simulation. Implement `snapshot.restore(data, slot)` so it resolves only when the world can execute that exact next slot. Check the build, schema, match identity, lengths and allocation limits before loading untrusted bytes, including a bound on decompressed size. The transfer accepts 1 byte through 32 MiB and has a 60-second deadline. Keep enough turns for capture, transmission and restore. A slow transfer can outlive the history window.
+
+Save the authoritative world including randomness, timers, order queues, AI state and every future-affecting cache. The rendering replica from `@pocketrts/sync` can omit these. With grid 0.15, include `FlowFields.save()` and `exportMarchMemory(march)` alongside ordinary march data. Restore the original layers and options, call `fields.restore(snapshot)`, rebind live field references by key from `fields.fields`, and call `restoreMarchMemory` on each restored march. Preserve typed arrays, non-finite values and shared references where they affect simulation. A plain JSON round trip loses these.
+
 ## Configuration and versions
 
 - `NetConfig` is `{ signalUrl, game, version, iceServers?, getSignalTicket? }`. The packages read no environment variables; your game passes the values.
@@ -91,6 +145,8 @@ The packages contain no user-facing text. Every failure is a string code, and th
 | `JoinReason` | `JoinError.reason` from `createRoom` / `joinRoom`. `JoinError.member` names the unreachable member for `link`. |
 | `SignalReason` | `RefusedError.reason` from `SignalClient.host()` / `join()` (a subset of `JoinReason`). |
 | `CloseReason` | `RoomSession.onClosed` / `Channel.onClosed`: `left` (you called `leave()`) or `link` (you lost the room). |
+| `ResumeReason` | `ResumeError.reason` when starting or rejoining a private match. |
+| `ResumeFailure` | Lockstep `resumeFailed(reason)` during recovery. |
 | `DropReason`, `SelfDropReason` | Lockstep `dropped(id, reason)` and `selfDropped(reason)`. |
 
 The meaning of every code is in `docs/product/netplay-rooms.md` ("Reason codes") and `docs/product/netplay-lockstep.md` ("Reason codes"). Three cases surprise people:
@@ -112,7 +168,7 @@ Removing a game from the registry makes its clients fail with `game` and stop re
 
 ## Design choices
 
-- **Matchmaking only, no relay.** The service never carries game data, which keeps it within the free Cloudflare plan: each game's lobby is one hibernating Durable Object, heartbeats are answered without waking it, and members disconnect from it when the match starts.
+- **Signaling without a game relay.** The service never carries game data. Each game uses one hibernating Durable Object. Plain heartbeats are answered without waking it. Resumable matches also use lease and seat messages.
 - **STUN only, no TURN.** Devices behind symmetric NAT, some mobile networks and some corporate networks cannot link. A game that runs its own TURN server can pass it in `NetConfig.iceServers`.
 - **Full mesh.** Every member links to every other member (28 links for 8 players), so rooms stay small and any member can become host.
 - **Different versions never share a room.** This is what makes lockstep safe and saves every game from protocol negotiation.
@@ -124,7 +180,7 @@ Read `docs/product/netplay-overview.md` ("Trust model", "Known limits") before d
 
 - Members trust each other: validate every message (`reduce`, `isState`, lockstep `authorize`, your own handlers). The host's word wins.
 - A room is protected only by knowing its code or id and the optional password, and every member can read the password.
-- No reconnect, no joining mid-match, and some networks cannot connect at all.
+- Only original members can reconnect in a resumable match. Some networks cannot connect at all.
 - The room code changes whenever the room is registered again, and only the host knows it.
 
 The exact behaviour of the service, the room session, `HostState` and the scheduler, with every default and limit, is in `docs/product/netplay-signaling.md`, `docs/product/netplay-rooms.md` and `docs/product/netplay-lockstep.md`.

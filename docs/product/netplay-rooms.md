@@ -71,12 +71,22 @@ Join timings:
 
 - A session starts in the **room phase**: the room is listed (state `lobby`) and accepts joins. Every member stays connected to the signaling service, so that any of them can register the room if it becomes host.
 - `enterMatch()` switches to the **match phase**: joins in progress are refused with `playing`, the host reports the room as `playing`, and every member disconnects from the signaling service, so the room leaves the list. Existing links are unaffected. Every peer calls it, typically when shared room state says the match has started.
+- `enterResumableMatch()` starts a private match with signaling connected (see "Resumable matches").
 - In the match phase the heartbeat timeout is relaxed and broken links between members remove nobody by themselves (see "Link loss and heartbeat").
-- `backToRoom(signal)` returns to the room phase with a new signaling client (the old one was closed by `enterMatch`). The host registers the room again, so it gets a new code; other members keep the client in case they become host. The peer tells the other members it is back; until they hear it, they keep judging its link by the match-phase timeout (see "Link loss and heartbeat"). Links between members that broke during the match are then ruled by the room-phase rule: members that go back report them to the host, which holds reports received while it is still in the match. When the host goes back it first removes the members whose links to it are down (a host that took over during the match can have such members), then rules on the held reports.
+- `backToRoom(signal)` returns to the room phase with a new signaling client and closes the old signaling client. In a resumable match this ends private participation. If `canAdvance()` is false, both clients close and the session ends with `link`. The host registers the room again, so it gets a new code; other members keep the client in case they become host. The peer tells the other members it is back; until they hear it, they keep judging its link by the match-phase timeout (see "Link loss and heartbeat"). Links between members that broke during the match are then ruled by the room-phase rule: members that go back report them to the host, which holds reports received while it is still in the match. When the host goes back it first removes the members whose links to it are down (a host that took over during the match can have such members), then rules on the held reports.
+
+## Resumable matches
+
+Every original member calls `enterResumableMatch()` in the room phase. The session stops accepting joins and keeps its signaling connection. The promise resolves with this member’s private `ResumeTicket` after the service registers the host or binds the member. Each peer has 15 seconds to complete this step. Failure closes that session and rejects with `ResumeError`, including when the room is already waiting for an unreachable successor. The service rules are in `docs/product/netplay-signaling.md` "Private matches".
+
+`resumeMatch(deps, ticket, abortSignal?)` uses fresh dependencies and resolves with a new session in the match phase. The host checks the original roster and restores the member’s id and name. The returning peer rebuilds direct links to the host and every other member. Existing peers receive `onMember(id, true)` when the links are ready. The attempt has an overall limit of `JOIN_MS` plus 90 seconds (135 seconds), including signaling. Aborting the pending request or failing closes the supplied signaling client and rejects with `ResumeError`. After resolution use `leave()` to close the new session.
+
+The game must restore the simulation separately. Only the host’s `confirmReturn(id)` makes the returning member eligible to succeed it. With lockstep this follows the ordered `returned(id)` notification (see `docs/product/netplay-lockstep.md` "Recovering a match"). Removing the connection frees the seat. A closed session stays closed.
 
 ## Host election and migration
 
-- When the host leaves or its link is lost, the remaining member with the **smallest id** (the **successor**) becomes host. Every peer reaches the same conclusion on its own; `onHost(id)` reports the change.
+- **Resumable match.** The service decides who succeeds the host. The host requests renewal every 4 seconds and stops advancing 10 seconds after sending the last request for which it holds a grant, even when alone. A member that loses the host claims authority and waits up to 17 seconds for a decision. `canAdvance()` is false while awaiting initial approval, during a claim, after local lease expiry or once closed. Keep checking it before advancing the simulation. A new term triggers `onHost(id)` if this peer is elected or has an open link to the elected host. Loss of signaling, a rejected claim, expiry without renewal or an unreachable elected host ends the session with `link`.
+- **Room or ordinary match.** When the host leaves or its link is lost, the remaining member with the **smallest id** (the **successor**) becomes host. Every peer reaches the same conclusion on its own; `onHost(id)` reports the change.
 - Joins the old host had not completed are void.
 - **Room phase:** the new host removes members whose links to it broke while the old host was still ruling, and registers the room again with the service under its own name as host name, keeping the room name, `max` and password: the room gets a new id and a new code (see "Room code and registration").
 - **Room phase, broken links not yet ruled:** reports of broken links between members (see "Link loss and heartbeat") that the old host had not ruled on when it left are not lost. After the host change every member reports each link it still has marked down to the new host, and the new host also rules on reports that reached it before it took over. The rule is the same: the larger id is removed and announced.
@@ -87,24 +97,24 @@ Join timings:
   - It leaves with `onClosed('link')` when it has no open link left; when the successor is alive and took over (the successor removes it, since their link is down, and the others follow); or when about 30 s pass without an answer.
   - Calling `enterMatch()` while waiting applies the match-phase rule: the successor becomes host at once.
   - Under a genuine partition, where some members cannot reach the successor but can reach each other, those members continue as a separate room with their own host and member list; its host registers it with the service as a room of its own.
-- **Match phase:** the smallest id becomes host even if this peer cannot reach it; the game's scheduler (for example `@pocketrts/lockstep`) sorts out who is still in the match. The room is not registered again. A member that takes over during the match keeps the broken-link reports that reached it before it took over and holds them, like those it receives as host, until it goes back to the room (see "Room phase and match phase").
+- **Ordinary match:** the smallest id becomes host even if this peer cannot reach it; the game's scheduler (for example `@pocketrts/lockstep`) sorts out who is still in the match. The room is not registered again. A member that takes over during the match keeps the broken-link reports that reached it before it took over and holds them, like those it receives as host, until it goes back to the room (see "Room phase and match phase").
 - **Mixed package versions:** peers running `@pocketrts/net` 0.1.0, 0.2.0 and 0.3.0 can share a room. 0.3.0 adds one message between members (a peer saying it went back to the room, see "Link loss and heartbeat"), which older peers ignore; the other messages are the same. A 0.1.0 peer whose link to the successor is down leaves with `link` at once instead of waiting, and a 0.1.0 peer answers a waiting member's question only when it is host.
 
 ## Link loss and heartbeat
 
 - Every member sends a heartbeat to every other member each second (`PING_MS`). A link counts as lost when nothing has arrived on it for 5 heartbeats under the room-phase timeout (`PING_MISSES`, 5 s) or 10 under the match-phase timeout (`PLAY_PING_MISSES`, 10 s). The match-phase timeout applies to every link while this peer is in the match phase, and, once this peer is back in the room, to the links of peers still in the match (see the next item); otherwise the room-phase timeout applies. `setLinkTimeout(ms)` overrides both (for example while a game freezes the page to build its world); `setLinkTimeout(null)` restores the defaults. After the page itself was frozen, timeouts are not judged until queued messages have arrived.
-- **Peers still in the match.** When this peer calls `enterMatch()`, it counts every peer it knows as in the match. A peer that calls `backToRoom()` tells every member it has an open link to that it is back, and from then on they judge its link by the room-phase timeout again. So members that go back first do not take a host that is still on its results screen (or whose page stalls before it goes back) for gone after 5 s, and a host that really vanished during the match is replaced about 10 s after it went silent.
+- **Peers still in the match.** When this peer starts either kind of match, it counts every peer it knows as in the match. A peer that calls `backToRoom()` tells every member it has an open link to that it is back, and from then on they judge its link by the room-phase timeout again. So members that go back first do not take a host that is still on its results screen (or whose page stalls before it goes back) for gone after 5 s, and a host that really vanished in an ordinary match is replaced about 10 s after it went silent.
   - A peer running `@pocketrts/net` 0.2.0 or earlier never says it is back, so a 0.3.0 peer judges its link by the match-phase timeout for the rest of that room phase.
   - A member that joins while the host is already back in the room but another member is still in the match does not count that member as in the match, and judges its link by the room-phase timeout.
 - **Room phase.** The host rules the member list, so every member list agrees:
   - A broken link between two members removes neither by itself. Both report it to the host, which removes the one that joined later (the larger id) and announces it to everybody; the removed member's session closes with `link`. If the host changes before ruling, the new host rules (see "Host election and migration").
   - When the host loses a member (link, heartbeat, or the member left), it announces the removal to the others.
   - A member that has no open link left while others are still listed has lost the room and closes with `link`. So does a member that loses the host while all its other links are already down.
-- **Match phase.** A broken link between members removes nobody: the game decides and calls `drop(id)`. A lost link to the host migrates as usual. A member is never closed for being isolated; the game's scheduler decides.
+- **Match phase.** A broken link between members removes nobody: the game decides and calls `drop(id)`. A lost link to the host starts the applicable election (see "Host election and migration"). In an ordinary match the game’s scheduler decides whether an isolated peer leaves.
 - `drop(id)` closes the link to a member and removes it from the member list; dropping the host migrates. Dropping yourself is ignored.
 - `leave()` says goodbye to every member (they remove this member at once), closes every link and the signaling client, and fires `onClosed('left')`.
 - **Closing a browser link** (`rtcLinkFactory`, for example on `drop` or `leave`): the link first lets its data channel's send buffer drain, for at most 1 s, so a message sent to that member just before (such as a verdict telling it why it is dropped) is not lost. Once a link is closed, nothing more is sent on it, and nothing arriving on it is delivered or reported.
-- `onClosed` fires once. There is no reconnect: a closed session cannot be resumed.
+- `onClosed` fires once. Recovery always creates a fresh session.
 
 ## Room code and registration
 
@@ -119,7 +129,7 @@ Join timings:
 - `onCode` does not fire for the code `createRoom` resolves with; that code is in `session.code` when `createRoom` resolves. A member that becomes host already has `code` `null`, so its first `onCode` is the new code. When the code is lost through a failed registration, `onCode(null)` fires before the matching `onRegisterFailed`.
 - After a host change or `backToRoom`, `code` is `null` until a new registration succeeds; after the host's signaling connection drops, it keeps the old code until the signaling client's own re-registration is answered (a new code, or `null` on a refusal) or the signaling client reports `game`. Meanwhile the room is unlisted; the session itself keeps working.
 - A failed registration (after a host change, after `backToRoom`, or the signaling client's own registration after it reconnected) fires `onRegisterFailed(reason)` on the host with the signaling client's reason: an explicit refusal such as `rooms` (the network already has as many rooms as the game allows), or `timeout` / `disconnected`. When the signaling client reports `game` in the room phase, whether the room was registered or a registration was still under way, the room is unlisted, `session.code` becomes `null` (`onCode(null)`) and then `onRegisterFailed('game')` fires once; members, and a host in a match, report nothing (a member that later becomes host reports `game` when its own registration fails). It fires on the first failure and again only when the reason changes; once a retry succeeds `onCode(code)` fires with the new code, and a later failure starts over.
-- The registration is retried every 5 s (`REGISTER_RETRY_MS`) while this peer is host in the room phase, refusals included (they can clear up as other rooms close). When the signaling client is offline and still remembers the room, it registers the room itself on reconnecting instead. A newer request and a closed signaling client are not retried; neither are `game`, `limits` and `text` (the new host's name is empty or too long), which cannot clear up (they are still reported through `onRegisterFailed`). The retry timer stops on `enterMatch()`, `leave()` and when the session closes.
+- The registration is retried every 5 s (`REGISTER_RETRY_MS`) while this peer is host in the room phase, refusals included (they can clear up as other rooms close). When the signaling client is offline and still remembers the room, it registers the room itself on reconnecting instead. A newer request and a closed signaling client are not retried; neither are `game`, `limits` and `text` (the new host's name is empty or too long), which cannot clear up (they are still reported through `onRegisterFailed`). The retry timer stops when either kind of match starts, on `leave()` and when the session closes.
 
 ## Occupancy
 
@@ -195,6 +205,21 @@ Join timings:
 
 `RefusedError.reason` from `SignalClient.host()` / `join()`: the service's refusal reasons (see `docs/product/netplay-signaling.md` "Refusal reasons") plus `disconnected`, `timeout` and `game`, with the meanings above. Every `SignalReason` is also a `JoinReason`.
 
+### ResumeReason
+
+`ResumeError.reason` reports a failed `enterResumableMatch` or `resumeMatch` attempt.
+
+| Code | Meaning |
+|------|---------|
+| `expired` | The match or seat no longer exists, or the credential is invalid or used for the wrong operation. |
+| `duplicate` | Another signaling connection still occupies this seat. |
+| `version` | The build version differs from the match’s. |
+| `unavailable` | The session, roster or signaling state does not permit the request, or no current host can accept a return. |
+| `link` | The returning peer could not complete the direct connections. |
+| `timeout` | The attempt exceeded its deadline or a grant arrived too late. |
+| `game` | The signaling client reports the game unavailable. |
+| `cancelled` | The caller aborted the pending attempt or the session stopped during setup. |
+
 ### CloseReason
 
 `RoomSession.onClosed(reason)` / `Channel.onClosed(reason)`:
@@ -202,4 +227,4 @@ Join timings:
 | Code | Meaning |
 |------|---------|
 | `left` | This peer called `leave()`. |
-| `link` | This peer lost the room in the room phase: all its links broke; the successor of a departed host was unreachable and either took over and removed this peer or nothing settled the wait within about 30 s; or the host removed it after a broken link. |
+| `link` | A resumable session lost signaling or authority (see "Host election and migration"), or this peer lost the room. In the room phase this happens when all links break, the host removes this peer after a broken link, or an unreachable successor takes over and removes it or remains unresolved for about 30 seconds. |
