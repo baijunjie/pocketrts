@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/determinism",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Deterministic building blocks for lockstep games: cross-engine math, seeded randomness and noise, state checksums, a binary codec and a source check",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
@@ -20,7 +20,17 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./environment": {
+      "@pocketrts/source": "./src/environment.ts",
+      "types": "./dist/environment.d.ts",
+      "import": "./dist/environment.js"
+    },
     "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "environment": ["./dist/environment.d.ts"]
+    }
   },
   "files": ["dist", "LICENSE"],
   "publishConfig": {

@@ -1,17 +1,15 @@
 # Input: gesture recognition (@pocketrts/input)
 
-`@pocketrts/input` is a public npm package (ES module, TypeScript types included) of input handling for real-time strategy games, pure logic with no runtime dependencies. Its main entry point has no DOM access. It holds:
+`@pocketrts/input` is an ES module with TypeScript types and no runtime dependencies. Its main entry recognizes taps, drags and two-pointer pinches and handles layouts, pointer routing, input kind and camera control without DOM access. See `docs/product/input-camera.md` "Camera controller" and "Browser adapter" for the camera and its optional wiring at `@pocketrts/input/browser`.
 
-- the gesture recognizer, described here: a tap, a single-pointer drag (for a selection box) and a two-pointer pinch that scales, rotates and pans at once, recognized from pointer ids and positions;
-- layouts, pointer routing and the input kind, described here (see "Layouts, pointer routing and input kind");
-- camera control (`CameraController`, its helpers and the browser adapter at the `@pocketrts/input/browser` entry point), described in `docs/product/input-camera.md`.
+Separate entry points handle minimap gestures and HUD buttons. See `docs/product/input-minimap.md` "Actions" and `docs/product/input-hud.md` "Pointer capture".
 
 ## What stays in the game
 
 - The game forwards pointer events to the recognizer — `down`, `move` and `up` with the pointer's id and position, and `cancel` when the system takes the pointers away — and decides which pointers reach it (touches only, or the mouse's primary button too); `usesGestures` gives a default (see "Layouts and pointer routing").
 - Coordinates are whatever the game passes (canvas pixels, usually); the recognizer never converts them, and every callback reports positions in the same coordinates. `tapSlop` and `minPinchSpan` are in those units too. When the pinches go to a `CameraController`, they must be the camera rig's screen coordinates (see `docs/product/input-camera.md`, "Camera rig").
 - What a gesture means stays in the game: projecting a position onto the world, which units a box selects, whether a tap on the ground moves or attack-moves, and dragged cards. A pinch can be passed straight to a `CameraController` (see `docs/product/input-camera.md`, "Finger pinches").
-- What counts as a touch-first device, the layout setting and the on-screen controls themselves (drawing a joystick, placing buttons) stay in the game; the package resolves the layout from them and reads a joystick (see `docs/product/input-camera.md`, "Joystick reading").
+- The game decides what counts as a touch-first device, chooses the layout setting and places and draws the controls. The package resolves the layout, reads a joystick (see `docs/product/input-camera.md` "Joystick reading") and fits controls to the safe area (see `docs/product/input-hud.md` "Safe area and scale").
 
 ## Gesture recognizer
 

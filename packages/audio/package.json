@@ -1,0 +1,35 @@
+{
+  "name": "@pocketrts/audio",
+  "version": "0.1.0",
+  "description": "Spatial mixing, cue coalescing and voice allocation for games, independent of the audio backend",
+  "license": "MIT",
+  "author": "BaiJunjie <bjj19851010@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baijunjie/pocketrts.git",
+    "directory": "packages/audio"
+  },
+  "keywords": ["audio", "spatial", "mixing", "rts", "game"],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "@pocketrts/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "LICENSE"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --maxWorkers=2",
+    "prepack": "pnpm run build"
+  }
+}

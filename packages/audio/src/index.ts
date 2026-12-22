@@ -1,0 +1,128 @@
+/** World coordinates. The listener's right axis defaults to positive x. */
+export interface Listener {
+  x: number;
+  y: number;
+  radius: number;
+  right?: { x: number; y: number };
+}
+
+export interface Cue<T> {
+  /** Events sharing a key compete for one start per frame and share a cooldown. */
+  key: string;
+  sound: T;
+  /** Omit for a centered, distance-independent sound. */
+  at?: { x: number; y: number };
+  /** Defaults to 1. */
+  gain?: number;
+  /** Higher wins, then louder. Defaults to 0. */
+  priority?: number;
+  /** Milliseconds after scheduling a start, even if playback fails. Defaults to zero. */
+  cooldownMs?: number;
+}
+
+export interface Voice<T> {
+  id: number;
+  key: string;
+  sound: T;
+  gain: number;
+  pan: number;
+  priority: number;
+  /** Audible events combined into this start. */
+  count: number;
+}
+
+export interface Mix<T> {
+  /** Stop these voice ids before starting new sounds. */
+  stop: number[];
+  start: Voice<T>[];
+}
+
+function compare(a: Voice<unknown>, b: Voice<unknown>): number {
+  return b.priority - a.priority || b.gain - a.gain;
+}
+
+function spatial(listener: Listener, at: { x: number; y: number }): { gain: number; pan: number } {
+  const x = at.x - listener.x, y = at.y - listener.y;
+  const right = listener.right ?? { x: 1, y: 0 };
+  const length = Math.hypot(right.x, right.y);
+  if (!(length > 0 && Number.isFinite(length))) throw new RangeError('right must be finite and nonzero');
+  const pan = (x * right.x + y * right.y) / length / listener.radius;
+  return { gain: Math.max(0, 1 - Math.hypot(x, y) / listener.radius), pan: Math.max(-1, Math.min(1, pan)) };
+}
+
+/**
+ * Backend-independent one-shot scheduler. Use one instance per listener and a monotonic millisecond clock.
+ * Submit only audible game information. The caller connects starts and stops to the playback engine.
+ */
+export class VoiceMixer<T> {
+  private readonly active = new Map<number, Voice<T>>();
+  private readonly ready = new Map<string, number>();
+  private nextId = 1;
+
+  constructor(readonly capacity: number) {
+    if (!Number.isSafeInteger(capacity) || capacity < 1) throw new RangeError('capacity must be a positive integer');
+  }
+
+  /** Call when playback ends or fails. Late callbacks for stolen voices are harmless. */
+  ended(id: number): void {
+    this.active.delete(id);
+  }
+
+  /** Release every voice and clear cooldowns, e.g. on scene change. Voice ids stay unique. */
+  clear(): number[] {
+    const ids = [...this.active.keys()];
+    this.active.clear();
+    this.ready.clear();
+    return ids;
+  }
+
+  /** Combine matching keys at their gain-weighted pan, retaining the strongest event's sound, gain and cooldown. */
+  mix(nowMs: number, listener: Listener, events: Iterable<Cue<T>>): Mix<T> {
+    if (!Number.isFinite(nowMs)) throw new RangeError('nowMs must be finite');
+    if (!(listener.radius > 0 && Number.isFinite(listener.radius))) throw new RangeError('radius must be positive and finite');
+    for (const [key, time] of this.ready) if (time <= nowMs) this.ready.delete(key);
+    const groups = new Map<string, { voice: Voice<T>; weight: number; cooldown: number }>();
+    for (const event of events) {
+      const { key, sound, priority = 0, cooldownMs = 0, gain = 1 } = event;
+      if (this.ready.has(key)) continue;
+      if (![gain, cooldownMs, priority].every(Number.isFinite) || gain < 0 || cooldownMs < 0) {
+        throw new RangeError('priority must be finite and gain and cooldownMs finite and nonnegative');
+      }
+      const position = event.at ? spatial(listener, event.at) : { gain: 1, pan: 0 };
+      const volume = gain * position.gain;
+      if (!(volume > 0)) continue;
+      const voice = { id: 0, key, sound, gain: volume, pan: position.pan, priority, count: 1 };
+      const group = groups.get(key);
+      if (!group) {
+        groups.set(key, { voice, weight: volume, cooldown: cooldownMs });
+        continue;
+      }
+      group.weight += volume;
+      const pan = group.voice.pan + (voice.pan - group.voice.pan) * (volume / group.weight);
+      const count = group.voice.count + 1;
+      if (compare(voice, group.voice) < 0) {
+        group.voice = voice;
+        group.cooldown = cooldownMs;
+      }
+      group.voice.pan = pan;
+      group.voice.count = count;
+    }
+    // Existing voices win ties. Allocate only after ranking the complete frame to avoid starting a stolen voice.
+    const candidates = [...this.active.values(), ...Array.from(groups.values(), g => g.voice)];
+    const ranked = candidates.sort(compare);
+    const mix: Mix<T> = { stop: [], start: [] };
+    for (let i = this.capacity; i < ranked.length; i++) {
+      const id = ranked[i].id;
+      if (id && this.active.delete(id)) mix.stop.push(id);
+    }
+    for (const voice of ranked.slice(0, this.capacity)) {
+      if (voice.id) continue;
+      voice.id = this.nextId++;
+      this.active.set(voice.id, { ...voice });
+      mix.start.push(voice);
+      const cooldown = groups.get(voice.key)!.cooldown;
+      if (cooldown) this.ready.set(voice.key, nowMs + cooldown);
+    }
+    return mix;
+  }
+}

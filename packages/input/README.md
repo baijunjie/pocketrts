@@ -93,6 +93,13 @@ window.addEventListener('blur', () => gestures.cancel());
 | `CombatPings`, `CombatPing` | Filter, space and expire combat alerts per side. |
 | `minimapGestures` | Turn taps and drags into locate or order events in world coordinates. |
 
+## Touch controls (`@pocketrts/input/hud`)
+
+| Export | Role |
+|--------|------|
+| `HudLayout`, `Size`, `Insets` | Fit the HUD inside the screen's safe area and convert between screen and logical coordinates. |
+| `HudButtons`, `HudButton`, `HudAction` | Track each pointer captured by a button and report taps and holds separately from battlefield gestures. |
+
 ## Camera control
 
 ### Concepts

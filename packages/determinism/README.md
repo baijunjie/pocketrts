@@ -35,6 +35,13 @@ A lockstep game sends only commands; each peer runs the simulation itself, and t
 | `ByteWriter`, `ByteReader` | `byte`, `uint` (LEB128 varint up to 2³² − 1), `float` (little-endian float32), `list(values, max)`, `bytes`; the reader has `end`. Bad input throws `RangeError`. |
 | `findNondeterminism(source)`, `Nondeterminism`, `NondeterminismRule` | Line-based check for engine-dependent `Math` functions, `**` with an exponent other than 2, aliasing or passing `Math` around, `Math.random` / `crypto.getRandomValues`, `Date` / `performance.now`. Returns `{ line, rule, message, text }[]`. |
 
+### Environment (`@pocketrts/determinism/environment`)
+
+| Export | Role |
+|--------|------|
+| `daylight`, `LightKey` | Sample a repeating light curve defined by the game at any simulation tick. |
+| `weather`, `WeatherSample` | Reconstruct seeded weather and the blend between successive conditions directly from a tick. |
+
 ## Usage
 
 Checksum a world for lockstep (for example as the value passed to `Lockstep.checksum` of `@pocketrts/lockstep`):

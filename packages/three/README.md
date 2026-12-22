@@ -19,7 +19,7 @@ ES module, TypeScript types included. `three` is a peer dependency: versions 0.1
 - **Team colors.** Parts modeled for team colors (in white or grey) are multiplied by each instance's `tint`. All teams share one batch.
 - **Levels of detail.** Source vertices may carry `LOD_ATTRIBUTE` (`_lod`): the coarsest level that still draws them. Baking sorts triangles coarsest first, so level k draws a prefix of the index and all levels share one vertex buffer and texture. `lodLevel` picks a unit's level from its screen height with hysteresis.
 - **Your materials.** A batch takes a material you made (Lambert, Phong, Standard, Physical, Toon, Basic…) with your parameters, uniforms and `onBeforeCompile`. It patches the vertex shader to place and skin the unit, then runs your hook, which sees the patched code. Two scenes that need different looks (a battlefield under fog, a portrait with its own lights) each use their own batch and material; batches share nothing but the model's read-only data, so drawing one scene never changes another.
-- **What stays in the game:** the models and which clip plays when, the mapping of game states to clips, fog, outlines and every other effect, culling units outside the view before adding them, and the level thresholds.
+- **What stays in the game:** the models and which clip plays when, the mapping of game states to clips, fog, which objects to outline, effect assets and animation, culling units outside the view before adding them, and the level thresholds.
 
 ## Example
 
@@ -120,6 +120,15 @@ A model whose vertex normals all equal their face normals and that has one bone 
 | `dispose()` | Frees the batch, its shadow materials and the material it was given. The model is freed separately with `model.dispose()`, after its last batch. |
 
 The batch sets `vertexColors` (and `flatShading` for flat models) on the material, patches it before your `onBeforeCompile` and combines your `customProgramCacheKey` (or your hook's source) with the model's variant. Give each batch its own material: its uniforms hold the model's texture. In your hook, `transformed` is already the unit's position in mesh space after `#include <begin_vertex>`; the vertex shader has `aCustom` and a `varying vec4 vUnitCustom` you can declare in your fragment shader. Shadows use depth and distance materials the batch makes, without frame interpolation or transitions. A three.js shader without the expected chunks throws when it compiles rather than drawing nothing.
+
+### Scene helpers (`@pocketrts/three/scene`)
+
+| Export | Role |
+|--------|------|
+| `staticBatches`, `StaticInstance` | Group repeated scenery into instanced meshes by shared geometry and material. |
+| `outlineMaterial` | Draw an expanded back-face shell around a closed mesh with smooth normals. |
+| `portraitCamera` | Frame a subject's bounding sphere in an orthographic portrait view. |
+| `EffectPool` | Limit and reuse short-lived scene objects and drive their animation by age. |
 
 ### Render quality (`@pocketrts/three/quality`)
 

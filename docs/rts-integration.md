@@ -232,9 +232,163 @@ preserved. Choose a finite step bound and distinguish truncation from completion
 Pair only matching seed sequences. Keep faction choices, scoring, balance thresholds and
 output formats in the application.
 
-## When to extract more
+## Target selection, timing and impacts
 
-Keep combat, deployment, routes, vehicle handling, battlefield audio, touch HUDs, weather
-and further rendering effects in the games until a second prototype needs them. Compare
-strategic AI, economics, construction, morale and missions once both games have working
-implementations. These are future evaluation points, outside the current APIs.
+Use `@pocketrts/units/combat` on the candidates returned by your spatial index. Use stable
+numeric identities across ticks. Call the clocks once per simulation tick and save them
+with the unit. This example deploys a launcher, tracks a moving target and resolves its
+first impact. The game can use zero flight ticks for an instant hit.
+
+```ts
+import {
+  acquireTarget, areaHits, intercept, sampleFlight, scatter, stepAttack, stepDeployment,
+  type AttackClock, type Deployment, type Flight,
+} from '@pocketrts/units/combat';
+
+const origin = { x: 0, y: 0 };
+const contacts = [{ id: 41, x: 12, y: 0, visible: true }];
+const clock: AttackClock = { target: null, remaining: 0, cooldown: 0 };
+const mount: Deployment = { phase: 'packed', remaining: 0 };
+const timing = { windup: 2, cooldown: 6 };
+let shot: Flight | undefined;
+for (let tick = 0; tick < 10 && !shot; tick++) {
+  const ready = stepDeployment(mount, 'deployed', 2, 1) === 'deployed';
+  const target = acquireTarget(origin, contacts, {
+    min: 2, max: 18, arc: { facing: { x: 1, y: 0 }, cosine: 0.5 },
+  }, { allow: t => t.visible });
+  const aim = target && intercept(origin, target, { x: 0, y: 3 }, 5);
+  if (stepAttack(clock, ready && aim && target ? target.id : null, timing) && aim) {
+    // Two fixed draws for this example. Supply a saved, seeded stream in a match.
+    const draws = [0.6, 0.4];
+    shot = { from: origin, to: scatter(aim, 0.5, () => draws.shift()!), durationTicks: aim.ticks, lift: 2 };
+  }
+}
+if (shot) {
+  const impact = sampleFlight(shot, Math.ceil(shot.durationTicks));
+  const moved = [{ ...contacts[0], y: 9 }];
+  const hits = areaHits(impact, moved, 1);
+  if (hits[0]?.target.id !== 41) throw new Error('Expected the crossing target');
+}
+```
+
+An undefined intercept needs a game decision, such as holding fire. Supply a signed
+`gap` for surface range and optional scoring for priorities. Positions, speeds and
+durations must use matching world units and simulation ticks. A flight has fixed endpoints.
+Sample it each tick for display, then remove it on the first arrived tick. Apply game
+rules for occlusion, collision along the path, friendly fire, damage and falloff separately.
+
+## Queued orders and route overlays
+
+Use a plain queue per unit. The game decides when an order is complete. A slot reused
+by another unit automatically invalidates the old destination.
+
+```ts
+import { advanceOrders, issueOrder, orderRoutes, type Order } from '@pocketrts/units/orders';
+
+const queue: Order<string>[] = [];
+issueOrder(queue, { command: 'assist', destination: { kind: 'unit', slot: 0, uid: 12 } });
+issueOrder(queue, { command: 'return', destination: { kind: 'point', point: { x: 8, y: 5 } } }, true);
+const units = { alive: [1], uid: [12] };
+const view = { ...units, position: (slot: number) => slot === 0 ? { x: 5, y: 2 } : undefined };
+const lines = orderRoutes(view, [{ from: { x: 1, y: 1 }, orders: queue }]);
+units.uid[0] = 13;
+const next = advanceOrders(queue, units, () => false);
+if (lines.length !== 2 || next?.command !== 'return') throw new Error('Invalid route');
+```
+
+Draw from observer-safe data. Omit hidden positions and never advance the simulation
+from a filtered view. For a shared flag, supply a grouping key that includes the destination,
+style and formation. Project the resulting endpoints into the minimap if needed.
+
+## Time of day and weather
+
+```ts
+import { daylight, weather } from '@pocketrts/determinism/environment';
+
+const light = daylight(2400, [{ tick: 400, light: 0 }, { tick: 1200, light: 1 }, { tick: 2000, light: 0 }]);
+const sky = weather(57, 300, [{ value: 'clear', weight: 3 }, { value: 'fog', weight: 1 }], 30);
+const tick = 615;
+const frame = { light: light(tick), ...sky(tick) };
+```
+
+Keep the seed, schedule configuration and tick. Sample directly after a seek or resume.
+The weather schedule uses the low 32 seed bits. Adjacent windows may repeat. Blend the
+two chosen values with `blend` and define any visibility, movement or wind effects in the game.
+
+## Touch HUD
+
+```ts
+import { HudButtons, HudLayout } from '@pocketrts/input/hud';
+
+const layout = new HudLayout({ width: 420, height: 240 }, { width: 640, height: 360 }, { left: 20 });
+const buttons = [{ id: 'rally', x: layout.width - 80, y: layout.height - 80, width: 80, height: 80 }];
+const hud = new HudButtons<string>(450);
+const at = layout.local({ x: 405, y: 220 });
+const captured = hud.down(7, at, 100, buttons);
+const holds = hud.update(560);
+const tap = hud.up(7, at, 600);
+if (!captured || holds.length !== 1 || tap) throw new Error('Unexpected HUD event');
+```
+
+Draw with the same layout and safe insets. Route each pointer by its down result, retaining
+that choice through release or cancellation. Forward other pointers to the battlefield
+gesture recognizer. Cancel all presses on blur or relayout. Poll for holds even between moves.
+
+## Spatial sound and voice limits
+
+```ts
+import { VoiceMixer } from '@pocketrts/audio';
+
+const mixer = new VoiceMixer<string>(12);
+const listener = { x: 1, y: 0, radius: 20 };
+const events = [2, 3, 4].map(x => ({ key: 'nearby', sound: 'bell', at: { x, y: 2 }, cooldownMs: 100 }));
+const { stop, start } = mixer.mix(250, listener, events);
+if (stop.length || start[0].count !== 3) throw new Error('Expected one grouped sound');
+mixer.ended(start[0].id);
+```
+
+Submit only information the listener may hear. Process stops before starts and wire
+`ended` to completion or failure. Scheduling consumes the cooldown. Use separate keys for
+sounds that should remain distinct, and stop the ids returned by `clear()` when leaving a match.
+The game owns assets, loops, audio context and playback.
+
+## Static scenery, outlines, portraits and effects
+
+```ts
+import * as THREE from 'three';
+import { EffectPool, outlineMaterial, portraitCamera, staticBatches } from '@pocketrts/three/scene';
+
+const geometry = new THREE.SphereGeometry(1);
+const surface = new THREE.MeshBasicMaterial({ color: 'silver' });
+const shell = outlineMaterial('black', 0.04);
+const props = staticBatches([surface, shell].flatMap(material => [0, 3].map(x => ({
+  geometry, material, matrix: new THREE.Matrix4().makeTranslation(x, 0, 0),
+}))));
+const scene = new THREE.Scene();
+scene.add(props.group);
+const camera = portraitCamera(new THREE.Sphere(new THREE.Vector3(), 1.1), new THREE.Vector3(0, 0, 1), 1);
+const effects = new EffectPool(12, () => new THREE.Mesh(geometry, surface));
+scene.add(effects.group);
+effects.spawn(0, 200)?.position.set(0, 1, 0);
+effects.update(100, (node, age) => node.scale.setScalar(1 - age));
+// Render with the application's renderer and target, then release the scene on teardown.
+effects.dispose(() => {});
+props.dispose();
+geometry.dispose();
+surface.dispose();
+shell.dispose();
+```
+
+Batch positive-scale transforms by region. An outline is a second, expanded shell for
+closed, smooth, opaque geometry. Allow for the shell when culling. Its width is in local
+units and varies in screen pixels with zoom. Frame portraits from bounds that include
+animation. Use the existing `Puppet.pose` layers for multi-part rigs. Keep model structure,
+effect art, transforms, render targets and shared resource lifetimes in the application.
+
+## What belongs to the game
+
+Vehicle steering and turret behavior, armor facing, ammunition and supply rules, strategic
+AI, economies, construction, morale formulas and missions belong to individual games.
+The shared library supplies operations on data the game provides. It has no world model,
+unit roster or victory rules. A new game can reuse these operations without adopting
+another game's design.

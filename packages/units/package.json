@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/units",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Unit references, selection and control groups for RTS games: slot and UID checks that survive slot reuse, replace / add / toggle selection, and recalled groups that keep their member order",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
@@ -20,7 +20,23 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./combat": {
+      "@pocketrts/source": "./src/combat.ts",
+      "types": "./dist/combat.d.ts",
+      "import": "./dist/combat.js"
+    },
+    "./orders": {
+      "@pocketrts/source": "./src/orders.ts",
+      "types": "./dist/orders.d.ts",
+      "import": "./dist/orders.js"
+    },
     "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "orders": ["./dist/orders.d.ts"],
+      "combat": ["./dist/combat.d.ts"]
+    }
   },
   "files": ["dist", "LICENSE"],
   "publishConfig": {
@@ -31,5 +47,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --maxWorkers=2",
     "prepack": "pnpm run build"
+  },
+  "devDependencies": {
+    "@pocketrts/determinism": "workspace:*",
+    "@types/node": "22.20.4"
   }
 }

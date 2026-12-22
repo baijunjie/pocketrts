@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PACKAGES = {
+  '@pocketrts/audio': 'packages/audio',
   '@pocketrts/measure': 'packages/measure',
   '@pocketrts/net': 'packages/net',
   '@pocketrts/lockstep': 'packages/lockstep',

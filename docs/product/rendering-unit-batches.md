@@ -12,7 +12,7 @@
 
 ## What stays in the game
 
-The models, which clip plays when and how game states map to clips, what a clip's phase means (seconds since it started, distance walked over the stride, the simulation's own timer), fog, outlines and every other effect, culling units outside the view before adding them, and the level-of-detail thresholds.
+The game provides the models, maps game states to clips and chooses how to measure clip phase (elapsed seconds, distance walked over a stride or a simulation timer). It culls units before adding them, sets level-of-detail thresholds, applies fog, chooses which objects to outline and supplies effect assets and animation. For the shell material and effect pool, see `docs/product/rendering-scene.md` "Outline shells" and "Effect lifetime".
 
 ## Model space and placement
 

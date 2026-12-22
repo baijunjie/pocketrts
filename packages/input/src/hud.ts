@@ -1,0 +1,112 @@
+import type { Point } from './point.js';
+
+export interface Insets { left: number; top: number; right: number; bottom: number }
+export interface Size { width: number; height: number }
+
+/** Screen coordinates and safe insets are CSS pixels. Controls use logical units from the safe top left. */
+export class HudLayout {
+  readonly scale: number;
+  readonly width: number;
+  readonly height: number;
+  private readonly offset: Point;
+
+  /** Shrink to fit the minimum logical size. By default, never scale above 1. */
+  constructor(screen: Size, minimum: Size, insets: Partial<Insets> = {}, maxScale = 1) {
+    const { left = 0, top = 0, right = 0, bottom = 0 } = insets;
+    const width = screen.width - left - right, height = screen.height - top - bottom;
+    if (![left, top, right, bottom].every(n => Number.isFinite(n) && n >= 0)
+      || ![width, height, minimum.width, minimum.height, maxScale].every(n => Number.isFinite(n) && n > 0)) {
+      throw new RangeError('insets must be nonnegative and available size, minimum size and maxScale positive and finite');
+    }
+    this.offset = { x: left, y: top };
+    this.scale = Math.min(maxScale, width / minimum.width, height / minimum.height);
+    this.width = width / this.scale;
+    this.height = height / this.scale;
+  }
+
+  toScreen(p: Point): Point {
+    return { x: this.offset.x + p.x * this.scale, y: this.offset.y + p.y * this.scale };
+  }
+
+  local(p: Point): Point {
+    return { x: (p.x - this.offset.x) / this.scale, y: (p.y - this.offset.y) / this.scale };
+  }
+}
+
+export interface HudButton<T> extends Point, Size {
+  id: T;
+  /** Defaults to false. A disabled button blocks the battlefield but never activates. */
+  disabled?: boolean;
+}
+
+export interface HudAction<T> { id: T; pointer: number; kind: 'tap' | 'hold' }
+
+interface Press<T> {
+  button: HudButton<T>;
+  startMs: number;
+  cancelled: boolean;
+}
+
+function contains(p: Point, rect: Point & Size): boolean {
+  return p.x >= rect.x && p.x < rect.x + rect.width && p.y >= rect.y && p.y < rect.y + rect.height;
+}
+
+/**
+ * Route captured ids here until up or cancel, all others to the battlefield recognizer.
+ * Pass logical positions and monotonic times in milliseconds. Cancel on layout or control changes.
+ */
+export class HudButtons<T> {
+  private readonly presses = new Map<number, Press<T>>();
+
+  /** Omit holdMs to recognize taps only. */
+  constructor(private readonly holdMs = Infinity) {
+    if (!(holdMs >= 0)) throw new RangeError('holdMs must be nonnegative');
+  }
+
+  /** Last overlapping button wins. Down on an existing id replaces the missed release. */
+  down(pointer: number, at: Point, nowMs: number, buttons: readonly HudButton<T>[]): boolean {
+    this.presses.delete(pointer);
+    for (let i = buttons.length - 1; i >= 0; i--) {
+      const button = buttons[i];
+      if (!contains(at, button)) continue;
+      this.presses.set(pointer, { button, startMs: nowMs, cancelled: !!button.disabled });
+      return true;
+    }
+    return false;
+  }
+
+  captured(pointer: number): boolean {
+    return this.presses.has(pointer);
+  }
+
+  /** Sliding out cancels the action permanently, retaining capture. */
+  move(pointer: number, at: Point): void {
+    const press = this.presses.get(pointer);
+    if (press && !contains(at, press.button)) press.cancelled = true;
+  }
+
+  /** Poll once per frame for long presses. A hold consumes the tap. */
+  update(nowMs: number): HudAction<T>[] {
+    const actions: HudAction<T>[] = [];
+    for (const [pointer, press] of this.presses) {
+      if (!press.cancelled && !press.button.disabled && nowMs - press.startMs >= this.holdMs) {
+        press.cancelled = true;
+        actions.push({ pointer, id: press.button.id, kind: 'hold' });
+      }
+    }
+    return actions;
+  }
+
+  up(pointer: number, at: Point, nowMs: number): HudAction<T> | undefined {
+    const press = this.presses.get(pointer);
+    this.presses.delete(pointer);
+    if (!press || press.cancelled || press.button.disabled || !contains(at, press.button)) return undefined;
+    return { pointer, id: press.button.id, kind: nowMs - press.startMs >= this.holdMs ? 'hold' : 'tap' };
+  }
+
+  /** Omit the pointer to clear all captures on blur or relayout. */
+  cancel(pointer?: number): void {
+    if (pointer === undefined) this.presses.clear();
+    else this.presses.delete(pointer);
+  }
+}

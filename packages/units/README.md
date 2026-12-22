@@ -52,6 +52,28 @@ ES module, TypeScript types included.
 
 Group numbers are any integers the game chooses. A group drops a member for good once its slot dies or is reused; a group left with no living member no longer exists.
 
+### Combat (`@pocketrts/units/combat`)
+
+| Export | Role |
+|--------|------|
+| `inReach`, `Position`, `Reach` | Check range and firing arc. |
+| `acquireTarget`, `Candidate`, `TargetQuery` | Choose a target from candidates using the game's filters and scoring rules. |
+| `areaHits` | Collect distinct targets within an impact area in stable order. |
+| `stepAttack`, `AttackClock`, `AttackTiming` | Advance windup and cooldown and signal when an attack fires. |
+| `stepDeployment`, `Deployment` | Track deployment and packing over simulation ticks. |
+| `intercept` | Find the earliest intercept point for a target moving at constant velocity. |
+| `scatter` | Sample a point in a disc using the game's random stream. |
+| `sampleFlight`, `Flight` | Sample projectile position, height and arrival for instant or timed shots. |
+
+### Orders (`@pocketrts/units/orders`)
+
+| Export | Role |
+|--------|------|
+| `issueOrder`, `Order`, `Destination` | Replace or extend a game-owned queue of commands directed at points or units. |
+| `advanceOrders` | Advance past completed orders and stale unit targets. |
+| `destinationPoint`, `RouteView` | Resolve a destination through the observer's view while checking unit identity. |
+| `orderRoutes`, `RouteSegment` | Build drawable routes from queues and optionally combine matching segments. |
+
 ## Usage
 
 ```ts
