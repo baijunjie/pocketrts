@@ -91,6 +91,60 @@ describe('an order far away', () => {
     expect(meanX(1)).toBeGreaterThan(meanX(2));
   });
 
+  it.each([false, true])('takes a detour to a hidden spot once clear of the last narrowing (gate: %s)', gate => {
+    // One rear file has a spot across a solid block. With a gate the rear is still
+    // queuing when the front arrives. Without one the column is folded by its width limit.
+    const blocked: number[][] = [];
+    for (let x = 34; x <= 42; x++) for (let y = 34; y <= 37; y++) blocked.push([x, y]);
+    if (gate) for (let y = 1; y < N - 1; y++) if (y !== 30) blocked.push([35, y]);
+    const rules = gate ? DEFAULT_MARCH_RULES : { ...DEFAULT_MARCH_RULES, widthMax: 2 * CELL };
+    const w = world([gate ? 80 : 96], 19, 30, blocked, undefined, undefined, rules), { mo, all } = w;
+    const g = orderMove(mo, all, { x: mid(40), y: mid(30), fx: 1, fy: 0, assembly: 'formed' })!.march!;
+    const lastRow = all.filter(i => mo.row[i] === g.rows - 1);
+    const rear = lastRow.reduce((a, b) => mo.spotY[b] > mo.spotY[a] ? b : a);
+    const clear = lastRow.reduce((a, b) => mo.spotY[b] < mo.spotY[a] ? b : a);
+    mo.spotX[rear] = mid(40);
+    mo.spotY[rear] = mid(38);
+
+    // Keep the file in the column on the approach, even with the block in sight.
+    while (!g.tail && w.tick < 600) {
+      expect(mo.state[rear]).toBe(MOVE_MARCH);
+      w.run(1);
+    }
+    expect(g.tail).toBe(true);
+    expect(Number.isFinite(g.narrowB)).toBe(gate);
+    const slot = MARCH_SLOT;
+    marchSlot(g, mo.row[rear], mo.col[rear]);
+    if (gate) {
+      expect(slot.b).toBeGreaterThan(g.narrowB);
+      expect(w.ground.lineBlocked(slot.x, slot.y, mo.spotX[rear], mo.spotY[rear])).toBe(true);
+      while (slot.b >= g.narrowB - slot.d && g.tail && w.tick < 900) {
+        expect(mo.state[rear]).toBe(MOVE_MARCH);
+        w.run(1);
+        marchSlot(g, mo.row[rear], mo.col[rear]);
+      }
+    }
+    expect(g.tail).toBe(true);
+    expect(slot.b).toBeLessThan(g.narrowB - slot.d);
+    expect(slot.stands).toBe(false);
+    expect(w.ground.lineBlocked(slot.x, slot.y, mo.spotX[rear], mo.spotY[rear])).toBe(true);
+    if (!gate) {
+      expect(mo.state[clear]).toBe(MOVE_MARCH);
+      // Slow ground at the goal holds up the ranks for five seconds. The detour
+      // stays on firm ground, so the member can clear the far edge in that time.
+      const speed = w.ground.speedAt.bind(w.ground);
+      w.ground.speedAt = cell => cell === g.destCell ? 0.01 : speed(cell);
+      w.run(5 / DT);
+      w.ground.speedAt = speed;
+      expect(mo.y[rear]).toBeGreaterThan(38 * CELL);
+    } else {
+      expect(mo.state[rear]).toBe(MOVE_WALK);
+    }
+    w.run(600);
+    expect(states(w)).toEqual(all.map(() => MOVE_HOME));
+    expect(offSpot(w, rear)).toBe(0);
+  });
+
   it('faces the way it arrives where no facing is given: along the last stretch of its route, not along the line through the walls', () => {
     // A wall across the way, the nearer way round it far to the south, the goal straight east behind the wall: the
     // route comes up along the wall's far side, so the group arrives heading north

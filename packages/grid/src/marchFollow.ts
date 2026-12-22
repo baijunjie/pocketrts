@@ -236,6 +236,11 @@ export function marchFollow(gr: MarchGround, ux: number, uy: number): number {
   return FOLLOW_SQUEEZE;
 }
 
+/** With no narrowing on the trail, narrowB is Infinity and every place is clear. */
+function pastNarrowing(g: March): boolean {
+  return SLOT.b < g.narrowB - SLOT.d;
+}
+
 /**
  * While the column winds up (`g.tail`), whether the member standing at (ux, uy), with its spot at the goal at
  * (dx, dy), should leave for the spot: its place stands on the spot (the place has come up to its rank's line in
@@ -245,7 +250,7 @@ export function marchFollow(gr: MarchGround, ux: number, uy: number): number {
  * must be in `SLOT` (from `marchSlot`).
  */
 export function marchRelease(gr: MarchGround, g: March, M: MarchRules, ux: number, uy: number, dx: number, dy: number): boolean {
-  if (SLOT.b < g.narrowB - SLOT.d) return SLOT.home;
+  if (pastNarrowing(g)) return SLOT.home;
   // Not a row spacing through the narrow place yet (where a place begins to go over to its spot, see `lay`). Its place has come to its rank's line short of the narrow place and will never
   // pass it (the formation reaches back to the narrow place, and the spot was fitted somewhere else): the member
   // finds its own way. So does one that would queue behind places nobody holds any more (their members have left
@@ -314,13 +319,8 @@ export function steerMember(gr: MarchGround, g: March, M: MarchRules, row: numbe
   marchSlot(g, row, col);
   // Winding up: its place stands on its spot, or it has not passed the narrow place and the spot is nearer
   if (g.tail && marchRelease(gr, g, M, ux, uy, destX, destY)) return STEER_LEAVE;
-  // Going over to its spot, its place runs straight from the column to the spot, through whatever stands between
-  // them (the formation is laid out round the rocks, the column passes between them): with its place in an obstacle
-  // or behind one the member leaves for its spot by its own way round
-  // (while the straight way from its place to its spot is blocked, the place stays in the column and goes on with its
-  // block, see `lay`; it leaves once its place has come to its rank's line and the spot is still behind something,
-  // or stands on a spot the member cannot walk straight to: from there the way round is the shortest there is)
-  // (by something thick: three cells along that way. A tree or a pillar the member steps round as it goes)
+  // A thick obstacle keeps the place in its file until the way to its spot opens.
+  // Thin obstacles can be stepped round as the place moves across.
   let barred = gr.lineBlocked(SLOT.x, SLOT.y, destX, destY);
   if (barred) {
     const wx = destX - SLOT.x, wy = destY - SLOT.y, wl = Math.sqrt(wx * wx + wy * wy), at = gr.lineReach(SLOT.x, SLOT.y, destX, destY) * wl + THICK * gr.cellSize;
@@ -349,6 +349,9 @@ export function steerMember(gr: MarchGround, g: March, M: MarchRules, row: numbe
     if (!nearer) return STEER_LEAVE;
   }
   if (g.opposedT > 0 && (SLOT.x - ux) * SLOT.hx + (SLOT.y - uy) * SLOT.hy < -M.pushAhead) return STEER_PUSH;
+  // Once the front stops and the file is clear of the last narrowing, waiting for
+  // a blocked place to deploy can strand its member until the march times out.
+  if (barred && g.tail && pastNarrowing(g)) return STEER_LEAVE;
   const mode = marchFollow(gr, ux, uy);
   if (mode !== FOLLOW_SLOT) STEER.apart = true;
   // Winding up with neither the place nor the rank in reach: no rejoining

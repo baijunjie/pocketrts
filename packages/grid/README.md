@@ -236,3 +236,9 @@ When a new order leads forward, the ranks keep their places and velocities as th
 If you serialize or hash a march field by field, include the optional `March.departure.places` coordinates. They record where the places stood when a new order interrupted deployment at the previous goal.
 
 March trajectories and checksums can change in 0.13.0. Use the same grid version on every peer and replay recordings with the version that produced them.
+
+## Upgrading the march from 0.13 to 0.14
+
+During wind-up, a member whose place has no straight route to its spot through a thick obstacle can leave for a detour before its rank reaches its line. Its place must be more than one row spacing beyond the last narrowing, or the route must have no narrowing. Games driving the march directly should route the member to its spot when `steerMember` returns `STEER_LEAVE`.
+
+March trajectories and checksums can change in 0.14.0. Use the same grid version on every peer and replay recordings with the version that produced them.
