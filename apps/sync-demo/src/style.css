@@ -1,0 +1,9 @@
+@import '../../demo-theme.css';
+
+.maps { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: clamp(8px, 2vw, 28px) }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 12px }
+.lab .tiles > * { display: grid; place-items: center; min-height: 0; padding: 0; aspect-ratio: 1; background: #37594d; border: 1px solid #638372; border-radius: 4px }
+.tiles .stock::before { content: ''; width: 60%; height: 60%; background: var(--green); clip-path: polygon(50% 0,100% 32%,100% 100%,61% 100%,61% 62%,39% 62%,39% 100%,0 100%,0 32%) }
+#source .dirty { border: 2px solid var(--signal) }
+#payload { width: 100%; height: 18px }
+@media (max-width: 470px) { .maps { grid-template-columns: minmax(0, 1fr) } .tiles { grid-template-columns: repeat(8,1fr) } }

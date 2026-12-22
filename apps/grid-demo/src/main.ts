@@ -93,6 +93,12 @@ function loadMap(): void {
 }
 preset.addEventListener('change', loadMap);
 $('#reset').addEventListener('click', loadMap);
+$('#example').addEventListener('click', () => {
+  loadMap();
+  const { cell: [x, y], facing } = loaded.demoGoal;
+  trip.change([...center(y * W + x), ...facing]);
+  sync();
+});
 // ---- Drawing ----
 const dark = matchMedia('(prefers-color-scheme: dark)');
 

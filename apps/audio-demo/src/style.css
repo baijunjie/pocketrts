@@ -1,0 +1,7 @@
+@import '../../demo-theme.css';
+
+#field { width: 100%; display: block }
+#mix { display: grid; gap: 6px; min-height: 4rem; font-variant-numeric: tabular-nums; align-content: center }
+#mix > div { border-inline-start: 4px solid var(--blue); padding-inline-start: 10px }
+#mix .signal { border-color: var(--signal) }
+#limit { margin-inline-start: 6px }

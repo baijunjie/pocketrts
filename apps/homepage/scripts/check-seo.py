@@ -15,11 +15,16 @@ REPOSITORY = "https://github.com/baijunjie/pocketrts"
 codes = sorted(p.stem for p in (ROOT / "i18n/locales").glob("*.ts"))
 urls = {code: ORIGIN + ("/" if code == "en" else f"/{code}/") for code in codes}
 alternates = {**urls, "x-default": urls["en"]}
-# One dict per catalog entry in shared/packages.ts, e.g. {"id": "net", "demo": "netplay", "hint": "netplayHint"}.
-PACKAGES = [dict(re.findall(r"(\w+): '([^']*)'", entry))
-            for entry in re.findall(r"\{([^{}]*)\}", (ROOT / "shared/packages.ts").read_text().split("] as const")[0])]
-assert PACKAGES and all({"id", "demo"} <= pkg.keys() for pkg in PACKAGES), \
-    "shared/packages.ts entries must be flat object literals with single-quoted values"
+PACKAGES = json.loads((ROOT / ".demo-build/catalog.json").read_text())
+# A new public package needs its own discoverable demo, even if two packages solve related problems.
+public_packages = {data["name"] for path in (ROOT.parents[1] / "packages").glob("*/package.json")
+                   if not (data := json.loads(path.read_text())).get("private")}
+catalog_names = ["@pocketrts/" + pkg["id"] for pkg in PACKAGES]
+assert sorted(catalog_names) == sorted(public_packages), "the catalog must cover each public package once"
+assert len({pkg["demo"] for pkg in PACKAGES}) == len(PACKAGES), "each package needs a distinct demo"
+for pkg in PACKAGES:
+    manifest = ROOT.parent / (pkg["demo"] + "-demo") / "package.json"
+    assert "@pocketrts/" + pkg["id"] in json.loads(manifest.read_text())["dependencies"], manifest
 
 
 class Page(HTMLParser):
@@ -139,8 +144,10 @@ for code, canonical in urls.items():
         k: v + "packages/" for k, v in html_links.items()}
     assert not package_page.select("iframe")
     hints = re.findall(r'<p[^>]*class="demo-hint"[^>]*>(.*?)</p>', (asset(package_url) / "index.html").read_text())
-    assert len(hints) == sum("hint" in pkg for pkg in PACKAGES) and all(unescape(h) in package_md for h in hints)
+    assert len(hints) == sum(bool(pkg["hint"]) for pkg in PACKAGES) and all(unescape(h) in package_md for h in hints)
     for pkg in PACKAGES:
+        npm = "https://www.npmjs.com/package/@pocketrts/" + pkg["id"]
+        assert package_page.select("a", href=npm) and npm in package_md
         assert len(package_page.select("a", href=f"/demos/{pkg['demo']}/", target="_blank")) == 1
         assert package_page.select("a", href=f"{REPOSITORY}/tree/main/apps/{pkg['demo']}-demo")
     for link in package_page.select("a"):

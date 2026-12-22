@@ -1,0 +1,22 @@
+{
+  "name": "@pocketrts/sync-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Compare full snapshots and deltas on a pair of supply grids",
+  "license": "MIT",
+  "author": "BaiJunjie <bjj19851010@gmail.com>",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "pnpm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@pocketrts/sync": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "vite": "7.3.8"
+  }
+}

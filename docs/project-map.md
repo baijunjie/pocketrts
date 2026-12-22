@@ -6,14 +6,19 @@ Where the code lives and what each part is for. pnpm workspace (`pnpm-workspace.
 
 | Module | Responsibility |
 |---|---|
-| [`apps/homepage/`](../apps/homepage/README.md) | Nuxt site `@pocketrts/homepage` publishes the localized Pocket RTS portal, package catalog, agent-readable copies, and the demos of the cataloged packages it builds to GitHub Pages. |
+| [`apps/homepage/`](../apps/homepage/README.md) | The Nuxt site discovers public packages and their demos and publishes the localized portal, catalog, agent documents and demo builds to GitHub Pages. |
 | [`apps/signal/`](../apps/signal/README.md) | Signaling service `@pocketrts/signal` manages per-game lobbies, room lists, room codes, WebRTC handshakes, private match seats and host leases, with separate Node and Cloudflare Workers entry points. |
-| [`apps/netplay-demo/`](../apps/netplay-demo/README.md) | Vite playground for `@pocketrts/net`, with two players in one tab and a standalone entry point for each client. |
-| [`apps/lockstep-demo/`](../apps/lockstep-demo/README.md) | Static Vite page `@pocketrts/lockstep-demo` (port 5183) showing `@pocketrts/lockstep`: three simulated players on an in-memory network, no server. `src/sim.ts` is the network, the stand-in room layer and every package call, `src/world.ts` the deterministic world, `src/main.ts` the page. |
-| [`apps/grid-demo/`](../apps/grid-demo/README.md) | Vite demo of `@pocketrts/grid` published by the homepage, with terrain presets for demonstrating a large army's march. It also supplies the simulation, grid, army and drawing helpers used by the developer lab. |
 | [`apps/march-lab/`](../apps/march-lab/README.md) | Developer lab for the column march, with headless regression tests, motion metrics and a replay page for scripted orders on lab maps and the public demo's Several gates map. |
-| [`apps/determinism-demo/`](../apps/determinism-demo/README.md) | Static Vite page `@pocketrts/determinism-demo` (port 5182) showing `@pocketrts/determinism`: math fingerprint, replay checksums, noise, codec and source check, all in `src/main.ts`. |
-| [`apps/three-demo/`](../apps/three-demo/README.md) | Static Vite page `@pocketrts/three-demo` (port 5184) showing `@pocketrts/three`: a fogged battlefield and offscreen portraits from one renderer, plus pixel-readback checks. `src/models.ts` builds the models, `src/battle.ts` the battlefield, `src/portrait.ts` the portraits, `src/checks.ts` the checks, `src/main.ts` the controls and loop. |
+| [`apps/audio-demo/`](../apps/audio-demo/README.md) | Mix grouped drums and a signal with `@pocketrts/audio` and hear the selected voices through Web Audio. |
+| [`apps/determinism-demo/`](../apps/determinism-demo/README.md) | Compare seeded simulations with `@pocketrts/determinism` and inspect noise, binary encoding, source checks and cross-engine math. |
+| [`apps/grid-demo/`](../apps/grid-demo/README.md) | March an army across terrain presets with `@pocketrts/grid` and supply simulation, map, army and drawing helpers to the march lab. |
+| [`apps/input-demo/`](../apps/input-demo/README.md) | Place a flag, pan and zoom on a tactical map using the gesture recognizer from `@pocketrts/input`. |
+| [`apps/lockstep-demo/`](../apps/lockstep-demo/README.md) | Run three simulated players on an in-memory network with `@pocketrts/lockstep` and inspect checksums and recovery from stalls. |
+| [`apps/measure-demo/`](../apps/measure-demo/README.md) | Compare courier travel times from paired simulations run in Node.js with `@pocketrts/measure`. |
+| [`apps/netplay-demo/`](../apps/netplay-demo/README.md) | Connect two WebRTC clients with `@pocketrts/net` in one tab or open each client separately. |
+| [`apps/sync-demo/`](../apps/sync-demo/README.md) | Compare full and incremental `@pocketrts/sync` snapshots on two supply maps and restore a separate save. |
+| [`apps/three-demo/`](../apps/three-demo/README.md) | Render a battlefield and offscreen portraits with `@pocketrts/three` and run pixel checks on the same renderer. |
+| [`apps/units-demo/`](../apps/units-demo/README.md) | Save and recall a control group with `@pocketrts/units` while replacing a selected unit. |
 
 The demo apps and `march-lab` import their shared page layout, colors, typography, and focus styles from [`apps/demo-theme.css`](../apps/demo-theme.css).
 

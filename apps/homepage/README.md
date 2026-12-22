@@ -1,6 +1,6 @@
 # @pocketrts/homepage
 
-This Nuxt 4 app builds the localized homepage and package catalog at [pocketrts.com](https://pocketrts.com/). It also serves the browser demo of each cataloged package.
+This Nuxt 4 app builds the localized homepage and package catalog at [pocketrts.com](https://pocketrts.com/). The site builds each public package’s standalone Vite demo from the same source used for local development.
 
 ## Local development
 
@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-From the repository root, run `pnpm --filter @pocketrts/homepage run check` to type-check the homepage, generate the static site and demos, and validate the generated output. The release check and preview server require Python 3.
+From the repository root, run `pnpm --filter @pocketrts/homepage run check` to type-check the homepage, test catalog discovery, generate the static site and demos, and validate the generated output. The release check and preview server require Python 3.
 
 To build and preview the production site from the repository root, run:
 
@@ -22,6 +22,18 @@ pnpm preview
 ```
 
 On pushes to `main`, the [GitHub Pages workflow](../../.github/workflows/pages.yml) generates the site, runs the release check, and deploys the resulting files.
+
+## Package demos
+
+Each public package has its own demo under `apps/*-demo`. To work on one demo with live updates, run its own `dev` command from the repository root, for example `pnpm --filter @pocketrts/input-demo dev`. The homepage serves a static build of each demo, refreshed when the homepage starts or builds.
+
+[`apps/homepage/scripts/catalog.ts`](scripts/catalog.ts) matches public `packages/*` manifests to direct dependencies in the demo manifests. It prefers a matching directory name and can infer a different name from a single public dependency, as with [`apps/netplay-demo`](../netplay-demo) and `@pocketrts/net`. Missing, duplicate or ambiguous matches stop the build.
+
+The site supplies the `<id>Description` message in every locale and the icon in [`apps/homepage/app/pages/packages.vue`](app/pages/packages.vue). The catalog generates each public package’s npm link from its manifest name and adds hints for the two network demos.
+
+### Browser checks
+
+Run `pnpm --filter @pocketrts/homepage check:demos` from the repository root to exercise the individual Vite dev servers. With `pnpm preview` running, use `pnpm --filter @pocketrts/homepage check:demos http://127.0.0.1:4173/` to check the generated site instead. Set `CHROME_PATH` to use a specific Chrome or Chromium executable. The [netplay](../netplay-demo/README.md) and [lockstep](../lockstep-demo/README.md) demos have separate end-to-end checks.
 
 ## Public build settings
 
@@ -34,7 +46,7 @@ Shell variables override the file for a single build. When switching to a differ
 | Path | Role |
 |------|------|
 | `app/pages/index.vue` | The homepage: composes the hero (with the `BattleMap` illustration), `GameShowcase`, and the vision and FAQ sections written inline. |
-| `app/pages/packages.vue` | Links each cataloged package to its source, npm listing, and demo. Demos open in a separate tab |
+| `app/pages/packages.vue` | Renders localized package cards and icons with links to source, npm listings, hosted demos and local run instructions. |
 | `app/pages/404.vue` | English-only static 404 page, pre-rendered to `/404/` (outside the i18n routes) |
 | `app/error.vue` | Runtime error page; picks the language from the first path segment |
 | `app/layouts/default.vue` | Shared page frame: skip link, header, footer |
@@ -45,13 +57,16 @@ Shell variables override the file for a single build. When switching to a differ
 | `shared/locales.ts` | The single list of supported languages and their URL helpers; language selection, the pre-rendered routes and the sitemap all derive from it |
 | `shared/site.ts` | Site identity (brand, origin, operator), game-site root URLs in `site.gameSites`, brand formatting helpers, and the ordered vision principles and FAQ items shared by the page, SEO data, and agent documents |
 | `shared/game-card.ts` | Validates game-card resources and resolves links and media URLs against the game-site root |
-| `shared/packages.ts` | The package catalog: one entry per package with its demo association. The page, structured data and Markdown generator, `nuxt.config.ts` (`packageDemos`), `scripts/build-demos.mjs` (which demos get built) and `scripts/check-seo.py` (per-entry checks) all derive from it, so adding a package is one entry here plus its translation key and its icon in `app/pages/packages.vue`; the file stays flat with single-quoted values because the script and the check read it without Nuxt |
+| `shared/packages.ts` | Defines the `PackageEntry` type and base URLs for the repository and npm. |
 | `i18n/locales/<code>.ts` | One translation object per language (navigation, accessibility labels, search and sharing metadata, page copy); `en.ts` defines the full set of keys |
 | `modules/agent-documents.ts` | Nuxt module that builds the Markdown pages, `llms.txt`, `llms-full*.txt` and `sitemap.md` from the translations and shared site and package data, and publishes them as static assets |
-| `nuxt.config.ts` | Modules (`@nuxtjs/i18n`; `@nuxtjs/robots` for the crawler policy in `/robots.txt`; `@nuxtjs/sitemap` for the XML sitemap), the static prerender route list, the Nitro mounts for staged demos, the public runtime config (`packageDemos`; `analyticsEnabled`, true only when `NUXT_PUBLIC_GTAG_ID` is set, otherwise the consent UI is hidden; `analyticsCookieDomain`), the hook that derives `404.html` from the pre-rendered `/404/` page, and the `nitro:build:public-assets` hook that writes redirect pages for the legacy `/pt-BR/` URLs and copies the Portuguese Markdown, `llms-full` and share-card files under their `pt-BR` names |
+| `nuxt.config.ts` | Modules (`@nuxtjs/i18n`; `@nuxtjs/robots` for the crawler policy in `/robots.txt`; `@nuxtjs/sitemap` for the XML sitemap), the static prerender route list, the Nitro mounts for staged demos, the public runtime config (`packages`, `packageDemos`; `analyticsEnabled`, true only when `NUXT_PUBLIC_GTAG_ID` is set, otherwise the consent UI is hidden; `analyticsCookieDomain`), the hook that derives `404.html` from the pre-rendered `/404/` page, and the `nitro:build:public-assets` hook that writes redirect pages for the legacy `/pt-BR/` URLs and copies the Portuguese Markdown, `llms-full` and share-card files under their `pt-BR` names |
 | `public/` | Static assets including icons, `CNAME`, battle artwork, and one share card per language (`og-image-<code>.png`) |
-| `scripts/build-demos.mjs` | Runs before `dev`, `generate`, and `build`. Builds the `apps/<demo>-demo` app of every entry in `shared/packages.ts` with Vite. Every build must succeed. Nitro serves their output from `.demo-build/<name>/` at `/demos/<name>/` |
-| `scripts/check-seo.py` | Checks the generated `.output/public/` against what Pages will serve (locale list taken from `i18n/locales/`, package list from `shared/packages.ts`) |
+| `scripts/catalog.ts` | Discovers package and demo pairs and derives their routes, links and translation keys. |
+| `scripts/build-demos.mjs` | Builds each discovered Vite app into `.demo-build/<demo>/` before `dev`, `generate` and `build`, then writes `.demo-build/catalog.json` for the release check. Nitro serves each build at `/demos/<demo>/`. |
+| `scripts/catalog.test.mjs` | Tests demo discovery with temporary package and app directories. |
+| `scripts/check-demos.mjs` | Checks demo layout and interactions in Chromium against individual dev servers or a running site preview. |
+| `scripts/check-seo.py` | Checks `.output/public/` against the locales and `.demo-build/catalog.json` and verifies that every public package has a distinct demo that depends on it. |
 | `scripts/generate-share-cards.mjs` | Renders the per-language share cards into `public/` with a local Chromium and the wordmark from `shared/site.ts` |
 | `scripts/preview.py` | Serves `.output/public/` locally, answering misses with `404.html`. It reads `apps/brand.json` for the startup message |
 
@@ -60,6 +75,8 @@ Shell variables override the file for a single build. When switching to a differ
 - `shared/locales.ts`: `defaultLocale`, `locales`, `LocaleCode`, `homePath`, `markdownPath`, `homePaths`.
 - `shared/site.ts`: `site`, `siteWordmark`, `siteNameParams`, `formatSiteName`, `principles`, `questions`.
 - `useSitePageSeo(page)` sets the title, social metadata, language links, Markdown alternate, and JSON-LD for the requested page.
+- `scripts/catalog.ts` exports `discover` to match packages and demos and `packages` for the Nuxt config, Markdown generator and demo builder.
+- `runtimeConfig.public.packages` supplies the discovered entries to the Vue page and JSON-LD generator.
 - `runtimeConfig.public.packageDemos` lists the staged demos that the catalog and its Markdown copy can link to.
 - `useLanguagePreference()`: the cookie holding the language a visitor chose explicitly.
 

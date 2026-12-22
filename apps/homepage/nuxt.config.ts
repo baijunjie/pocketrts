@@ -3,11 +3,11 @@ import { fileURLToPath } from 'node:url'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { defaultLocale, homePaths, locales } from './shared/locales'
-import { packages } from './shared/packages'
+import { packages } from './scripts/catalog'
 import { site } from './shared/site'
 
 const demoDir = fileURLToPath(new URL('./.demo-build/', import.meta.url))
-const packageDemos = packages.map(pkg => pkg.demo).filter(name => existsSync(resolve(demoDir, name, 'index.html')))
+const staged = packages.filter(pkg => existsSync(resolve(demoDir, pkg.demo, 'index.html')))
 const gtagId = process.env.NUXT_PUBLIC_GTAG_ID ?? ''
 
 export default defineNuxtConfig({
@@ -30,9 +30,9 @@ export default defineNuxtConfig({
     discoverImages: false,
   },
   css: ['@fontsource-variable/geist', '~/assets/css/main.css'],
-  runtimeConfig: { public: { packageDemos, analyticsEnabled: Boolean(gtagId), analyticsCookieDomain: '' } },
+  runtimeConfig: { public: { packages, packageDemos: staged.map(pkg => pkg.demo), analyticsEnabled: Boolean(gtagId), analyticsCookieDomain: '' } },
   nitro: {
-    publicAssets: packageDemos.map(name => ({ dir: resolve(demoDir, name), baseURL: '/demos/' + name })),
+    publicAssets: staged.map(pkg => ({ dir: resolve(demoDir, pkg.demo), baseURL: pkg.path.slice(0, -1) })),
     preset: 'static',
     prerender: { ignore: ['/200.html', /^\/demos\//], routes: [...homePaths, ...homePaths.map(path => path + 'packages/'), '/404/'], failOnError: true },
   },

@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
 import { defaultLocale, homePath, locales, markdownPath } from '../shared/locales'
 import { formatSiteName, principles, questions, site } from '../shared/site'
-import { packages, repository } from '../shared/packages'
+import { packages } from '../scripts/catalog'
 import english from '../i18n/locales/en'
 
 type Copy = typeof english
@@ -51,16 +51,18 @@ export default defineNuxtModule({
       const packageBody = [
         '# ' + copy.packagesTitle, 'Canonical: ' + packageUrl, copy.packagesIntro,
         ...packages.flatMap(pkg => {
-          const links = []
-          links.push(`[npm](https://www.npmjs.com/package/@pocketrts/${pkg.id})`)
-          links.push(`[${copy.sourceCode}](${repository}/tree/main/packages/${pkg.id})`)
-          links.push(demos.includes(pkg.demo)
-            ? `[${copy.tryDemo}](${site.origin}/demos/${pkg.demo}/)` : copy.demoPending)
-          if (demos.includes(pkg.demo)) {
-            links.push(`[${copy.runLocally}](${repository}/tree/main/apps/${pkg.demo}-demo)`)
-            if ('hint' in pkg) links.push(copy[pkg.hint])
+          const description = copy[pkg.description as keyof Copy]
+          const hint = pkg.hint ? copy[pkg.hint as keyof Copy] : ''
+          if (!description?.trim() || (pkg.hint && !hint?.trim())) {
+            throw new Error(`Missing catalog translation for ${locale.code}: ${pkg.name}`)
           }
-          return ['## @pocketrts/' + pkg.id, copy[pkg.description], ...links]
+          const links = [`[npm](${pkg.npm})`]
+          links.push(`[${copy.sourceCode}](${pkg.source})`)
+          if (demos.includes(pkg.demo)) {
+            links.push(`[${copy.tryDemo}](${site.origin}${pkg.path})`, `[${copy.runLocally}](${pkg.local})`)
+            if (hint) links.push(hint)
+          } else links.push(copy.demoPending)
+          return ['## ' + pkg.name, description, ...links]
         }),
       ].join('\n\n')
       const packagePart = ['## ' + copy.packagesTitle, '**Source:** ' + packageUrl, packageBody].join('\n\n')

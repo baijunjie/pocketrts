@@ -1,9 +1,10 @@
+import type { PackageEntry } from '~~/shared/packages'
 import { defineLink } from '@unhead/vue'
 import { homePath, locales, markdownPath } from '~~/shared/locales'
 import { principles, questions, site, siteNameParams } from '~~/shared/site'
-import { packages } from '~~/shared/packages'
 
 export function useSitePageSeo(page: 'home' | 'packages') {
+  const packages = useRuntimeConfig().public.packages as PackageEntry[]
   const { locale, t } = useI18n()
   const localeHead = useLocaleHead({ seo: true })
   const active = computed(() => locales.find(item => item.code === locale.value)!)
@@ -48,7 +49,7 @@ export function useSitePageSeo(page: 'home' | 'packages') {
         '@type': 'CollectionPage', '@id': canonical.value + '#webpage', url: canonical.value,
         name: title(), description: description(), inLanguage: current.code, isPartOf: { '@id': website },
         mainEntity: { '@type': 'ItemList', itemListElement: packages.map((pkg, index) => ({
-          '@type': 'ListItem', position: index + 1, name: '@pocketrts/' + pkg.id, url: canonical.value + '#' + pkg.id,
+          '@type': 'ListItem', position: index + 1, name: pkg.name, url: canonical.value + '#' + pkg.id,
         })) },
       }]),
     ]

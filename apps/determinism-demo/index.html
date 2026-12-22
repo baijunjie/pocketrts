@@ -8,24 +8,16 @@
   <body class="playground">
     <header class="overview">
       <div class="heading">
-      <p class="packages">@pocketrts/determinism</p>
+        <p class="packages">@pocketrts/determinism</p>
         <h1>Deterministic simulation</h1>
-        <p class="intro">The building blocks that keep a lockstep simulation bit-identical on every device.</p>
+        <p class="intro">Run a particle simulation twice with the same seed. Change one random draw and watch for the first mismatched checksum.</p>
       </div>
     </header>
 
     <main>
     <section class="card">
-      <h2>The same math on every engine</h2>
-      <p><code>Math.sin</code> and friends may differ in the last bit between Chrome, Safari and Firefox. <code>dmath</code> rebuilds them from operations IEEE 754 fixes exactly, so its fingerprint over fixed samples is the same everywhere.</p>
-      <p>This browser's <code>dmath</code> fingerprint: <strong id="fp"></strong> <span id="fp-verdict"></span></p>
-      <p>How often this browser's <code>Math</code> disagrees with <code>dmath</code> in the last bit (10&#8239;000 random inputs each):</p>
-      <div class="scroll"><table id="ulps"><thead><tr><th>Function</th><th>Results that differ</th><th>Largest difference</th></tr></thead><tbody></tbody></table></div>
-    </section>
-
-    <section class="card">
       <h2>Replays give the same checksums</h2>
-      <p>A swarm of 300 seeded particles steering with <code>dmath</code> and <code>RNG</code>. <code>StateHasher</code> hashes the whole state every 30 steps; run it again and every checksum matches. Let one particle take its jitter from <code>Math.random</code> once instead: that particle moves differently, and since run B also skips one draw of its seeded <code>RNG</code>, every later draw shifts and the whole swarm drifts apart.</p>
+      <p>Both runs start with 300 particles and the same seed. A single unseeded draw in run B shifts the sequence that follows.</p>
       <div class="row">
         <label>Seed <input id="seed" type="number" value="7" min="1" max="99999" /></label>
         <label><input type="checkbox" id="cheat" /> Use <code>Math.random</code> once at step 100</label>
@@ -33,7 +25,10 @@
       </div>
       <canvas id="swarm" width="480" height="300" role="img" aria-label="Particle swarm of both runs"></canvas>
       <p class="muted">Run A is drawn in blue, run B in red on top: while they agree, only red shows.</p>
+      <p id="result" role="status"></p>
+      <details><summary>Compare all ten checkpoints</summary>
       <div class="scroll"><table id="sums"><thead><tr><th>Step</th><th>Run A</th><th>Run B</th><th>Match</th></tr></thead><tbody></tbody></table></div>
+      </details>
     </section>
 
     <section class="card">
@@ -74,6 +69,14 @@
       <textarea id="src" rows="8" spellcheck="false" wrap="off" aria-label="Code to check"></textarea>
       <ul id="hits"></ul>
     </section>
+
+    <details class="card">
+      <summary>Inspect cross-engine math and rounding</summary>
+      <p><code>Math.sin</code> and friends may differ in the last bit between Chrome, Safari and Firefox. <code>dmath</code> rebuilds them from operations IEEE 754 fixes exactly, so its fingerprint over fixed samples is the same everywhere.</p>
+      <p>This browser's <code>dmath</code> fingerprint: <strong id="fp"></strong> <span id="fp-verdict"></span></p>
+      <p>How often this browser's <code>Math</code> disagrees with <code>dmath</code> in the last bit (10&#8239;000 random inputs each):</p>
+      <div class="scroll"><table id="ulps"><thead><tr><th>Function</th><th>Results that differ</th><th>Largest difference</th></tr></thead><tbody></tbody></table></div>
+    </details>
 
     </main>
 

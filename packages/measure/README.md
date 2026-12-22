@@ -2,6 +2,8 @@
 
 Run repeatable, headless simulation batches in Node.js. The game supplies the simulation and chooses what to measure. This development tool uses Node.js child processes and has no runtime package dependencies.
 
+Explore [paired runs in the courier demo](../../apps/measure-demo) or generate the same results locally with Node.js.
+
 ## Interface
 
 | Name | Purpose |

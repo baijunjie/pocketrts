@@ -2,6 +2,8 @@
 
 Run a real-time strategy simulation off the main thread and keep a read-only replica of it for rendering, interface and sound. The game declares which fields of its state to sync; the package sends delta snapshots of them in transferable buffers and applies them to the replica. On top of that, a session runs the authoritative simulation in a Web Worker (or on the same thread): it batches frames, tracks requests in flight, gives the render interpolation factor, and tells a game that could not start from one that failed mid-match. No runtime dependencies.
 
+Try the [snapshot demo](../../apps/sync-demo) to compare full and incremental updates and restore a saved map.
+
 ## Install
 
 ```sh

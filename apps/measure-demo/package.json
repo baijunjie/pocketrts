@@ -1,0 +1,25 @@
+{
+  "name": "@pocketrts/measure-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Compare travel times from paired Node simulation batches",
+  "license": "MIT",
+  "author": "BaiJunjie <bjj19851010@gmail.com>",
+  "type": "module",
+  "checkInputs": ["packages/determinism/src/guard.ts"],
+  "scripts": {
+    "test": "vitest run --config ../../vitest.shared.ts",
+    "dev": "vite",
+    "build": "pnpm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "sample": "node --experimental-strip-types --conditions=@pocketrts/source sample.ts"
+  },
+  "dependencies": {
+    "@pocketrts/measure": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "vite": "7.3.8"
+  }
+}

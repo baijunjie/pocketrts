@@ -1,0 +1,10 @@
+@import '../../demo-theme.css';
+
+.track { background: #122a23; border-radius: 4px; overflow: hidden }
+.track div { height: 30px; background: var(--blue) }
+#trial-bar { background: var(--green) }
+#count { margin-inline-start: 10px }
+details { background: var(--paper); border: 1px solid var(--edge); padding: 14px; border-radius: 10px; margin-top: 14px }
+table { width: 100%; border-collapse: collapse; margin-top: 12px; font-variant-numeric: tabular-nums }
+th, td { text-align: end; padding: 4px; border-bottom: 1px solid var(--edge) }
+th:first-child { text-align: start }

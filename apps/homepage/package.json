@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "author": "BaiJunjie <bjj19851010@gmail.com>",
+  "checkInputs": ["packages/*/package.json"],
   "checkDependencies": ["apps/*-demo"],
   "scripts": {
     "dev": "node scripts/build-demos.mjs && nuxt dev",
@@ -10,8 +11,10 @@
     "build": "node scripts/build-demos.mjs && nuxt generate",
     "preview": "python3 scripts/preview.py",
     "typecheck": "nuxt prepare && nuxt typecheck",
-    "check": "pnpm run typecheck && pnpm run build && pnpm run check:seo",
+    "test": "node --experimental-strip-types --test scripts/catalog.test.mjs",
+    "check": "pnpm run typecheck && pnpm run test && pnpm run build && pnpm run check:seo",
     "check:seo": "python3 scripts/check-seo.py",
+    "check:demos": "node --experimental-strip-types scripts/check-demos.mjs",
     "cards": "node scripts/generate-share-cards.mjs",
     "postinstall": "nuxt prepare"
   },

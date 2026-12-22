@@ -1,0 +1,8 @@
+@import '../../demo-theme.css';
+
+#roster { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(6px, 1vw, 14px) }
+#roster button { color: var(--blue); background: #193229; border-color: #57796a; padding: 12px 2px }
+#roster button[aria-pressed='true'] { color: var(--green); background: #304f3c; border-color: currentColor }
+#roster svg { display: block; width: clamp(38px, 6vw, 66px); margin: auto auto 6px }
+#roster button[aria-pressed='false'] .check { display: none }
+#members { color: var(--green); font-family: ui-monospace, monospace }

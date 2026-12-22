@@ -110,27 +110,38 @@ The portal omits invalid optional artwork and skips an entire card when its reso
 
 ## Open-source packages
 
-The catalog lists five TypeScript packages. All translations share the demo URLs.
+The catalog lists all ten public TypeScript packages in alphabetical order. Each has a standalone English demo. All 17 catalog languages share the same demo URLs. The hosted and local versions of each demo share one source.
 
-| Package | Purpose | Demo |
+| Package | What visitors can try | Demo |
 |---|---|---|
-| `@pocketrts/net` | Host or join rooms by code and exchange messages over WebRTC | `/demos/netplay/` |
-| `@pocketrts/lockstep` | Run a synchronized simulation on every peer and check for divergence | `/demos/lockstep/` |
-| `@pocketrts/determinism` | Reproduce calculations, random sequences and state checksums | `/demos/determinism/` |
-| `@pocketrts/grid` | Find paths, trace sight lines and arrange unit formations on a grid | `/demos/grid/` |
-| `@pocketrts/three` | Draw thousands of animated units in Three.js in a few draw calls, each with its own animation and team color | `/demos/three/` |
+| `@pocketrts/audio` | Move the listener and limit the voices to hear distance, stereo pan, grouping and priority | `/demos/audio/` |
+| `@pocketrts/determinism` | Compare seeded replays and inspect checksums, noise, binary commands and engine-dependent operations | `/demos/determinism/` |
+| `@pocketrts/grid` | March a formation across different terrain and inspect its flow field and route | `/demos/grid/` |
+| `@pocketrts/input` | Tap to place a flag, drag to pan and pinch to zoom around the midpoint | `/demos/input/` |
+| `@pocketrts/lockstep` | Simulate delays, disconnections and divergent checksums in one match | `/demos/lockstep/` |
+| `@pocketrts/measure` | Compare courier travel times in pairs on the same seeded routes | `/demos/measure/` |
+| `@pocketrts/net` | Host and join a WebRTC room by code, chat and transfer hosting | `/demos/netplay/` |
+| `@pocketrts/sync` | Edit a supply map, compare full and incremental updates to its replica, and restore a separate save | `/demos/sync/` |
+| `@pocketrts/three` | Change army size and detail levels and inspect the draw calls for animated units | `/demos/three/` |
+| `@pocketrts/units` | Save and recall a group after another unit takes a member's slot | `/demos/units/` |
 
-Each card links to the package on npm, its source code, its hosted demo and instructions for running the demo locally. The hosted demo opens in a new tab. Every site build includes all five demos. Equal-width cards fill two columns in the page's reading direction and stack into one column at widths of 720 px or less. The `@pocketrts/net` and `@pocketrts/lockstep` cards also show a short hint on what to try in their demo, and the catalog's Markdown copy carries the same hints. The demo pages themselves are English only, so translated hints keep the English button label "Leave" with a translation beside it.
+Each localized card describes the package and links to its npm page, source, hosted demo and local run instructions. The npm URL uses the full package name, including the `@pocketrts/` scope. The hosted demo opens in a new tab. The `net` and `lockstep` cards also give localized hints about what to try. Equal-width cards fill two columns in the page's reading direction and stack into one column at widths of 720 px or less.
+
+The catalog automatically matches each public package to one distinct demo that depends directly on it. A matching name takes precedence. Otherwise the demo must have a single public package dependency, which preserves the `netplay` URL for `net`. Missing, ambiguous or duplicate matches stop the build.
+
+The audio demo starts sound only after a visitor requests playback. Three drum cues share a voice. With one voice available, the signal takes priority whenever it is audible.
+
+The measure demo runs paired simulations in Node.js at build time. The browser reads the resulting table and lets visitors select 4, 8, 16 or 32 routes and a trial speed from 1 to 6 units per tick in water. It shows both mean travel times, the standard error of their paired differences and the individual results by seed. Matching the baseline speed of 2 gives identical times on every route.
 
 The netplay demo opens two independent clients in the same tab. Create a room as Player A and enter its code as Player B to chat, mark players ready, and press Leave as Player A to see Player B take over as host. The player panels sit side by side on wide screens and stack at widths of 780 px or less, with links to jump to either player. To join from separate windows or devices, open the single-client page at `/demos/netplay/client.html` on each.
 
 The lockstep demo runs on one page with no server: three simulated players play one match over an in-memory network, and the first player starts as host. Visitors click a player's field to move its ship (or leave the ships on autopilot) and can restart the match. Each player has a latency setting (none, +100, +300 or +800 ms) and Freeze, Cut off and Desync controls; Desync is not offered on the current host, whose checksum is the reference. Each player card shows its slot, world checksum and last checksum reported to the host, and an event log records the host's verdicts and which players were dropped. The player cards sit side by side and stack at widths of 900 px or less.
 
-The determinism demo lets visitors compare checksums from two seeded replays, generate terrain, inspect binary encoding and check code for nondeterministic operations.
+The determinism demo compares two runs every 30 steps through step 300 and reports the first differing checksum. When visitors replace a seeded draw at step 100, the next comparison is at step 120. Visitors can expand the checkpoint table and the cross-engine math comparison.
 
 In the grid demo, an army of 549 units in eight unit classes marches on one of five maps. Several gates (`gates`) shows ranks passing through nearby gates side by side. Parallel streets (`streets`) shows the army choosing a street and narrowing to fit. River, bridges and a ford (`river`) offers two bridges and a shorter, slower ford. Winding corridor (`corridor`) leaves 27 cells of open ground for the full column west of the first of four alternating walls. Boulder field (`rocks`) shows units threading around rocks and adjusting blocked goal spots. The URL parameters `map` and `formation` select the initial map and formation independently. A missing or unrecognized map defaults to Several gates. The supported formations are `column`, `line`, `wedge` and `loose`. A missing or unrecognized formation defaults to Column. For example, `/demos/grid/?map=gates&formation=wedge` opens Several gates with the army standing in a wedge.
 
-On opening a map or selecting **Start over**, the army stands in the selected formation facing east, with no destination set. The clock reads zero and the progress bar and pause button are disabled. Click or tap a destination to start marching and face the direction of arrival. For a short shift on clear ground, the ranks keep their current orientation. On the march this is the direction of travel, even if a previous drag set a different facing for arrival. To set the facing on arrival, start at the destination and drag more than one cell in the desired direction.
+On opening a map or selecting **Start over**, the army stands in the selected formation facing east, with no destination set. The clock reads zero and the progress bar and pause button are disabled. **Run example route** restarts the current map with the chosen formation and sends the army to that map’s preset destination. Click or tap a destination to start marching and face the direction of arrival. For a short shift on clear ground, the ranks keep their current orientation. On the march this is the direction of travel, even if a previous drag set a different facing for arrival. To set the facing on arrival, start at the destination and drag more than one cell in the desired direction.
 
 Each destination order starts a new timeline at the positions currently shown, even when the previous march is paused or rewound. The clock counts simulated seconds since that order. The progress bar estimates the percentage complete from elapsed time, the army's pace and the distances remaining to the units' spots. It can hold steady during a detour and reaches 100% only when the march has ended and all units are at rest.
 
@@ -158,7 +169,7 @@ Changing formation stops the advance while units take nearby places that fit the
 
 The **Trail and band** and **Goal spots** overlays are on by default. The **Flow field** overlay starts off. At the goal, units keep spots they can reach and fit into. Units whose spots are blocked step aside. If more than a quarter of the spots cannot be kept, the army gathers near the goal instead.
 
-The three demo needs WebGL 2. Its battlefield shows an army of blocky spearmen and smooth serpents walking, attacking and resting, darkened by fog outside a vision disc. Visitors set the army size (0 to 4000 spearmen in steps of 50, default 600, plus about one serpent for every eight spearmen), move the camera closer or farther, tint units by level of detail and pause; a line below reports the frame rate, draw calls, units at each level of detail and batch capacity. A second panel shows a spearman and a serpent portrait drawn by the same renderer in a chosen team color, optionally redrawn every frame. A third panel runs pixel checks on the visitor's GPU on load and again on demand (see `docs/product/rendering-unit-batches.md` "Demo checks").
+The Three.js demo needs WebGL 2. Its battlefield shows an army of blocky spearmen and smooth serpents walking, attacking and resting, darkened by fog outside a vision disc. Visitors set the army size (0 to 4000 spearmen in steps of 50, default 600, plus about one serpent for every eight spearmen), move the camera closer or farther, tint units by level of detail and pause. A line below reports the frame rate, draw calls, units at each level of detail and batch capacity. A second panel shows a spearman and a serpent portrait drawn by the same renderer in a chosen team color, optionally redrawn every frame. Pixel checks run on the visitor's GPU on load. An expandable panel shows the results and lets visitors repeat the checks (see `docs/product/rendering-unit-batches.md` "Demo checks").
 
 ## Error pages
 

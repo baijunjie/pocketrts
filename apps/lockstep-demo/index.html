@@ -10,7 +10,7 @@
       <div class="heading">
         <p class="packages">@pocketrts/lockstep</p>
         <h1>Lockstep playground</h1>
-        <p class="intro">Three players run the same simulation in this page, linked by a simulated network instead of a real connection. Only commands travel; every player steps its own world and the host compares checksums. Click a player's field to move its ship, then slow it down, freeze it, cut it off or corrupt its world.</p>
+        <p class="intro">Three simulated players exchange commands and compare checksums in one tab. Freeze a guest briefly, then unfreeze it to watch the match catch up. No network connection is needed.</p>
       </div>
     </header>
 
@@ -19,6 +19,7 @@
         <label><input type="checkbox" id="autopilot" checked /> Ships move on their own</label>
         <button id="restart" type="button">Restart match</button>
       </div>
+      <p>Tap any field to steer its ship. Compare the same turn on all three panels.</p>
       <div id="players" class="players"></div>
 
       <section class="card">
@@ -26,8 +27,8 @@
         <ol id="log" class="log" reversed aria-live="polite"></ol>
       </section>
 
-      <section class="card notes">
-        <h2>Things to try</h2>
+      <details class="card notes">
+        <summary>More experiments with latency, disconnects and desyncs</summary>
         <ul>
           <li><strong>Latency:</strong> commands take effect later for everyone (they run in the turn the host orders them into), but all three fields stay identical.</li>
           <li><strong>Freeze</strong> a player that is not the host: once it falls behind, the host halts the match and every player shows whom it is waiting for. Unfreeze it within 6&nbsp;s and it catches up; otherwise the host drops it for holding everyone up.</li>
@@ -36,7 +37,7 @@
           <li><strong>Desync</strong> a player other than the host (the host's checksum is the reference): its world changes behind the scheduler's back, its next checksum differs from the host's, and the host drops it.</li>
         </ul>
         <p class="muted">The time limits here are shorter than the package defaults so the outcomes show within seconds.</p>
-      </section>
+      </details>
     </main>
 
     <script type="module" src="./src/main.ts"></script>

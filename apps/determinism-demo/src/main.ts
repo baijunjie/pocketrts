@@ -112,6 +112,9 @@ function runReplay(): void {
   const cheat = $<HTMLInputElement>('#cheat').checked;
   const a = newSwarm(seed), b = newSwarm(seed);
   const body = $('#sums tbody');
+  const result = $('#result');
+  result.textContent = 'Comparing two runs…';
+  let firstDifference = 0;
   body.textContent = '';
   const tick = (): void => {
     for (let k = 0; k < 3 && a.step < STEPS; k++) {
@@ -119,6 +122,7 @@ function runReplay(): void {
       stepSwarm(b, cheat);
       if (a.step % EVERY === 0) {
         const ca = checksum(a), cb = checksum(b);
+        if (ca !== cb && !firstDifference) firstDifference = a.step;
         const tr = document.createElement('tr');
         for (const text of [String(a.step), ca.toString(16).padStart(8, '0'), cb.toString(16).padStart(8, '0'), ca === cb ? '✓ same' : '✗ diverged']) {
           const td = document.createElement('td');
@@ -131,6 +135,9 @@ function runReplay(): void {
     }
     drawSwarm(a, b);
     if (a.step < STEPS) replayTimer = requestAnimationFrame(tick);
+    else result.textContent = firstDifference
+      ? `First differing checksum at step ${firstDifference}.`
+      : 'All ten checkpoints match through step 300.';
   };
   tick();
 }
@@ -211,11 +218,15 @@ function sourceCheck(): void {
 
 mathSection();
 $('#run').addEventListener('click', runReplay);
-runReplay();
 for (const id of ['#noise-seed', '#octaves', '#noise-scale']) $(id).addEventListener('input', drawNoise);
-drawNoise();
 for (const id of ['#cmd-units', '#cmd-x', '#cmd-y']) $(id).addEventListener('input', codec);
-codec();
 $<HTMLTextAreaElement>('#src').value = SAMPLE;
 $('#src').addEventListener('input', sourceCheck);
-sourceCheck();
+
+// History navigation can restore form fields after the module first runs, without firing input events.
+window.addEventListener('pageshow', () => {
+  runReplay();
+  drawNoise();
+  codec();
+  sourceCheck();
+});

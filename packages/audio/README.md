@@ -2,6 +2,8 @@
 
 Schedule one-shot sounds for a listener in a game world. The mixer combines related cues, computes stereo pan and distance attenuation, and limits simultaneous voices. The game decides which events the listener may hear and handles assets and playback.
 
+Try the [spatial audio demo](../../apps/audio-demo) to hear how the voice limit affects a burst of sounds.
+
 ## Install
 
 Install `@pocketrts/audio` on its own. It ships as an ES module with TypeScript types and has no runtime dependencies.

@@ -2,11 +2,11 @@
 
 Interactive browser demo of [`@pocketrts/determinism`](../../packages/determinism) (private workspace package, plain TypeScript with Vite, no framework). Five sections, all in `src/main.ts`:
 
-1. **Math**: this browser's `mathFingerprint()` against the value every engine must produce, and how often the engine's own `Math` disagrees with `dmath` in the last bit.
-2. **Replay**: a seeded particle swarm run twice side by side, with `StateHasher` checksums every 30 steps; one `Math.random` call makes the runs diverge.
-3. **Noise**: `fbm` terrain from a seed.
-4. **Codec**: a command written with `ByteWriter` and read back with `ByteReader`, showing the float32 rounding of coordinates.
-5. **Source check**: `findNondeterminism` over editable code.
+1. **Replay** overlays two runs of a seeded particle swarm and compares `StateHasher` checksums every 30 steps. Enable the single `Math.random` draw at step 100 and press **Run twice and compare**. The first checkpoint after that draw is at step 120. Expand **Compare all ten checkpoints** to see both sequences.
+2. **Noise** draws terrain from a seed with `fbm`.
+3. **Codec** writes a command with `ByteWriter` and reads it back with `ByteReader` to show float32 rounding.
+4. **Source check** runs `findNondeterminism` over editable code.
+5. **Inspect cross-engine math and rounding** compares this browser's `mathFingerprint()` with the expected value and shows how often its own `Math` disagrees with `dmath` in the last bit.
 
 Opening the page in different browsers (Chromium, WebKit, Firefox) shows the same fingerprint and the same checksum sequence for the same seed.
 

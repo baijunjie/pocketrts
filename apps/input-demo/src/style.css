@@ -1,0 +1,6 @@
+@import '../../demo-theme.css';
+
+#map { display: block; width: 100%; border-radius: 8px; cursor: grab; touch-action: none; user-select: none }
+#map:active { cursor: grabbing }
+#map:focus-visible { outline: 3px solid var(--signal); outline-offset: 4px }
+.lab #in, .lab #out { min-width: 46px; font-size: 1.25rem }

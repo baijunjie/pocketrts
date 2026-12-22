@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Build a squad · @pocketrts/units</title>
+  </head>
+  <body class="playground lab">
+    <header class="overview">
+      <div class="heading">
+        <p class="packages">@pocketrts/units</p>
+        <h1>Build a squad</h1>
+        <p class="intro">Select units and save a control group. Replace a unit to see why the replacement stays out of the saved group.</p>
+      </div>
+    </header>
+    <main>
+      <div class="workbench">
+        <div class="stage">
+          <div class="readout"><b>Training field</b><span class="number" id="total"></span></div>
+          <div id="roster" role="group" aria-label="Toggle units"></div>
+          <div class="readout"><b>Group 1</b><span id="members"></span></div>
+        </div>
+        <section class="controls">
+          <h2>Save and recall a group</h2>
+          <p>Toggle the shields, save your group, then clear the selection and recall it.</p>
+          <div class="toolbar">
+            <button id="save" class="primary">Save group</button>
+            <button id="clear">Clear selection</button>
+            <button id="recall">Recall group</button>
+          </div>
+          <button id="replace">Replace first selected unit</button>
+          <p id="status" role="status">Two units are selected. Try saving them together.</p>
+        </section>
+      </div>
+      <p class="explanation"><code>UnitSelection</code> remembers each slot and its unique unit ID. A replacement occupies the same spot but has a new ID. Try recalling the group after replacing a member.</p>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

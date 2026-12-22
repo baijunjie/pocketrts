@@ -5,6 +5,8 @@ Input handling for real-time strategy games, pure logic with no runtime dependen
 - **Gestures**: a tap, a single-pointer drag (for a selection box) and a two-pointer pinch that scales, rotates and pans at once, recognized from pointer ids and positions.
 - **Camera control**: one controller maps mouse, keyboard, trackpad, fingers and on-screen controls to the same camera actions (pan, zoom about an anchor, turn, tilt, reset, focus, follow). The game enables turning and tilting to suit its camera. An optional browser adapter (`@pocketrts/input/browser`) wires the wheel, trackpad, Safari's gesture events, edge scrolling and middle-button drags.
 
+Try the [gesture demo](../../apps/input-demo) to place a waypoint, pan and zoom on a map.
+
 ## Install
 
 ```sh

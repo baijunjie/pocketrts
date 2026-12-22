@@ -10,7 +10,7 @@
       <div class="heading">
         <p class="packages">@pocketrts/grid</p>
         <h1>Grid pathfinding</h1>
-        <p class="intro">Guide an army through narrow gates, across bridges and around obstacles with a shared flow field.</p>
+        <p class="intro">Watch a formation find its way through gates, across bridges and around obstacles. Run the example route or give your own order on the map.</p>
       </div>
     </header>
 
@@ -35,6 +35,7 @@
             <option value="8">8×</option>
           </select>
         </label>
+        <button id="example" type="button">Run example route</button>
         <button id="reset" type="button"><span aria-hidden="true">↺</span> Start over</button>
         <div class="overlays" role="group" aria-label="Show">
           <label><input type="checkbox" id="show-flow" /> Flow field</label>
@@ -62,7 +63,7 @@
           <li><b>Winding corridor</b> — the ranks follow the trail around wall ends, all the way to the back of the column.</li>
           <li><b>Boulder field</b> — the army threads between rocks. At the goal, units whose spots hit a rock step aside while the rest hold their formation.</li>
         </ul>
-        <p>Column (the default), Line, Wedge and Loose set the formation the army keeps on open ground and at the goal. Ranks close up where a bend or a narrow passage calls for it, then spread out again. Changing formation halts the march until the ranks form up again. Click or tap to face the direction of travel on arrival. Drag from the destination to choose a different facing.</p>
+        <p>Column (the default), Line, Wedge and Loose set the formation the army keeps on open ground and at the goal. Ranks close up where a bend or a narrow passage calls for it, then spread out again. Changing formation halts the march until the ranks form up again.</p>
       </details>
     </main>
 

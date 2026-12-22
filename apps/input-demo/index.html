@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Navigate by touch · @pocketrts/input</title>
+  </head>
+  <body class="playground lab">
+    <header class="overview">
+      <div class="heading">
+        <p class="packages">@pocketrts/input</p>
+        <h1>Navigate by touch</h1>
+        <p class="intro">Turn pointer events into taps, drags and pinches. Try placing a waypoint, moving the map and zooming in without losing your target.</p>
+      </div>
+    </header>
+    <main>
+      <div class="workbench">
+        <div class="stage">
+          <div class="readout"><b id="gesture">Ready</b><span class="number" id="scale">100%</span></div>
+          <svg id="map" tabindex="0" role="img" aria-label="Tactical map. Arrow keys pan, Enter marks the center." viewBox="0 0 480 300">
+            <defs>
+              <pattern id="mesh" width="36" height="36" patternUnits="userSpaceOnUse">
+                <path d="M0 36V0H36" fill="none" stroke="#d4efcf" opacity=".24"/>
+              </pattern>
+              <g id="woods" fill="#305d49" stroke="#254c3a" stroke-width="2"><path d="M0 0 11-27 22 0Z M19 6 28-19 38 6Z M8 12 16-7 24 12Z"/></g>
+              <g id="fort" stroke="#563d27" stroke-width="3" fill="#ffe2a1"><path d="M-16 12V-14H-9V-7H-3V-14H3V-7H9V-14H16V12Z"/><path d="M-4 12V3H4V12" fill="#563d27"/></g>
+            </defs>
+            <g id="terrain">
+              <rect x="-500" y="-400" width="1500" height="1100" fill="#91ad78"/>
+              <path d="M-380 320Q30 90 220 220T880 30V670H-380Z" fill="#7b9e69"/>
+              <path d="M-500 60Q110-60 190 98T382 210T940 390" stroke="#d0d5a1" stroke-width="52" fill="none"/>
+              <path d="M-500 60Q110-60 190 98T382 210T940 390" stroke="#5ba9b4" stroke-width="40" fill="none"/>
+              <path d="M-160 357 90 207 240 150 371 67 620-49" stroke="#ead39d" stroke-width="11" fill="none"/>
+              <path d="M206 166 263 137" stroke="#7a583a" stroke-width="17"/>
+              <rect x="-500" y="-400" width="1500" height="1100" fill="url(#mesh)"/>
+              <use href="#woods" x="25" y="108"/><use href="#woods" x="68" y="121"/><use href="#woods" x="47" y="143"/>
+              <use href="#woods" x="260" y="53"/><use href="#woods" x="310" y="40"/><use href="#woods" x="393" y="260"/>
+              <use href="#fort" x="90" y="207"/><use href="#fort" x="371" y="67"/>
+              <g id="flag" transform="translate(240 150)" stroke="#412c25" stroke-width="3"><path d="M0 0V-40"/><path d="M0-40H28L20-30 28-20H0Z" fill="#f78253"/></g>
+            </g>
+          </svg>
+        </div>
+        <section class="controls">
+          <h2>Try a gesture</h2>
+          <p>Tap to move the flag. Drag to pan or pinch with two fingers to zoom. A drag cancels the tap.</p>
+          <div class="toolbar">
+            <button id="out" aria-label="Zoom out">−</button>
+            <button id="in" aria-label="Zoom in">+</button>
+            <button id="reset">Reset view</button>
+          </div>
+          <p id="status" role="status">Flag at 240, 150. Focus the map to use the arrow keys and Enter.</p>
+        </section>
+      </div>
+      <p class="explanation"><code>GestureRecognizer</code> separates a tap from a drag and tracks two pointers together. The map applies the reported scale around the midpoint of your fingers.</p>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mix the battlefield · @pocketrts/audio</title>
+  </head>
+  <body class="playground lab">
+    <header class="overview">
+      <div class="heading">
+        <p class="packages">@pocketrts/audio</p>
+        <h1>Mix the battlefield</h1>
+        <p class="intro">Hear how distance, stereo position and priority shape a burst of sounds. Nearby events of the same kind share one voice.</p>
+      </div>
+    </header>
+    <main>
+      <div class="workbench">
+        <div class="stage">
+          <div class="readout"><b>Listening field</b><span class="number" id="voices"></span></div>
+          <svg id="field" viewBox="0 0 480 232" role="img" aria-label="Low notes on the left, a high signal on the right. The listener moves between them.">
+            <g stroke="#769588" fill="none"><path d="M30 65H450" stroke-dasharray="4 6"/>
+              <g id="listener"><circle r="58"/><circle r="37"/><circle r="19" fill="#142820" stroke="var(--green)" stroke-width="2"/>
+                <path d="M-10 4V-1A10 10 0 0 1 10-1V4M-10 1V9M10 1V9" stroke-width="4" stroke="var(--green)"/></g>
+            </g>
+            <g fill="var(--blue)"><circle cx="50" cy="102" r="9"/><circle cx="74" cy="120" r="9"/><circle cx="42" cy="132" r="9"/></g>
+            <path fill="var(--signal)" d="M426 96 446 116 426 136 406 116Z"/>
+            <g text-anchor="middle" fill="white" font-size="18"><text x="56" y="190">Drums</text><text x="425" y="190">Signal</text></g>
+          </svg>
+          <div><b>Last burst</b><div id="mix">Play a burst to inspect the mix.</div></div>
+        </div>
+        <section class="controls">
+          <h2>Listen to four cues</h2>
+          <label>Listener position <input id="position" type="range" min="0" max="100" value="50" /></label>
+          <label>Voice limit <select id="limit"><option value="2">2</option><option value="1">1</option></select></label>
+          <button id="play" class="primary">Play burst</button>
+          <p id="status" role="status">Three drums play together. With one voice, the higher-priority signal wins when audible.</p>
+        </section>
+      </div>
+      <p class="explanation"><code>VoiceMixer</code> calculates gain and pan, combines matching cues and allocates voices. Web Audio plays the scheduled notes only after you press Play. Use headphones for the stereo effect.</p>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

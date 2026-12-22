@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { discover } from './catalog.ts'
+
+test('finds each public library once, including legacy names and demos with helper dependencies', t => {
+  const root = mkdtempSync(join(tmpdir(), 'demo-catalog-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const apps = join(root, 'apps')
+  function manifest(path, data) {
+    const dir = join(root, path)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(data))
+  }
+  manifest('packages/tool', { name: '@pocketrts/tool', private: true })
+  manifest('packages/a', { name: '@pocketrts/a' })
+  manifest('packages/b', { name: '@pocketrts/b' })
+  mkdirSync(join(apps, 'removed-demo/dist'), { recursive: true })
+  manifest('apps/legacy-demo', { dependencies: { '@pocketrts/a': 'workspace:*' } })
+  assert.throws(() => discover(apps), /Missing demo for @pocketrts\/b/)
+  manifest('apps/b-demo', { dependencies: { '@pocketrts/a': 'workspace:*', '@pocketrts/b': 'workspace:*' } })
+  assert.deepEqual(discover(apps).map(pkg => [pkg.id, pkg.path]), [['a', '/demos/legacy/'], ['b', '/demos/b/']])
+  manifest('apps/another-demo', { dependencies: { '@pocketrts/a': 'workspace:*' } })
+  assert.throws(() => discover(apps), /duplicate demo/)
+})

@@ -1,0 +1,22 @@
+{
+  "name": "@pocketrts/input-demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Try taps, drags and two-finger zoom on a tactical map",
+  "license": "MIT",
+  "author": "BaiJunjie <bjj19851010@gmail.com>",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "pnpm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@pocketrts/input": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "vite": "7.3.8"
+  }
+}

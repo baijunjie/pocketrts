@@ -7,7 +7,6 @@ button, select {
 }
 button { background: #344f3b; color: white; font-weight: 650; cursor: pointer }
 details { border: 1px solid var(--line); padding: 12px 16px; background: #fffefa; border-radius: 8px }
-summary { font-weight: 650; cursor: pointer }
 .toolbar, .overlays {
   display: flex;
   flex-wrap: wrap;

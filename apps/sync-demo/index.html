@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Send only the changes · @pocketrts/sync</title>
+  </head>
+  <body class="playground lab">
+    <header class="overview">
+      <div class="heading">
+        <p class="packages">@pocketrts/sync</p>
+        <h1>Send only the changes</h1>
+        <p class="intro">Keep a display in sync with a simulation. Edit the Simulation map, then send a snapshot to update its replica.</p>
+      </div>
+    </header>
+    <main>
+      <div class="workbench">
+        <div class="stage">
+          <div class="maps">
+            <div><b>Simulation</b><div class="tiles" id="source" role="group" aria-label="Toggle supply depots"></div></div>
+            <div><b>Replica</b><div class="tiles" id="copy" role="img"></div></div>
+          </div>
+          <div class="readout"><span id="sequence"></span><span class="number" id="bytes"></span></div>
+          <meter id="payload" min="0" max="16" value="16" aria-label="Array data sent out of 16 bytes"></meter>
+        </div>
+        <section class="controls">
+          <h2>Move the supplies</h2>
+          <p>Tap a tile to add or remove a depot. Send twice without editing to see an empty update.</p>
+          <div class="toolbar">
+            <button class="primary" id="send">Send changes</button>
+            <button id="full">Send full map</button>
+          </div>
+          <div class="toolbar">
+            <button id="save">Save map</button>
+            <button id="restore" disabled>Restore map</button>
+          </div>
+          <p id="status" role="status"></p>
+        </section>
+      </div>
+      <p class="explanation"><code>SnapshotWriter</code> sends the span from the first changed tile to the last in row order. The meter counts array data only, excluding headers and padding. <code>packState</code> saves the simulation separately in memory.</p>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

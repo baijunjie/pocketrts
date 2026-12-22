@@ -2,6 +2,8 @@
 
 Interactive browser demo of [`@pocketrts/three`](../../packages/three) (private workspace package, plain TypeScript with Vite and three.js, no framework). The homepage builds it and serves it at `/demos/three/`.
 
+Increase the army size and move the camera farther away. Turn on the level-of-detail tint to see which units switch models. Expand **Inspect the pixel checks on this GPU** to see the results or run the checks again.
+
 | File | Role |
 |------|------|
 | `src/models.ts` | Two models built in code: a blocky spearman of rigid parts with three levels of detail (flat, so batches use the packed vertex format) and a smooth skinned serpent (two bones per vertex, one level). Both record `idle`, `walk` and `attack`. |

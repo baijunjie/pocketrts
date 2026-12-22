@@ -1,6 +1,6 @@
 # Pocket RTS
 
-Pocket RTS makes mobile-friendly real-time strategy games. If you're building a browser game, you can use our TypeScript packages for multiplayer, deterministic simulation, unit movement, unit selection, and drawing animated armies in Three.js. Several packages have a [playable demo](https://pocketrts.com/packages/).
+Pocket RTS makes mobile-friendly real-time strategy games. If you're building a browser game, you can use our TypeScript packages for multiplayer, deterministic simulation, unit movement, unit selection, and drawing animated armies in Three.js. Each package has an [interactive demo](https://pocketrts.com/packages/).
 
 Looking for a game to play? [Browse the Pocket RTS games](https://pocketrts.com/#games).
 
@@ -12,12 +12,12 @@ Looking for a game to play? [Browse the Pocket RTS games](https://pocketrts.com/
 | Advance a multiplayer simulation in lockstep and detect when peers disagree. | [@pocketrts/lockstep](packages/lockstep/README.md) | [Simulate lag or a desync](https://pocketrts.com/demos/lockstep/) |
 | Reproduce random sequences and weather from a seed, sample daylight and compare simulation checksums. | [@pocketrts/determinism](packages/determinism/README.md) | [Compare two replays](https://pocketrts.com/demos/determinism/) |
 | Find paths on a grid and move groups of units through narrow passages in formation. | [@pocketrts/grid](packages/grid/README.md) | [March an army across a map](https://pocketrts.com/demos/grid/) |
-| Select units, queue orders, acquire targets, time attacks and resolve projectiles. | [@pocketrts/units](packages/units/README.md) | — |
-| Handle gestures, touch controls, minimap input and camera movement. | [@pocketrts/input](packages/input/README.md) | — |
-| Run the simulation in a Web Worker and keep a replica on the main thread in step with delta snapshots. | [@pocketrts/sync](packages/sync/README.md) | — |
+| Select units, queue orders, acquire targets, time attacks and resolve projectiles. | [@pocketrts/units](packages/units/README.md) | [Save and recall a squad](https://pocketrts.com/demos/units/) |
+| Handle gestures, touch controls, minimap input and camera movement. | [@pocketrts/input](packages/input/README.md) | [Place a waypoint and pan the map](https://pocketrts.com/demos/input/) |
+| Run the simulation in a Web Worker and keep a replica on the main thread in step with delta snapshots. | [@pocketrts/sync](packages/sync/README.md) | [Compare full and incremental snapshots](https://pocketrts.com/demos/sync/) |
 | Batch animated units and scenery in Three.js, frame portraits and pool effects. | [@pocketrts/three](packages/three/README.md) | [Watch animated armies clash under fog](https://pocketrts.com/demos/three/) |
-| Combine nearby sounds, pan them relative to a listener and limit simultaneous voices. | [@pocketrts/audio](packages/audio/README.md) | — |
-| Run headless simulation batches across Node processes and compare paired samples. | [@pocketrts/measure](packages/measure/README.md) | — |
+| Combine nearby sounds, pan them relative to a listener and limit simultaneous voices. | [@pocketrts/audio](packages/audio/README.md) | [Mix drums and a signal](https://pocketrts.com/demos/audio/) |
+| Run headless simulation batches across Node processes and compare paired samples. | [@pocketrts/measure](packages/measure/README.md) | [Compare two couriers on the same routes](https://pocketrts.com/demos/measure/) |
 
 See the [RTS integration examples](docs/rts-integration.md) for independent imports, game-owned rules and recovery.
 

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { PhArrowSquareOut, PhCube, PhGitBranch, PhGridFour, PhPersonSimpleRun, PhUsersThree } from '@phosphor-icons/vue'
-import { packages, repository } from '~~/shared/packages'
+import type { PackageEntry } from '~~/shared/packages'
+import { PhArrowSquareOut, PhChartBar, PhCursor, PhArrowsClockwise, PhSpeakerHigh, PhShield, PhCube, PhGitBranch, PhGridFour, PhPersonSimpleRun, PhUsersThree } from '@phosphor-icons/vue'
+import type { Component } from 'vue'
 
 const { t } = useI18n()
 useSitePageSeo('packages')
-const demos = useRuntimeConfig().public.packageDemos
-const icons = { net: PhUsersThree, lockstep: PhGitBranch, determinism: PhCube, grid: PhGridFour, three: PhPersonSimpleRun }
+const { packages: entries, packageDemos: demos } = useRuntimeConfig().public
+const packages = entries as PackageEntry[]
+const icons: Record<string, Component> = { net: PhUsersThree, lockstep: PhGitBranch, determinism: PhCube, grid: PhGridFour, three: PhPersonSimpleRun,
+  units: PhShield, input: PhCursor, sync: PhArrowsClockwise, audio: PhSpeakerHigh, measure: PhChartBar }
 </script>
 
 <template>
@@ -14,20 +17,20 @@ const icons = { net: PhUsersThree, lockstep: PhGitBranch, determinism: PhCube, g
     <p class="package-intro">{{ t('packagesIntro') }}</p>
     <div class="package-grid">
       <article v-for="pkg in packages" :id="pkg.id" :key="pkg.id" class="package-card">
-        <component :is="icons[pkg.id]" :size="28" weight="duotone" aria-hidden="true" />
-        <h2 dir="ltr">@pocketrts/{{ pkg.id }}</h2>
+        <component :is="icons[pkg.id] ?? PhCube" :size="28" weight="duotone" aria-hidden="true" />
+        <h2 dir="ltr">{{ pkg.name }}</h2>
         <p>{{ t(pkg.description) }}</p>
         <div class="package-links">
-          <a :href="'https://www.npmjs.com/package/@pocketrts/' + pkg.id">npm <PhArrowSquareOut aria-hidden="true" /></a>
-          <a :href="repository + '/tree/main/packages/' + pkg.id">{{ t('sourceCode') }} <PhArrowSquareOut aria-hidden="true" /></a>
+          <a :href="pkg.npm">npm <PhArrowSquareOut aria-hidden="true" /></a>
+          <a :href="pkg.source">{{ t('sourceCode') }} <PhArrowSquareOut aria-hidden="true" /></a>
         </div>
         <template v-if="demos.includes(pkg.demo)">
-          <p v-if="'hint' in pkg" class="demo-hint">{{ t(pkg.hint) }}</p>
+          <p v-if="pkg.hint" class="demo-hint">{{ t(pkg.hint) }}</p>
           <div class="package-actions">
-            <a class="launch" :href="'/demos/' + pkg.demo + '/'" target="_blank" rel="noopener" :aria-label="t('tryDemo') + ' · ' + t('openDemo')">
+            <a class="launch" :href="pkg.path" target="_blank" rel="noopener" :aria-label="t('tryDemo') + ' · ' + pkg.name + ' · ' + t('openDemo')">
               {{ t('tryDemo') }} <PhArrowSquareOut aria-hidden="true" />
             </a>
-            <a :href="repository + '/tree/main/apps/' + pkg.demo + '-demo'">{{ t('runLocally') }}</a>
+            <a :href="pkg.local">{{ t('runLocally') }}</a>
           </div>
         </template>
         <p v-else class="demo-hint">{{ t('demoPending') }}</p>

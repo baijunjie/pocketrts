@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Compare two couriers · @pocketrts/measure</title>
+  </head>
+  <body class="playground lab">
+    <header class="overview">
+      <div class="heading">
+        <p class="packages">@pocketrts/measure</p>
+        <h1>Compare two couriers</h1>
+        <p class="intro">Run the same seeded routes with two movement speeds. Compare arrival times in pairs so both couriers face exactly the same flooded roads.</p>
+      </div>
+    </header>
+    <main>
+      <div class="workbench">
+        <div class="stage">
+          <div class="readout"><b>Mean travel time</b><span class="number" id="sample"></span></div>
+          <div class="readout"><span>Baseline</span><b id="base"></b></div>
+          <div class="track"><div id="base-bar"></div></div>
+          <div class="readout"><span>Trial</span><b id="trial"></b></div>
+          <div class="track"><div id="trial-bar"></div></div>
+          <div class="readout"><span>Paired standard error</span><b id="error"></b></div>
+        </div>
+        <section class="controls">
+          <h2>Change the trial</h2>
+          <p>Both travel 6 units per tick on dry ground. The baseline slows to 2 in water.</p>
+          <div><label for="speed">Trial speed in water</label> · <output for="speed" id="value"></output>
+            <input type="range" id="speed" min="1" max="6" value="4" />
+          </div>
+          <label>Routes <select id="count"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
+          <p role="status" id="status"></p>
+        </section>
+      </div>
+      <p class="explanation">These results come from <code>runBatch</code> in Node at build time. Change the controls to inspect a batch. Run <code>pnpm --filter @pocketrts/measure-demo sample</code> locally to regenerate the data.</p>
+      <details>
+        <summary>Inspect paired arrival times in ticks</summary>
+        <table>
+          <thead><tr><th>Seed</th><th>Baseline</th><th>Trial</th><th>Saved</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </details>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

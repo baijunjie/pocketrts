@@ -15,6 +15,19 @@ importers:
         specifier: 3.2.4
         version: 3.2.4(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
 
+  apps/audio-demo:
+    dependencies:
+      '@pocketrts/audio':
+        specifier: workspace:*
+        version: link:../../packages/audio
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.4
+        version: 22.20.4
+      vite:
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
+
   apps/determinism-demo:
     dependencies:
       '@pocketrts/determinism':
@@ -90,6 +103,19 @@ importers:
         specifier: 3.3.11
         version: 3.3.11(typescript@5.9.3)
 
+  apps/input-demo:
+    dependencies:
+      '@pocketrts/input':
+        specifier: workspace:*
+        version: link:../../packages/input
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.4
+        version: 22.20.4
+      vite:
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
+
   apps/lockstep-demo:
     dependencies:
       '@pocketrts/lockstep':
@@ -117,6 +143,19 @@ importers:
       '@pocketrts/grid-demo':
         specifier: workspace:*
         version: link:../grid-demo
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.4
+        version: 22.20.4
+      vite:
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
+
+  apps/measure-demo:
+    dependencies:
+      '@pocketrts/measure':
+        specifier: workspace:*
+        version: link:../../packages/measure
     devDependencies:
       '@types/node':
         specifier: 22.20.4
@@ -166,6 +205,19 @@ importers:
         specifier: 4.169.0
         version: 4.169.0(@cloudflare/workers-types@5.20261129.1)(@types/node@22.20.4)(vitest@3.2.4(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1))
 
+  apps/sync-demo:
+    dependencies:
+      '@pocketrts/sync':
+        specifier: workspace:*
+        version: link:../../packages/sync
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.4
+        version: 22.20.4
+      vite:
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
+
   apps/three-demo:
     dependencies:
       '@pocketrts/three':
@@ -181,6 +233,19 @@ importers:
       '@types/three':
         specifier: 0.187.0
         version: 0.187.0
+      vite:
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)
+
+  apps/units-demo:
+    dependencies:
+      '@pocketrts/units':
+        specifier: workspace:*
+        version: link:../../packages/units
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.4
+        version: 22.20.4
       vite:
         specifier: 7.3.8
         version: 7.3.8(@types/node@22.20.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(yaml@2.9.1)

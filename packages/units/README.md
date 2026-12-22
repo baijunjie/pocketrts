@@ -2,6 +2,8 @@
 
 Unit references, selection and control groups for real-time strategy games. Units live in slots that are reused when a unit dies; the package remembers each unit by its slot and the UID it had, so a selection, a control group or an order kept across frames never reaches the new unit that later takes the same slot. Pure logic over the game's arrays, no DOM, no runtime dependencies.
 
+Try the [control group demo](../../apps/units-demo) to see what happens when a new unit takes a saved member’s slot.
+
 ## Install
 
 ```sh

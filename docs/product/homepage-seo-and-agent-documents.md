@@ -26,7 +26,7 @@ Each homepage embeds one JSON-LD graph (schema.org) with exactly three nodes.
 | `WebSite` | The language's homepage URL, the site name, the description and the language code; published by the `Person`. |
 | `FAQPage` | The homepage's URL, title, description and language. It is part of the `WebSite`. Its main entity contains the two portal FAQ questions and their answers as shown on the page. It also lists the three vision principles in order as an item list named after the vision section. |
 
-The catalog graph contains the same `Person` and localized `WebSite` and a `CollectionPage` for the catalog. Its main entity is an `ItemList` with five entries, one per package, in display order. Each entry supplies its package name, position and URL with a fragment pointing to the corresponding card.
+The catalog graph contains the same `Person` and localized `WebSite` and a `CollectionPage` for the catalog. Its main entity is an `ItemList` with one entry per public package in catalog order. Each entry supplies its package name, one-based position and localized catalog URL with a fragment pointing to the corresponding card.
 
 ## Share cards
 
@@ -80,7 +80,7 @@ The homepage Markdown contains these sections in order, separated by blank lines
 5. `## <vision heading>`, then `### <principle>` and its paragraph for each of the three principles.
 6. `## <FAQ heading>`, then `### <question>` and its answer for each of the two portal questions.
 
-The catalog Markdown includes the localized heading, canonical URL and introduction, followed by the five package names and their descriptions. Each entry links to npm, source code, the hosted demo and its local run instructions. The `@pocketrts/net` and `@pocketrts/lockstep` entries also carry their card's demo hint (see `docs/product/homepage.md` "Open-source packages").
+The catalog Markdown includes the localized heading, canonical URL and introduction, followed by one section per package in display order. Each section contains the package name, localized description, npm link, source link, hosted demo and local run instructions. Each demo hint matches the corresponding card (see `docs/product/homepage.md` "Open-source packages").
 
 ### Full-text format
 
@@ -106,6 +106,8 @@ Publishing (see `docs/product/homepage.md` "Publishing") deploys only if the gen
 - Both legacy Portuguese page URLs have a static redirect and canonical link to their corresponding pages. The legacy Portuguese agent documents and share card match the current assets byte for byte.
 - The homepage JSON-LD graph has exactly the three nodes above. Both FAQ questions and answers match the visible page and the Markdown page. The Markdown showcase link points to the localized homepage's `#games` section.
 - Every localized homepage and catalog links to the Pocket RTS GitHub repository.
-- each catalog has its canonical and alternate links and a Markdown copy in both bundles, and is checked against the package list in `docs/product/homepage.md` "Open-source packages": its collection has one item per package; every package has its card and its name in the catalog Markdown, exactly one link to its hosted demo that opens in a new tab, and a link to its local run instructions; every hosted demo link serves its entry scripts; and the catalog shows one demo hint per package that has one, each also appearing in its Markdown;
+- The catalog covers every public package exactly once. Each demo is distinct and declares its package as a direct dependency.
+- Every localized catalog has canonical and alternate links, a Markdown copy in both bundles, a card for each package and a matching collection size. Each package name appears in the Markdown. Both HTML and Markdown must include the expected npm URL for every package and the demo hints described in `docs/product/homepage.md` "Open-source packages".
+- Each card links once to its hosted demo in a new tab and includes a local run link. The catalog contains no embedded frames. Each hosted demo's entry scripts resolve under its own URL.
 - the 404 fallback and `/404/` are `noindex, nofollow` with no canonical, alternate links or structured data, and the 404 fallback has no scripts;
 - every site link in `/llms.txt`, `/sitemap.md` and `/llms-full.txt` resolves to a published file.
