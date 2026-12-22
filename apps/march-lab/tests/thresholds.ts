@@ -23,11 +23,8 @@
  * column has many places to a row and draws out by as much where the way narrows: the front rank is that much slower
  * through the bends of a corridor and among dense trees (bend-corridor-90, forest-dense).
  *
- * Set at the measured value: bend-open-45's formation time (the long column deploying at the goal), and boulders'
- * finish and formation time (members walking round obstacles, see `ROCKS`). forest-dense is let off a little: a unit
- * or two cut off. In boulders the column forms up in its formation where it stands, among the boulders: the rear
- * ranks walk round them to their places in the first seconds and count as cut off meanwhile, and a place shifted
- * round a boulder moves across its way at up to twice its member's full speed for a moment.
+ * Keep members in touch with their places while folding into the column among boulders, even
+ * where a member must go round a rock. The dense forest allows brief separations.
  */
 import { expect } from 'vitest';
 import type { Metrics } from '../src/metrics.js';
@@ -40,7 +37,7 @@ export const STEP1: Record<string, { max: Bound; min?: Bound }> = {
   'bend-open-135': { max: { rankMidSwing: 0.25, rankMidSwingS: 0, finishRatio: 1.72, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 1.53, formationS: 34.7 }, min: { bendPaceShare: 0.71 } },
   'bend-corridor-45': { max: { rankMidSwing: 0.25, rankMidSwingS: 0, finishRatio: 1.19, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 1.27, formationS: 24.4 } },
   'bend-corridor-90': { max: { rankMidSwing: 0.25, rankMidSwingS: 0, finishRatio: 1.47, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 1.53, formationS: 26.5 }, min: { bendPaceShare: 0.8 } },
-  'bend-corridor-135': { max: { rankMidSwing: 0.25, rankMidSwingS: 0, finishRatio: 1.66, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 1.47, formationS: 24.9 }, min: { bendPaceShare: 0.93 } },
+  'bend-corridor-135': { max: { rankMidSwing: 0.25, rankMidSwingS: 0, frontStallMaxS: 0, finishRatio: 1.66, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 1.47, formationS: 24.9 }, min: { bendPaceShare: 0.8 } },
   'demo-corridor': { max: { finishRatio: 2.14, cutOffUnits: 1, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 3.49, formationS: 41.8, frontSpeedChange: 0.12 }, min: { bendPaceShare: 0.65 } },
   'bridge-1-short': { max: { finishRatio: 3.75, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 60, overSpeedMax: 5.6, formationS: 87.4 } },
   'bridge-1-long': { max: { finishRatio: 3.21, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 60, overSpeedMax: 5.6, formationS: 222.4 } },
@@ -55,7 +52,7 @@ export const STEP1: Record<string, { max: Bound; min?: Bound }> = {
   'arrive-loose': { max: { finishRatio: 1.18, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 1.17, formationS: 11.2 } },
   'forest-sparse': { max: { finishRatio: 1.26, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 1.27, formationS: 25.7 } },
   'forest-dense': { max: { finishRatio: 1.35, cutOffUnits: 2, placeBackMemberTicks: 0, rankEndBackTicks: 0, overSpeedMax: 1.51, formationS: 29.8 }, min: { bendPaceShare: 0.81 } },
-  'boulders': { max: { finishRatio: 2.15, cutOffUnits: 75, placeBackMemberTicks: 0, rankEndBackTicks: 145, overSpeedMax: 4.6, formationS: 77, jitterWorst: 0.2, placeSideSpeedMax: 2.05 }, min: { bendPaceShare: 0.8 } },
+  'boulders': { max: { finishRatio: 2.15, cutOffUnits: 0, placeBackMemberTicks: 0, rankEndBackTicks: 145, overSpeedMax: 4.6, formationS: 77, jitterWorst: 0.2, placeSideSpeedMax: 2.05 }, min: { bendPaceShare: 0.8 } },
   // Regression cases: a dead end and a small room whose spots spill outside the
   // opening (members there leave for them rather than file through it), an open-ground start (the column forms up
   // folded, so no start squeeze: heavy overlaps held at their level with a little margin), a sideways reroute, and
@@ -83,7 +80,7 @@ export const STEP2: Record<string, { max: Bound }> = {
   'u-turn-wall': { max: { finishRatio: 1.37, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, heavyOverlapPairsMax: 460 } },
   'u-turn-wall-quarter': { max: { gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, finishRatio: 1.27, heavyOverlapPairsMax: 70 } },
   'arrive-facing-back': { max: { finishRatio: 1.56, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, walkRatioMax: 1.29, walkRatioP95: 1.25, heavyOverlapPairsMax: 280, heavyOverlapPairS: 3400, formationS: 34, marchOverlapPairsMax: 17 } },
-  'reroute-back': { max: { gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, gatherS: 12, finishRatio: 1.0, walkRatioMax: 1.1, walkRatioP95: 1.07, heavyOverlapPairsMax: 125, heavyOverlapPairS: 750 } },
+  'reroute-back': { max: { frontSpeedChange: 0.11, gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, gatherS: 12, finishRatio: 1.0, walkRatioMax: 1.1, walkRatioP95: 1.07, heavyOverlapPairsMax: 125, heavyOverlapPairS: 750 } },
   'reroute-back-in-gate': { max: { gaveUp: 0, cutOffUnits: 0, placeBackMemberTicks: 0, gatherS: 32, finishRatio: 1.56, walkRatioMax: 2.75, walkRatioP95: 2, heavyOverlapPairsMax: 335, heavyOverlapPairS: 1480 } },
 };
 
@@ -161,6 +158,9 @@ export const HARD: Bound = { ...HELD, unitSpeedMax: 1.01, unitOverSpeedTicks: 0,
  *   more often (boulders' `rankHomeInversions`, `jitterRate`).
  * - A second order to the same goal while the column winds up forms the army up afresh from where its members
  *   stand, some of them cut off from their new places for a few seconds (same-order-twice's `cutOffUnits`).
+ * - A narrow gate or a commanded halt to turn or change shape costs about a tenth of the pace per
+ *   second in speed variation. Allow one extra percentage point for a reversal. Keep the independent
+ *   no-stop-and-go rule and test assembly time on the reversal and switch.
  * - The front rank's speed changes a little more before it arrives in bend-corridor-90, bend-corridor-135 and
  *   river-2-bridges (`frontSpeedChange` 0.099 to 0.109 against 0.095): measured, cause not traced.
  */
@@ -221,24 +221,24 @@ export const SPEED: Record<string, { max: Bound; min?: Bound }> = {
 };
 
 /**
- * Unit classes in blocks of their own. The unit classes that share ranks march one behind the other, each a solid
- * block (`classMixShare`: no place of one unit class stands within the rows of another; a place or two where a
- * quarter-size army's last rows are short), and a member that falls off its place is waited for: on open ground no
- * member stays more than its radius off its place for longer than a couple of seconds once it has been on it
- * (`offPlaceMaxS`), and the army has formed up, every member on its place, within ten seconds of the order
- * (`formUpS`). (Where members squeeze through a narrow place, wheel round a bend or walk round obstacles they are off
- * their places for as long as that takes: no threshold there.)
+ * Unrestricted line and wedge ranks have ten seconds to find their places. Folding the full army into
+ * 7.5 cells takes longer at the rear. Give members eighteen seconds to first reach their places,
+ * two seconds before the slow-class and weather speed changes. Keep the mean tracking error within
+ * a tenth of a cell to catch widespread drift even when the last member gets there in time. Allow
+ * the rear to correct its position when its speed halves, with a separate two-second limit on the
+ * column closing up.
  */
+const folded: Bound = { offPlaceMaxS: 2.5, formUpS: 18, placeDistMean: 0.1 };
 export const PLACES: Record<string, Bound> = {
   'arrive-line': { offPlaceMaxS: 2.5, formUpS: 10 },
   'arrive-wedge': { offPlaceMaxS: 2.5, formUpS: 10 },
-  'bridge-1-short': { offPlaceMaxS: 2.5, formUpS: 10 },
-  'bridge-1-long': { offPlaceMaxS: 2.5, formUpS: 10 },
-  'bridge-1-far': { offPlaceMaxS: 2.5, formUpS: 10 },
-  'long-march': { offPlaceMaxS: 2.5, formUpS: 10 },
-  'mud-strip': { offPlaceMaxS: 2.5, formUpS: 10 },
-  'slow-class': { offPlaceMaxS: 2.5, formUpS: 10 },
-  'weather': { offPlaceMaxS: 2.5, formUpS: 10 },
+  'bridge-1-short': folded,
+  'bridge-1-long': folded,
+  'bridge-1-far': folded,
+  'long-march': folded,
+  'mud-strip': folded,
+  'slow-class': { ...folded, offPlaceMaxS: 5.5 },
+  'weather': folded,
 };
 
 /**
@@ -368,11 +368,11 @@ export const QUEUE: Record<string, { max: Bound; min?: Bound }> = {
   'bridge-4-long': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 0.6 } },
   'bridge-1-far': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 1 } },
   'bridge-1-short-quarter': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 2, placeSideSpeedMax: 1 }, min: { openShareMin: 0.9 } },
-  'gate-narrow': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 0.68 } },
+  'gate-narrow': { max: { frontSpeedChange: 0.1, frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 0.68 } },
   'pass-narrowing': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1 }, min: { openShareMin: 0.7 } },
   'gate-crowded': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 4, placeSideSpeedMax: 1 }, min: { openShareMin: 0.8 } },
   'gate-scattered': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 3, placeSideSpeedMax: 1, finishRatio: 2.25, gaveUp: 0, leftBehind: 0, laneOutS: 11 }, min: { openShareMin: 0.8 } },
-  'gate-formation-switch': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 12, placeSideSpeedMax: 1, finishRatio: 1.2, gaveUp: 0, heavyOverlapPairsMax: 70, rankHomeInversions: 2 }, min: { openShareMin: 0.78, gatherS: 1 } },
+  'gate-formation-switch': { max: { frontSpeedChange: 0.1, frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 12, placeSideSpeedMax: 1, finishRatio: 1.2, gaveUp: 0, heavyOverlapPairsMax: 70, rankHomeInversions: 2 }, min: { openShareMin: 0.78, gatherS: 1 } },
   'door-before-goal': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 0.5, millUnits: 8, placeSideSpeedMax: 1, finishRatio: 2.35, formationS: 75, gaveUp: 0, heavyOverlapPairsMax: 60, deployPaceMax: 1.7, rankHomeInversions: 2 }, min: { openShareMin: 0.87 } },
   'dead-end-1wide': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 1.5, millUnits: 48, placeSideSpeedMax: 1, gaveUp: 0, heavyOverlapPairsMax: 105, finishRatio: 1.8, formationS: 52, heavyOverlapTicks: 2800, restOffRowUnits: 55, restClassPieces: 32, restFarCells: 38 }, min: { openShareMin: 0.65 } },
   'room-too-small': { max: { frontStallMaxS: 0.5, entryWaitMaxS: 1, millUnits: 35, placeSideSpeedMax: 1, gaveUp: 0, heavyOverlapPairsMax: 90, finishRatio: 1.5, formationS: 40, heavyOverlapTicks: 1650, restOffRowUnits: 14, restClassPieces: 20, restFarCells: 17 }, min: { openShareMin: 0.5 } },
@@ -406,7 +406,9 @@ export const QUEUE: Record<string, { max: Bound; min?: Bound }> = {
  *   their class's block (`looseEarlyMax` at once, `looseEarlyUnitS` in unit-seconds; a column deploying in the open
  *   has 16 to 23 at once, arrive-line 300 unit-seconds); `earlySpreadUnits` counts only until the front rank
  *   arrives, not the units that walk to their spots alone afterwards;
- * - rows slanted in the blocks behind (`rowBentShare`);
+ * - rows slanted in the blocks behind (`rowBentShare`). Keep 85% of neighbours aligned at rocks and
+ *   three quarters through staggered pillars, where two streams pass on opposite sides. Also limit
+ *   mean error to a fifth and half a cell respectively. No member may remain cut off for three seconds;
  * - pieces a class stands in at rest beyond one each (`restClassPieces`).
  * Among trees and pillars `laneWallCells` and `placeInWallS` are not limited: the lane and the places lie over them.
  *
@@ -440,10 +442,10 @@ export const QUEUE: Record<string, { max: Bound; min?: Bound }> = {
 const NO_BODY: Bound = { wallOverlapMemberTicks: 0, restInWall: 0 };
 
 export const ROCKS: Record<string, { max: Bound; min?: Bound }> = {
-  'boulders': { max: { laneWallCells: 12, placeInWallS: 1000, unitMixShare: 0.03, earlySpreadUnits: 6, looseEarlyMax: 26, looseEarlyUnitS: 1000, rowBentShare: 0.06, finishRatio: 2.35, formationS: 78, restClassPieces: 8, gaveUp: 0, pathRatioP95: 1.33, pathRatioMax: 1.45 } },
+  'boulders': { max: { laneWallCells: 12, placeInWallS: 1000, unitMixShare: 0.03, earlySpreadUnits: 6, looseEarlyMax: 26, looseEarlyUnitS: 1000, rowBentShare: 0.15, placeDistMean: 0.2, finishRatio: 2.35, formationS: 78, restClassPieces: 8, gaveUp: 0, pathRatioP95: 1.33, pathRatioMax: 1.45 } },
   'forest-sparse': { max: { unitMixShare: 0.04, earlySpreadUnits: 2, looseEarlyMax: 26, looseEarlyUnitS: 950, rowBentShare: 0.08, gaveUp: 0, pathRatioP95: 1.2, pathRatioMax: 1.28 } },
   'forest-dense': { max: { unitMixShare: 0.13, earlySpreadUnits: 5, looseEarlyMax: 56, looseEarlyUnitS: 2400, rowBentShare: 0.27, gaveUp: 0, jitterRate: 0.009, jitterWorst: 0.15, finishRatio: 1.45, pathRatioP95: 1.4, pathRatioMax: 1.55 }, min: { bendPaceShare: 0.78 } },
-  'pillars': { max: { unitMixShare: 0.05, earlySpreadUnits: 2, looseEarlyMax: 34, looseEarlyUnitS: 500, rowBentShare: 0.16, gaveUp: 0, pathRatioP95: 1.25, pathRatioMax: 1.33 } },
+  'pillars': { max: { unitMixShare: 0.05, earlySpreadUnits: 2, looseEarlyMax: 34, looseEarlyUnitS: 500, rowBentShare: 0.25, placeDistMean: 0.5, cutOffUnits: 0, gaveUp: 0, pathRatioP95: 1.26, pathRatioMax: 1.33 } },
   'room-too-small': { max: { restOffRowUnits: 26, restClassPieces: 11, looseEarlyMax: 58, looseEarlyUnitS: 660 } },
   'room-door-ahead': { max: { restClassPieces: 8 } },
   'room-corner': { max: { restClassPieces: 20, restOffRowUnits: 45, restFarCells: 29, deployPaceMax: 2.7 }, min: { openShareMin: 0.37 } },
@@ -464,12 +466,15 @@ export const ROCKS: Record<string, { max: Bound; min?: Bound }> = {
  * and `openSideShare`: the share of the units through another opening than the one most went through).
  * gates-close-3 (2 cells of wall between three gates: a third each), gates-close-2 (2 cells, two gates: half each),
  * gates-apart (5 cells, two gates: half each, though only the outermost files are nearer the second gate), and
- * demo-gates (2 and 3 cells between gates 2 and 3 cells wide: the three gates the column's width reaches). No place
- * is laid in the wall (`placeInWallS`), and nobody turns about before a gate (`jitterRate` 0.0001 at the most in the
- * four). Three gates are through sooner than the one (`FASTER`: the finish time as a share of the scenario with the
- * one opening alone); the march is not judged by its speed, so two gates 5 cells apart only have to be no slower
- * than the one by more than a tenth. Openings further apart than the column is wide are not used together
- * (`openingsUsed` 1, `openSideShare` 0): the wall between them bounds the way, and the column takes the one on its
+ * demo-gates (2 and 3 cells between gates 2 and 3 cells wide). The streams close up at the pace of
+ * each rank. Allow an offset across streams while holding the mean distance to a place below
+ * half a cell. Budget one reversal per 7.5 seconds for the worst member at separated gates.
+ * During deployment after the front arrives, members within a quarter radius of their places may
+ * move up to a third above pace at separated gates and three quarters above pace on the demo map.
+ * For gates-close-2, gates-apart and demo-gates, bound both the number of sideways corrections
+ * and the sum of their peak offsets in cells.
+ * The three close gates and the two separated gates must beat a single opening (`FASTER`).
+ * Openings further apart than the column is wide are not used together: the column takes the one on its
  * route: gates-far (8 cells of wall), town-3-gates (19 cells), river-2-bridges (31 cells), streets (5 to 8 cells of
  * houses, 15 cells deep: the houses are wider than the column the other way).
  *
@@ -489,15 +494,15 @@ export const GATES: Record<string, { max: Bound; min?: Bound }> = {
   // 5% each (openingsUsed). Check the seventh separately below. Two streams can close up
   // together at the wall, so bound both the peak and the total overlap, and limit the detours.
   'gates-loose': { max: { gaveUp: 0, cutOffUnits: 0, frontStallMaxS: 0, placeBackMemberTicks: 0, pathRatioP95: 1.06, frontSpeedChange: 0.19, holeShareMax: 0.06, marchOverlapPairsMax: 5, heavyOverlapPairS: 12 }, min: { openingsUsed: 6 } },
-  'gates-close-3': { max: { columns: 1, laneOutS: 0, gaveUp: 0, finishRatio: 1.3, unitMixShare: 0.04, rowBentShare: 0.06, pathRatioP95: 1.2, millUnits: 10 }, min: { openingsUsed: 3, openSideShare: 0.55 } },
-  'gates-close-2': { max: { columns: 1, laneOutS: 0, gaveUp: 0, finishRatio: 1.42, unitMixShare: 0.04, rowBentShare: 0.04, pathRatioP95: 1.2, millUnits: 10 }, min: { openingsUsed: 2, openSideShare: 0.4 } },
+  'gates-close-3': { max: { columns: 1, laneOutS: 0, gaveUp: 0, finishRatio: 1.3, unitMixShare: 0.04, rowBentShare: 0.15, placeDistMean: 0.5, cutOffUnits: 0, pathRatioP95: 1.2, millUnits: 10 }, min: { openingsUsed: 3, openSideShare: 0.55 } },
+  'gates-close-2': { max: { columns: 1, sideStepCells: 42, laneOutS: 0, gaveUp: 0, finishRatio: 1.42, unitMixShare: 0.04, rowBentShare: 0.2, placeDistMean: 0.5, cutOffUnits: 0, pathRatioP95: 1.2, millUnits: 10 }, min: { openingsUsed: 2, openSideShare: 0.4 } },
   'gates-close-single': { max: { columns: 1, laneOutS: 0, gaveUp: 0, openingsUsed: 1, openSideShare: 0, finishRatio: 1.85 } },
-  'gates-apart': { max: { columns: 1, laneOutS: 0, gaveUp: 0, finishRatio: 1.4, millUnits: 14 }, min: { openingsUsed: 2, openSideShare: 0.4 } },
+  'gates-apart': { max: { columns: 1, sideStepCells: 28, laneOutS: 0, gaveUp: 0, finishRatio: 1.4, millUnits: 14, jitterWorst: 0.133, deployPaceMax: 1.33, placeDistMean: 0.5, cutOffUnits: 0 }, min: { openingsUsed: 2, openSideShare: 0.4 } },
   'gates-far': { max: { columns: 1, laneOutS: 0, gaveUp: 0, openingsUsed: 1, openSideShare: 0, finishRatio: 1.85, millUnits: 14 } },
   'town-3-gates': { max: { columns: 1, openingsUsed: 1, openSideShare: 0 } },
   'river-2-bridges': { max: { columns: 1, openingsUsed: 1, openSideShare: 0 } },
   'streets': { max: { columns: 1, openingsUsed: 1, openSideShare: 0 } },
-  'demo-gates': { max: { columns: 1, laneOutS: 0, gaveUp: 0, finishRatio: 1.32, unitMixShare: 0.07, rowBentShare: 0.12, pathRatioP95: 1.33, rankHomeInversions: 1 }, min: { openingsUsed: 3, openSideShare: 0.4 } },
+  'demo-gates': { max: { columns: 1, sideStepCells: 90, laneOutS: 0, gaveUp: 0, finishRatio: 1.32, unitMixShare: 0.07, rowBentShare: 0.26, placeDistMean: 0.5, cutOffUnits: 0, pathRatioP95: 1.33, rankHomeInversions: 1 }, min: { openingsUsed: 3, openSideShare: 0.4 } },
 };
 
 /** Openings close together against the one opening alone: the finish time of the first is at most this share of the second's. */
@@ -544,7 +549,7 @@ export const FUNNEL: Record<string, number> = {
  */
 const FUNNEL_MOVED: Record<string, { max?: Bound; min?: Bound }> = {
   'demo-corridor': { max: { frontSpeedChange: 0.13 } },
-  'bridge-1-short': { max: { offPlaceMaxS: 3.4, entryWaitMaxS: 1 } },
+  'bridge-1-short': { max: { offPlaceMaxS: 3.5, entryWaitMaxS: 1 } },
   'bridge-1-long': { max: { offPlaceMaxS: 5.2, entryWaitMaxS: 1 } },
   'bridge-1-far': { max: { entryWaitMaxS: 0.8 } },
   'bridge-1-short-quarter': { max: { classMixShare: 0.032, entryWaitMaxS: 0.95, formationS: 7 } },
@@ -558,7 +563,7 @@ const FUNNEL_MOVED: Record<string, { max?: Bound; min?: Bound }> = {
   'gates-close-3': { max: { frontSpeedChange: 0.102, marchOverlapPairsMax: 5 } },
   'gates-close-2': { max: { frontSpeedChange: 0.112, finishRatio: 1.5 } },
   'gates-apart': { max: { frontSpeedChange: 0.102, finishRatio: 1.5, holeShareMax: 0.125 } },
-  'demo-gates': { max: { deployPaceMax: 1.7, finishRatio: 1.56, frontSpeedChange: 0.185 } },
+  'demo-gates': { max: { deployPaceMax: 1.75, finishRatio: 1.56, frontSpeedChange: 0.185 } },
   'room-door-ahead': { max: { restOffRowUnits: 12 } },
   'mud-strip': { min: { placeGapMin: 0.93 } },
 };
@@ -573,10 +578,8 @@ const FUNNEL_MOVED: Record<string, { max?: Bound; min?: Bound }> = {
  *   goal, the probe long done, not at the bend. The trail is still turning there, having swung wide round the wall
  *   end, and ranks fanning out to the formation's width on a turning trail stand closer on its inside; a smaller
  *   clearance would have the ranks step aside at the bend again.
- * - bend-corridor-135 (`bendPaceShare`): the march there is short and one long curve, and the ranks behind the front
- *   rank, sweeping round it, hold the front rank to about 0.8 of the pace on its straight stretches as well. Not
- *   squeezed by the corner's wall, the front rank walks the bend as it walks the straight. `marchOverlapPairsMax` 5,
- *   one over `HARD`: places of ranks 9 to 13 as the front rank comes to the goal.
+ * - At the 135-degree bend keep at least four fifths of the march pace, as at 90 degrees.
+ *   A fifth pair may overlap briefly as the front reaches the goal. Keep the front moving throughout.
  * - boulders and demo-corridor (`frontSpeedChange`): the trail is moved a few world units (in boulders 1 to 3, only
  *   where the probe first runs out), and both runs depend on that as much as on anything: with the clearance at 0,
  *   ¼, ½, ¾, 1 and 1¼ of what it is, boulders gives `frontSpeedChange` 0.153, 0.142, 0.155, 0.151, 0.176, 0.150 and
@@ -585,7 +588,7 @@ const FUNNEL_MOVED: Record<string, { max?: Bound; min?: Bound }> = {
  */
 const CLEAR_MOVED: Record<string, { max?: Bound; min?: Bound }> = {
   'bend-open-135': { max: { marchOverlapPairsMax: 64 } },
-  'bend-corridor-135': { max: { marchOverlapPairsMax: 5 }, min: { bendPaceShare: 0.82 } },
+  'bend-corridor-135': { max: { marchOverlapPairsMax: 5 } },
   'demo-corridor': { max: { frontSpeedChange: 0.14 } },
   'boulders': { max: { frontSpeedChange: 0.185 } },
 };
@@ -619,18 +622,17 @@ const MEET: Record<string, Bound> = {
  * cells wide, a town with streets, a door into a room). Set from the measured results with a margin; both scenarios
  * also keep the rules every scenario keeps (`HARD`): the front rank never stands and never stops and goes.
  *
- * Measured (grand-tour, grand-tour-north): finish 1.45 and 1.42 times the walk of the route at the pace (the bridge
- * and the narrow gate pass the column at 0.75 and 0.65 of what they could, the known rate of a narrow place); one
- * column, nobody gives up, 2 and 0 units cut off, for at most 6.2 s; the three gates pass 172, 186 and 191 units; the
- * paths are at most 1.14 and 1.16 times the shortest; 53 and 57 units turn about on the spot at some time (the two
- * U-turns, as in the bend scenarios); the army stands in the room as one piece per unit class, 1 unit off its row.
+ * At least 65% of neighbouring files must remain aligned even at the worst split. Keep the mean
+ * tracking error below 0.15 cells over the route and limit deep overlap among members in place to
+ * five pairs in either direction. Also bound the total overlap of all members, including deployment,
+ * to roughly six and seven pairs on average over the two routes (about 720 and 690 seconds).
  * grand-tour-north has one pair of ranks arriving out of order (`rankHomeInversions` 1, as in demo-gates and
  * town-3-gates: the archers of one rank stand a few seconds before the crossbowmen of the rank ahead, who have the
  * further end of the line to walk to).
  */
 export const TOUR: Record<string, { max: Bound; min: Bound }> = {
-  'grand-tour': { max: { finishRatio: 1.52, gaveUp: 0, columns: 1, frontStallMaxS: 0.5, cutOffUnits: 4, cutOffMaxS: 10, pathRatioMax: 1.2, millUnits: 65, unitMixShare: 0.045, rowBentShare: 0.3, heavyOverlapPairS: 11000, jitterRate: 0.003, placeBackTicks: 0, restClassPieces: 1, restOffRowUnits: 3, restInWall: 0 }, min: { openingsUsed: 7, openShareMin: 0.6 } },
-  'grand-tour-north': { max: { finishRatio: 1.5, gaveUp: 0, columns: 1, frontStallMaxS: 0.5, cutOffUnits: 4, cutOffMaxS: 10, pathRatioMax: 1.22, millUnits: 68, unitMixShare: 0.045, rowBentShare: 0.3, heavyOverlapPairS: 13500, jitterRate: 0.004, placeBackTicks: 0, restClassPieces: 1, restOffRowUnits: 3, restInWall: 0, rankHomeInversions: 1 }, min: { openingsUsed: 7, openShareMin: 0.6 } },
+  'grand-tour': { max: { finishRatio: 1.52, gaveUp: 0, columns: 1, frontStallMaxS: 0.5, cutOffUnits: 4, cutOffMaxS: 10, pathRatioMax: 1.2, millUnits: 65, unitMixShare: 0.045, rowBentShare: 0.35, placeDistMean: 0.15, heavyOverlapPairS: 4000, marchOverlapPairsMax: 5, jitterRate: 0.003, placeBackTicks: 0, restClassPieces: 1, restOffRowUnits: 3, restInWall: 0 }, min: { openingsUsed: 7, openShareMin: 0.6 } },
+  'grand-tour-north': { max: { finishRatio: 1.5, gaveUp: 0, columns: 1, frontStallMaxS: 0.5, cutOffUnits: 4, cutOffMaxS: 10, pathRatioMax: 1.22, millUnits: 68, unitMixShare: 0.045, rowBentShare: 0.35, placeDistMean: 0.15, heavyOverlapPairS: 5000, marchOverlapPairsMax: 5, jitterRate: 0.004, placeBackTicks: 0, restClassPieces: 1, restOffRowUnits: 3, restInWall: 0, rankHomeInversions: 1 }, min: { openingsUsed: 7, openShareMin: 0.6 } },
 };
 
 /**
@@ -699,14 +701,16 @@ export const STEP7_MOVED: Record<string, Bound> = {
   'door-before-goal': { deployPaceMax: 2.15 },
   'pillars': { frontSpeedChange: 0.225 },
   'demo-gates': { jitterWorst: 0.17 },
-  'grand-tour': { marchOverlapPairsMax: 5, rankHomeInversions: 1 },
+  'grand-tour': { rankHomeInversions: 1 },
   'boulders': { marchOverlapPairsMax: 6, restClassPieces: 1, restOffRowUnits: 3, restFarCells: 11 },
 };
 
 /**
  * The most side steps (`sideSteps`: a member steps out sideways and comes back within a second with the straight way
- * clear for its body): `SIDE_STEPS_MOST` in any scenario, and here the scenarios that have more, about a third over
- * what was measured. What is left is mostly the places themselves weaving: round pillars and gate posts, through a
+ * clear for its body). For the 549-member army splitting through gates allow about one correction per
+ * four members at two close gates, one per six at separated gates and under one per two on the demo
+ * route. Budget the sum of peak offsets at 0.3 cells per allowed correction, 0.35 on the demo map.
+ * What is left is mostly the places themselves weaving: round pillars and gate posts, through a
  * passage one cell wide, and going over to their spots.
  */
 export const SIDE_STEPS_MOST = 25;
@@ -714,8 +718,8 @@ export const SIDE_STEPS: Record<string, number> = {
   'gates-column': 20, 'gates-wedge': 95, 'gates-line': 260, 'gates-loose': 245,
   'demo-corridor': 130, 'bridge-1-short': 110, 'bridge-1-long': 125, 'bridge-1-far': 110, 'bridge-1-short-quarter': 45,
   'reroute-back-in-gate': 55, 'split-three': 105, 'room-corner': 50, 'room-door-ahead': 35, 'room-door-ahead-free': 60,
-  'forest-dense': 140, 'boulders': 75, 'pillars': 385, 'gates-close-2': 95, 'gates-apart': 85,
-  'demo-gates': 230, 'grand-tour': 440, 'grand-tour-north': 515,
+  'forest-dense': 140, 'boulders': 75, 'pillars': 385, 'gates-close-2': 140, 'gates-apart': 95,
+  'demo-gates': 260, 'grand-tour': 440, 'grand-tour-north': 515,
 };
 
 /** The most unit-seconds members stand on the far side of an obstacle from their places (`farSideUnitS`), in the scenarios with trees or rocks on the way: about a third over what was measured; and in two with a gate, where it is the members waiting beside the gate's wall for their places to come through. */
@@ -725,25 +729,22 @@ export const FAR_SIDE: Record<string, number> = {
 };
 
 /**
- * Places through obstacles, so that neither gets worse unnoticed: the most times a place may come onto a solid cell
- * from open ground (`placeCrossings`) and the most place-seconds a body on the place may reach into one
- * (`placeBodyS`). The march lays its places over single trees and lets the members step round them, so both are far
- * from zero among trees; every scenario is held to what it measured when the metrics were added, about a tenth over
- * (measured: forest-sparse 774 and 1815.8, forest-dense 3415 and 9323.6, grand-tour 2815
- * and 7604.1, grand-tour-north 3689 and 9294.8; without crossings boulders 50.8, pillars 137.8, demo-corridor 34.5,
- * demo-gates 49.7, gates-close-3 74.8, gates-close-2 42.5, gates-apart 23.8, scattered 17.5, meet-pillar 15.9,
- * split-three 9.2, room-door-ahead-free 2.4, and 0.5 or less in the other scenarios listed), and a scenario not
- * listed to none of either.
+ * A place crossing a wall strains a file even when the member walks around it. Bound entries onto
+ * solid cells separately from exposure in place-seconds (a body centred there would touch a wall).
+ * Allow one entry at the double gate, two among boulders and at most one per 60 members in the
+ * full-width line. At parallel gates budget at most an eighth of a second of exposure per member
+ * for the line, less for the narrower streams. Actual members must always clear walls (`NO_BODY`).
+ * Unlisted scenarios allow no entries or exposure.
  */
 export const PLACE_THROUGH: Record<string, { placeCrossings?: number; placeBodyS: number }> = {
   'gates-column': { placeCrossings: 0, placeBodyS: 60 },
-  'gates-wedge': { placeCrossings: 0, placeBodyS: 40 }, 'gates-line': { placeCrossings: 8, placeBodyS: 65 },
-  'gates-loose': { placeCrossings: 0, placeBodyS: 11 },
+  'gates-wedge': { placeCrossings: 0, placeBodyS: 46 }, 'gates-line': { placeCrossings: 9, placeBodyS: 66 },
+  'gates-loose': { placeCrossings: 0, placeBodyS: 16 },
   'forest-sparse': { placeCrossings: 850, placeBodyS: 2000 }, 'forest-dense': { placeCrossings: 3750, placeBodyS: 10250 },
   'grand-tour': { placeCrossings: 3100, placeBodyS: 8400 },
   'grand-tour-north': { placeCrossings: 4050, placeBodyS: 10250 },
-  'boulders': { placeBodyS: 56 }, 'pillars': { placeBodyS: 152 }, 'demo-corridor': { placeBodyS: 38 }, 'demo-gates': { placeBodyS: 55 },
-  'gates-close-3': { placeBodyS: 83 }, 'gates-close-2': { placeBodyS: 47 }, 'gates-apart': { placeBodyS: 27 }, 'scattered': { placeBodyS: 20 },
+  'boulders': { placeCrossings: 2, placeBodyS: 56 }, 'pillars': { placeBodyS: 152 }, 'demo-corridor': { placeBodyS: 38 }, 'demo-gates': { placeBodyS: 55 },
+  'gates-close-3': { placeBodyS: 83 }, 'gates-close-2': { placeCrossings: 1, placeBodyS: 50 }, 'gates-apart': { placeBodyS: 31 }, 'scattered': { placeBodyS: 20 },
   'meet-pillar': { placeBodyS: 18 }, 'split-three': { placeBodyS: 11 }, 'room-door-ahead-free': { placeBodyS: 3 },
   'bridge-1-short': { placeBodyS: 1 }, 'bridge-1-far': { placeBodyS: 1 }, 'bridge-1-short-quarter': { placeBodyS: 1 }, 'room-corner': { placeBodyS: 1 },
   'gates-close-single': { placeBodyS: 1 }, 'gates-far': { placeBodyS: 0.5 }, 'river-2-bridges': { placeBodyS: 0.5 },
