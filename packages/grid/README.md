@@ -10,12 +10,12 @@ Try it: [`apps/grid-demo`](../../apps/grid-demo) (`pnpm --filter @pocketrts/grid
 pnpm add @pocketrts/grid
 ```
 
-ES module, TypeScript types included. Depends on `@pocketrts/determinism`.
+ES module, TypeScript types included. The build bundles the math, noise and random number helpers it uses from `@pocketrts/determinism`. The published package has no runtime dependencies.
 
 ## Concepts
 
 - Cells are numbered row-major: `cell = y * w + x`. Directions are indices into `DIRX` / `DIRY` (clockwise from east, y down; odd = diagonal).
-- The game owns the grid. The package reads what it is given (cost and block arrays, step-rule callbacks) and never stores game objects.
+- The game owns the grid. Pathfinding reads the arrays and callbacks it is given (costs, blocks, step rules) and never stores game objects.
 - Diagonal steps normally follow `cornerFree`: no squeezing between two diagonal obstacles, so a one-cell-wide 8-connected wall (see `ringChain`) really closes.
 - Everything is deterministic for identical inputs, including budgeted flow-field progress (the budget counts nodes, not time), so it is safe in lockstep simulations.
 
@@ -23,6 +23,15 @@ ES module, TypeScript types included. Depends on `@pocketrts/determinism`.
 
 | Export | Role |
 |--------|------|
+| `orientBody`, `BodyShape`, `Body` | Prepare a circle or oriented box with optional rounded corners and forward offset, including its projected bounds. |
+| `bodyContact`, `BodyContact` | Compute a separation normal and either the exact signed surface distance or a fast lower bound on clearance. |
+| `terrainLayer`, `MapSize` | Generate a seeded noise layer for terrain such as elevation or moisture. |
+| `riverChannel`, `RiverOptions`, `River` | Generate a continuous river with deep water, fords and candidate bridge spans. |
+| `scatterCells` | Place sites deterministically with a terrain filter and spacing from other sites. |
+| `sitesConnected` | Check that sites share a connected region under the game's passability rules. |
+| `roadNetwork` | Route links in order using game-defined costs that can favor existing roads. |
+| `SideVision` | Track visible cells and separately detected entities for each side sharing vision in the simulation. |
+| `LastSeen`, `Sighting` | Keep local exploration and copies of observed entity data separate for each side when switching views. |
 | `FlowFields`, `FlowField`, `FlowLayer`, `FlowFieldOptions`, `DEFAULT_FLOW_FIELD_OPTIONS` | Flow-field cache over one or more layers (`cost` in tenths, 0 = impassable, outer ring must be 0; `canStep`, `canStepDiag`). `get(key, layer, tick, seeds)` returns the cached field or starts one; `maintain(tick)` once per step advances searches within `budget` heap pops, recomputes fields still in use after `invalidate()` and swaps them in whole, and evicts unused ones; `finish(field)` completes one at once. A field's `dirs[cell]` is a direction, `DIR_HERE` on a goal, `DIR_NONE` where not reached yet. |
 | `cornerFree(block, w, a, b)` | The usual diagonal rule. |
 | `LocalPathfinder`, `LocalStepRules` | Reusable bounded A* (`find(w, h, start, goal, limit, rules)`, path in `path` / `length`, goal first); gives up beyond `limit` cells of path or `maxNodes` expansions. For short detours where a flow field per target would be waste. |
@@ -53,7 +62,7 @@ ES module, TypeScript types included. Depends on `@pocketrts/determinism`.
 | `orderMove(motion, units, order)`, `MoveOrder`, `MoveGroup`, `rerouteGroup`, `walkToSpots` | Order units to a goal in one column or by proximity, refresh the route and any obstructed assembly places after a map edit, and send units to spots the game has fitted to its map. |
 | `bodyClear(ground, x, y, r)` | Whether a body of radius r about (x, y) is clear of every blocked cell, as the unit motion judges it: for a game that fits spots to its map the way the units will stand on them. |
 | `stepMotion(motion, dt, tick)` | Advance every unit one step: the columns, each unit's own walk (to its place, to its spot, round obstacles), friendly units moving apart softly, nobody faster than its own full speed. |
-| `MotionRules`, `DEFAULT_MOTION_RULES`, `motionRules(scale, overrides?)`, `MotionContacts` | The tunable values of unit motion (acceleration, easing, giving up, pushing apart, leaving a column) scaled like `marchRules`, and the callbacks for a game's own collision rules (`yield`, `solid`). |
+| `MotionRules`, `DEFAULT_MOTION_RULES`, `motionRules(scale, overrides?)`, `MotionContacts` | The tunable values of unit motion (acceleration, easing, giving up, pushing apart, leaving a column) scaled like `marchRules`, and the callbacks for a game's collision rules and body geometry (`yield`, `solid`, `body`). |
 | `marchTrailAt(march, rules, b)`, `MARCH_POINT` | A point of the trail at distance `b` behind the probe, with its heading, usable width on each side and the direction of the cross-section on each side of the trail (`lx`, `ly` on the right, `llx`, `lly` on the left); for drawing the column's route. |
 | `marchPartsAt(march, rules, b)`, `MARCH_PARTS` | The obstacles the column's ranks part round at distance `b` behind the probe, from the left: the stretch across the trail each covers there (`a` to `b`), the offset that parts the files passing it on the left from those passing it on the right (`m`), the offset of the edge of the way beyond it (`far`), the estimated distance along the trail to it (`ahead`, zero alongside or past it), and how much wider the way is there for the parts (`wide`); for drawing and for measuring the column. |
 | `DIRX`, `DIRY`, `DIR_HERE`, `DIR_NONE` | Direction tables and markers. |

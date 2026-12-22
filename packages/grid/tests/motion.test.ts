@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addUnit, createMotion, DEFAULT_MARCH_RULES, DEFAULT_MOTION_RULES, FlowFields, GridGround, haltUnits, lineFormation, MARCH_SLOT, marchSlot, motionRules, MOVE_HOME, MOVE_IDLE,
+  addUnit, orientBody, createMotion, DEFAULT_MARCH_RULES, DEFAULT_MOTION_RULES, FlowFields, GridGround, haltUnits, lineFormation, MARCH_SLOT, marchSlot, motionRules, MOVE_HOME, MOVE_IDLE,
   MOVE_MARCH, MOVE_WALK, STEER, orderMove, removeUnit, rerouteGroup, stepMotion, walkToSpots, type Motion, type MotionContacts, type MotionRules,
 } from '../src/index.js';
 import { readSections, travel } from '../src/motionCohesion.js';
@@ -1286,4 +1286,17 @@ it('keeps the push from a follower when another file crosses head-on', () => {
   w.wantX[0] = -30;
   separate(mo, DT);
   expect(w.pushX[0]).toBe(0);
+});
+
+it('uses the body surface inside the broad phase before applying the game yield policy', () => {
+  const body = orientBody({ halfLength: 5, halfWidth: 1 });
+  const w = world([2], 10, 10, [], { body: () => body, solid: () => true });
+  const { x, y } = w.mo;
+  x[1] = x[0];
+  y[1] = y[0] + 3;
+  w.run(1);
+  expect(y[1] - y[0]).toBe(3);
+  y[1] = y[0] + 1;
+  w.run(1);
+  expect(y[1] - y[0]).toBeGreaterThan(1);
 });

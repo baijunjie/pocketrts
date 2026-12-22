@@ -121,6 +121,14 @@ A model whose vertex normals all equal their face normals and that has one bone 
 
 The batch sets `vertexColors` (and `flatShading` for flat models) on the material, patches it before your `onBeforeCompile` and combines your `customProgramCacheKey` (or your hook's source) with the model's variant. Give each batch its own material: its uniforms hold the model's texture. In your hook, `transformed` is already the unit's position in mesh space after `#include <begin_vertex>`; the vertex shader has `aCustom` and a `varying vec4 vUnitCustom` you can declare in your fragment shader. Shadows use depth and distance materials the batch makes, without frame interpolation or transitions. A three.js shader without the expected chunks throws when it compiles rather than drawing nothing.
 
+### Render quality (`@pocketrts/three/quality`)
+
+| Name | Purpose |
+| --- | --- |
+| `deviceTier`, `DeviceCapacity` | Select a game-defined quality tier from available device readings. |
+| `pixelRatioFor` | Cap the device pixel ratio and apply the current resolution scale. |
+| `DynamicRes`, `ResolutionPolicy` | Adjust resolution from measured frame times and reverse reductions that yield too little improvement. |
+
 ## three.js versions
 
 Two things depend on three.js internals, verified for 0.170 through 0.187:

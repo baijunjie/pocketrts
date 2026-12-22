@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/net",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Browser peer-to-peer rooms for small multiplayer games: signaling client, WebRTC mesh, channels and host-authoritative state",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
@@ -17,6 +17,7 @@
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
+      "lobby": ["./dist/lobby.d.ts"],
       "protocol": ["./dist/protocol.d.ts"]
     }
   },
@@ -30,6 +31,11 @@
       "@pocketrts/source": "./src/protocol.ts",
       "types": "./dist/protocol.d.ts",
       "import": "./dist/protocol.js"
+    },
+    "./lobby": {
+      "@pocketrts/source": "./src/lobby.ts",
+      "types": "./dist/lobby.d.ts",
+      "import": "./dist/lobby.js"
     },
     "./package.json": "./package.json"
   },

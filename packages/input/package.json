@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/input",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Input handling for RTS games without the DOM: battlefield gestures (tap, drag, pinch) and a cross-device camera controller (pan, anchored zoom, turn, tilt, focus, follow) for mouse, trackpad and touch",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
@@ -25,10 +25,16 @@
       "types": "./dist/browser.d.ts",
       "import": "./dist/browser.js"
     },
+    "./minimap": {
+      "@pocketrts/source": "./src/minimap.ts",
+      "types": "./dist/minimap.d.ts",
+      "import": "./dist/minimap.js"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
     "*": {
+      "minimap": ["./dist/minimap.d.ts"],
       "browser": ["./dist/browser.d.ts"]
     }
   },

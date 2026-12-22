@@ -3,6 +3,7 @@
  * one it brushes), how fast it may go, a step towards a velocity or a point, its own way to a point when the line is
  * blocked, and friendly units moving apart where they overlap.
  */
+import { bodyContact } from './body.js';
 import { dmath } from '@pocketrts/determinism';
 import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
 import type { MarchGround } from './marchTypes.js';
@@ -269,6 +270,7 @@ export function seek(mo: Motion, gr: MarchGround, i: number, top: number, tx: nu
  * apart no faster than `push` of its full speed. Pairs the game calls solid push in full.
  */
 export function separate(mo: Motion, dt: number): void {
+  const contact = { gap: 0, x: 0, y: 0 };
   const w = mo.work, { x, y, radius } = mo, { firm, wantX, wantY, pushX, pushY } = w, C = mo.options.contacts;
   for (let i = 0; i < mo.n; i++) {
     pushX[i] = pushY[i] = 0;
@@ -300,6 +302,15 @@ export function separate(mo: Motion, dt: number): void {
       const rr = ri + radius[j];
       let ox = x[i] - x[j], oy = y[i] - y[j], d2 = ox * ox + oy * oy;
       if (d2 >= rr * rr) return;
+      if (C?.body) {
+        // Evaluate ties in one canonical order even at coincident pivots.
+        const sign = i < j ? 1 : -1;
+        bodyContact(C.body(Math.min(i, j)), C.body(Math.max(i, j)), sign * ox, sign * oy, 'separate', contact);
+        if (contact.gap >= 0) return;
+        ox = sign * contact.x;
+        oy = sign * contact.y;
+        d2 = 1;
+      }
       const solid = C?.solid ? C.solid(i, j) : false;
       let share = firm[i] > firm[j] || firm[i] === 2 ? 0 : firm[i] < firm[j] ? 1 : (radius[j] * radius[j]) / (r2 + radius[j] * radius[j]);
       if (C?.yield) share = C.yield(i, j, share);
@@ -311,7 +322,7 @@ export function separate(mo: Motion, dt: number): void {
         oy = sg * ((a % 5) - 2) * 0.1;
         d2 = ox * ox + oy * oy;
       }
-      const dd = Math.sqrt(d2), ov = (rr - dd) * share;
+      const dd = Math.sqrt(d2), ov = (C?.body ? -contact.gap : rr - dd) * share;
       if (solid) {
         hx += (ox / dd) * ov;
         hy += (oy / dd) * ov;

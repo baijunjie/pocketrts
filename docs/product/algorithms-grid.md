@@ -1,6 +1,6 @@
 # Algorithms: grid algorithms (@pocketrts/grid)
 
-`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, A* over per-cell float costs within an area, 4-connected regions, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view and fog of war per side, polygons, 8-connected wall chains, formations in ranks (line, column, wedge, loose) and a column march system. It is a public npm package (ES module, TypeScript types included) of pure logic over typed arrays, with no DOM access, depending only on `@pocketrts/determinism`.
+`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, A* over per-cell float costs within an area, 4-connected regions, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view and fog of war per side, polygons, 8-connected wall chains, formations in ranks (line, column, wedge, loose) and a column march system. The published ES module includes TypeScript types and has no DOM access or runtime dependencies. It bundles the math, noise and random number helpers it uses from `@pocketrts/determinism` at build time.
 
 ## Grid conventions
 
@@ -12,7 +12,7 @@
   | (dx, dy) | (1, 0) | (1, 1) | (0, 1) | (−1, 1) | (−1, 0) | (−1, −1) | (0, −1) | (1, −1) |
 
   `DIR_HERE` (8) marks a goal cell of a flow field, `DIR_NONE` (255) a cell not reached.
-- **The game owns the grid.** The package reads the arrays and callbacks it is given (costs, blocks, step rules) and never stores game objects.
+- **The game owns the grid.** Pathfinding reads the arrays and callbacks it is given (costs, blocks, step rules) and never stores game objects.
 - **Corner rule.** `cornerFree(block, w, a, b)` allows a diagonal step from `a` to `b` only when neither cell nor either of the two corner cells it brushes past is blocked (non-zero in `block`); it is symmetric in `a` and `b`. With this rule units never squeeze between two diagonal obstacles, so a one-cell-wide 8-connected wall closes.
 - **Determinism.** Every result is deterministic for identical inputs and identical call sequences, including budgeted flow-field progress, so the package is safe in lockstep simulations. Results may change between versions, and every peer of a match runs the same version: see `docs/product/algorithms-determinism.md` "Versions and results".
 - **Reused buffers.** `FlowFields`, `LocalPathfinder`, `CostPathfinder` and `BucketGrid` own and reuse their buffers and are not re-entrant: one instance per world, or one shared instance when calls never interleave.

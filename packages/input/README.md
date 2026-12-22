@@ -83,6 +83,16 @@ canvas.addEventListener('pointercancel', () => gestures.cancel());
 window.addEventListener('blur', () => gestures.cancel());
 ```
 
+## Minimap (`@pocketrts/input/minimap`)
+
+| Name | Purpose |
+| --- | --- |
+| `Minimap` | Map between world and rotated panel coordinates and project camera outlines, routes and markers. |
+| `MapMarker` | Carry game-defined content for entity, selection, group and order layers. |
+| `fogLayer` | Combine visibility and exploration into a fog mask. |
+| `CombatPings`, `CombatPing` | Filter, space and expire combat alerts per side. |
+| `minimapGestures` | Turn taps and drags into locate or order events in world coordinates. |
+
 ## Camera control
 
 ### Concepts

@@ -22,3 +22,6 @@ export {
   STEER, STEER_APART, STEER_IDLE, STEER_KEEP, STEER_LEAVE, STEER_PUSH, steerMember,
 } from './marchFollow.js';
 export { exportMarchMemory, restoreMarchMemory, type MarchMemory } from './marchChoke.js';
+export * from './body.js';
+export * from './map.js';
+export * from './intel.js';

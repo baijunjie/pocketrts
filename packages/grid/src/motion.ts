@@ -19,6 +19,7 @@
  * Results are deterministic: the same calls with the same inputs give the same bits.
  */
 import { dmath } from '@pocketrts/determinism';
+import type { Body } from './body.js';
 import { BucketGrid } from './buckets.js';
 import { DIR_NONE } from './dirs.js';
 import type { FlowField } from './flowfield.js';
@@ -92,6 +93,9 @@ export function motionRules(scale: number, overrides: Partial<Omit<MotionRules, 
  * other: they overlap softly.
  */
 export interface MotionContacts {
+  /** Optional unit contact shapes. Each declared unit radius must enclose its shape at every heading.
+   * Ground, spacing and broad phase still use the declared discs. */
+  body?(i: number): Body;
   /**
    * How much of their overlap unit i gives way to unit j, as a share: called for overlapping pairs, with the share
    * the motion would use (`share`). The motion ranks units by how firmly they stand: a unit on its spot most, then

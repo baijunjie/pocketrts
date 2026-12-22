@@ -167,6 +167,19 @@ Keep the state well below `MAX_MSG_BYTES`: it travels whole in one message.
 
 **Each member's `HostState` lives as long as the room session.** Create it once, right after the session, and do not replace it midway: request numbers and the host's record of what it handled live only in the instance, so a new instance would reuse numbers the host has already handled (and its requests would be skipped as duplicates) or lose requests still waiting. To start over, call `resync()`, or `set()` / `update()` on the host.
 
+### Lobby and match control (`@pocketrts/net/lobby`)
+
+| Name | Purpose |
+| --- | --- |
+| `Lobby`, `LobbySeat`, `LobbyRules`, `LobbyRequest` | Describe seats, spectators, game settings, validation rules and requests to the host. |
+| `createLobby`, `reconcileLobby`, `seatOf` | Set up the room, reconcile its roster with membership changes and locate a member's seat. |
+| `startBlocker`, `StartBlocker` | Check readiness and game-specific conditions for starting a match. |
+| `reduceLobby` | Enforce permissions on changes to seats, AI players, alliances, colors, settings, readiness and the transition from room to match to results and back. |
+| `lobbyStore` | Connect the lobby to a channel through `HostState`. |
+| `matchHooks` | Authorize seat commands, encode pauses, takeovers and handbacks for the turn scheduler, and confirm verified returns. |
+| `applyControl`, `ControlEvent`, `MatchControl` | Apply ordered pause and seat delegation events to the simulation with a game-supplied controller. |
+| `ChatGate` | Filter incoming messages by mute state, length and sending rate. |
+
 ### Signaling client
 
 The signaling client lives in `src/signalClient.ts`. The browser ticket provider in `src/turnstile.ts` handles the Turnstile challenge and exchanges its response with the signaling service.

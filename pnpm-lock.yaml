@@ -192,14 +192,23 @@ importers:
         version: 22.20.4
 
   packages/grid:
-    dependencies:
+    devDependencies:
       '@pocketrts/determinism':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../determinism
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
 
   packages/input: {}
 
   packages/lockstep: {}
+
+  packages/measure:
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.4
+        version: 22.20.4
 
   packages/net: {}
 

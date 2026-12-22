@@ -81,6 +81,13 @@ Failures:
 
 A call whose function throws, or returns something that cannot be posted, only rejects that call; the session goes on.
 
+### Full saves (`@pocketrts/sync/save`)
+
+| Name | Purpose |
+| --- | --- |
+| `packState` | Encode the game-selected state graph for resuming on the same build, independently of replica snapshots. |
+| `unpackState` | Validate the encoded structure and reconstruct shared references, typed arrays, maps, sets and special numbers. |
+
 ## Usage
 
 ```ts

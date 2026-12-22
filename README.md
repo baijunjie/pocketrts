@@ -16,6 +16,9 @@ Looking for a game to play? [Browse the Pocket RTS games](https://pocketrts.com/
 | Tell taps, drag boxes and pinches apart, and drive the camera the same way from mouse, trackpad and touch. | [@pocketrts/input](packages/input/README.md) | — |
 | Run the simulation in a Web Worker and keep a replica on the main thread in step with delta snapshots. | [@pocketrts/sync](packages/sync/README.md) | — |
 | Draw thousands of animated units in Three.js, each with its own animation and team color, in a few draw calls. | [@pocketrts/three](packages/three/README.md) | [Watch animated armies clash under fog](https://pocketrts.com/demos/three/) |
+| Run headless simulation batches across Node processes and compare paired samples. | [@pocketrts/measure](packages/measure/README.md) | — |
+
+See the [RTS integration examples](docs/rts-integration.md) for independent imports, game-owned rules and recovery.
 
 To add multiplayer to an existing game, start with the [netplay integration guide](docs/netplay/integration-guide.md). It walks through joining a room, exchanging game messages, and choosing whether your game needs lockstep.
 
