@@ -17,6 +17,8 @@ export interface PlaybackOptions<T> extends SpatialOptions {
   load?(sound: T, context: AudioContext, signal: AbortSignal): Promise<AudioBuffer | ArrayBuffer>;
   /** Defaults to a new AudioContext. The player owns and closes it. */
   context?(): AudioContext;
+  /** Fresh, unconnected effects in signal order. The player wires and owns them. Default direct to destination. */
+  output?(context: AudioContext): readonly AudioNode[];
   /** Monotonic playback clock, default performance.now(). */
   nowMs?(): number;
 }
@@ -65,6 +67,9 @@ export class BrowserAudio<T = string> {
   private size = 0;
   private simulationMs = 0;
   private ctx?: AudioContext;
+  private output: AudioNode[] = [];
+  private closing?: Promise<void>;
+  private suspending?: Promise<void>;
   private paused = false;
   private score?: Track<T>;
   private current?: Playing<T>;
@@ -83,15 +88,66 @@ export class BrowserAudio<T = string> {
   get active(): number { return this.voices.size; }
   get cachedBytes(): number { return this.size; }
 
+  /** True while at least one channel can play. */
+  get running(): boolean { return this.canPlay('music') || this.canPlay('effects'); }
+
+  isEnabled(channel: Channel): boolean { return this.enabled[channel]; }
+
+  private connectOutput(ctx: AudioContext): void {
+    const nodes = this.options.output ? [...this.options.output(ctx)] : [];
+    if (ctx.state === 'closed' || this.abort.signal.aborted ||
+        new Set(nodes).size !== nodes.length ||
+        nodes.some(node => node.context !== ctx || !node.numberOfInputs || !node.numberOfOutputs)) {
+      throw new Error('output must contain distinct processing nodes from the open context');
+    }
+    // Validate the whole chain before taking ownership, especially before touching a foreign node.
+    this.output = nodes;
+    for (const [i, node] of nodes.entries()) node.connect(nodes[i + 1] ?? ctx.destination);
+  }
+
+  /** A first gesture while paused prepares the context without starting any tracks. */
   async unlock(): Promise<boolean> {
-    if (this.abort.signal.aborted || this.paused) return false;
+    if (this.abort.signal.aborted || this.closing || (this.paused && this.ctx)) return false;
     try {
-      const ctx = this.ctx ??= this.options.context?.() ?? new AudioContext();
+      if (!this.ctx) {
+        const ctx = this.options.context?.() ?? new AudioContext();
+        try {
+          this.connectOutput(ctx);
+          this.ctx = ctx;
+        } catch {
+          this.closing = this.close(ctx);
+          try { await this.closing; } finally { this.closing = undefined; }
+          return false;
+        }
+      }
+      const ctx = this.ctx;
+      // suspend() may still report running when the game immediately unpauses.
+      if (this.suspending && ctx.state === 'running') {
+        await this.suspending;
+        if (this.paused) return false;
+      }
+      if (this.abort.signal.aborted) return false;
       if (ctx.state !== 'running') await ctx.resume();
-      if (!this.canPlay('music') && !this.canPlay('effects')) return false;
+      if (this.paused && ctx.state === 'running' && !this.abort.signal.aborted) await this.suspend(ctx);
+      if (!this.running) return false;
       this.refresh();
       return true;
     } catch { return false; }
+  }
+
+  private async suspend(ctx: AudioContext): Promise<void> {
+    if (this.suspending) return this.suspending;
+    this.suspending = ctx.suspend();
+    try { await this.suspending; } finally { this.suspending = undefined; }
+  }
+
+  private async close(ctx: AudioContext): Promise<void> {
+    for (const node of this.output) {
+      try { node.disconnect(); } catch { /* Continue releasing the rest of the graph. */ }
+    }
+    this.output = [];
+    this.ctx = undefined;
+    if (ctx.state !== 'closed') await ctx.close();
   }
 
   private canPlay(channel: Channel): boolean {
@@ -166,10 +222,11 @@ export class BrowserAudio<T = string> {
       volume.gain.value = loop ? 0 : p.voice.gain;
       source.connect(volume);
       const stereo = p.stereo = ctx.createStereoPanner?.();
+      const output = this.output[0] ?? ctx.destination;
       if (stereo) {
         stereo.pan.value = pan;
-        volume.connect(stereo).connect(ctx.destination);
-      } else volume.connect(ctx.destination);
+        volume.connect(stereo).connect(output);
+      } else volume.connect(output);
       source.onended = () => this.release(p.voice.id, true);
       source.start();
       if (loop) this.ramp(volume.gain, p.voice.gain);
@@ -185,13 +242,13 @@ export class BrowserAudio<T = string> {
     if (!this.canPlay('effects')) return [];
     // Keep sustained tracks outside the game's cooldown key space.
     const now = this.now();
-    const cues = [];
-    for (const cue of events) {
-      if (now >= (this.retry.get(cue.sound) ?? -Infinity)) cues.push({ ...cue, key: ':' + cue.key });
-    }
+    const cues = Array.from(events, cue => ({
+      ...cue, key: ':' + cue.key, gainByCount: cue.gainByCount?.bind(cue),
+    }));
     const pending = new Set<number>();
     for (const [id, p] of this.voices) if (!p.source) pending.add(id);
-    const mix = this.mixer.mix(simulationMs, listener, cues, pending);
+    const mix = this.mixer.mix(simulationMs, listener, cues, pending,
+      sound => now >= (this.retry.get(sound) ?? -Infinity));
     this.simulationMs = simulationMs;
     for (const id of mix.stop) this.release(id);
     for (const voice of mix.start) {
@@ -315,7 +372,7 @@ export class BrowserAudio<T = string> {
     if (!this.ctx || this.abort.signal.aborted) return;
     if (paused) {
       for (const [id, p] of this.voices) if (!p.source) this.release(id);
-      await this.ctx.suspend();
+      await this.suspend(this.ctx);
     } else await this.unlock();
   }
 
@@ -327,13 +384,14 @@ export class BrowserAudio<T = string> {
   }
 
   async dispose(): Promise<void> {
-    if (this.abort.signal.aborted) return;
+    if (this.abort.signal.aborted) return this.closing;
     this.abort.abort();
     this.clear();
     this.cache.clear();
     this.loading.clear();
     this.retry.clear();
     this.size = 0;
-    await this.ctx?.close();
+    if (this.ctx) this.closing = this.close(this.ctx);
+    return this.closing;
   }
 }

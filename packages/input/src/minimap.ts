@@ -9,7 +9,7 @@ export class Minimap {
 
   /** Panel dimensions in local pixels. Clockwise rotation in radians, default zero. */
   constructor(readonly worldWidth: number, readonly worldHeight: number,
-    readonly width: number, readonly height: number, radians = 0) {
+    readonly width: number, readonly height: number, readonly radians = 0) {
     if (![worldWidth, worldHeight, width, height].every(x => Number.isFinite(x) && x > 0) || !Number.isFinite(radians)) {
       throw new RangeError('world and panel dimensions must be finite and positive and radians finite');
     }

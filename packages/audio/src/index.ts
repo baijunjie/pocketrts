@@ -1,3 +1,6 @@
+import { checkPan, checkRadius, spatialPan } from './field.js';
+export { SourceField, type FieldOptions, type SourceMix } from './field.js';
+
 /** World coordinates. The listener's right axis defaults to positive x. */
 export interface Listener {
   x: number;
@@ -17,10 +20,18 @@ export interface Cue<T> {
   /** Events sharing a key compete for one start per frame and share a cooldown. */
   key: string;
   sound: T;
-  /** Omit for a centered, distance-independent sound. */
+  /** Additional sounds after sound, cycled per key on scheduled starts only. Defaults to none. */
+  variants?: readonly T[];
+  /** Omit for a distance-independent sound. */
   at?: { x: number; y: number };
+  /** Override spatial pan, for example with a camera projection. Defaults to spatial pan or zero. */
+  pan?: number;
   /** Defaults to 1. */
   gain?: number;
+  /** Number of audible sources already combined in this cue, default 1. */
+  count?: number;
+  /** Multiply the representative gain by this function of audible count before ranking. Defaults to 1. */
+  gainByCount?(count: number): number;
   /** Higher wins, then louder. Defaults to 0. */
   priority?: number;
   /** Milliseconds after scheduling a start, even if playback fails. Defaults to zero. */
@@ -44,17 +55,22 @@ export interface Mix<T> {
   start: Voice<T>[];
 }
 
+interface Group<T> {
+  voice: Voice<T>;
+  cooldownMs: number;
+  next: number;
+  gainByCount?: (count: number) => number;
+  weight: number;
+  distance: number;
+}
+
 function compare(a: Voice<unknown>, b: Voice<unknown>): number {
   return b.priority - a.priority || b.gain - a.gain;
 }
 
 function spatial(listener: Listener, at: { x: number; y: number }): { gain: number; pan: number } {
   const x = at.x - listener.x, y = at.y - listener.y;
-  const right = listener.right ?? { x: 1, y: 0 };
-  const length = Math.hypot(right.x, right.y);
-  if (!(length > 0 && Number.isFinite(length))) throw new RangeError('right must be finite and nonzero');
-  const pan = (x * right.x + y * right.y) / length / listener.radius;
-  return { gain: Math.max(0, 1 - Math.hypot(x, y) / listener.radius), pan: Math.max(-1, Math.min(1, pan)) };
+  return { gain: Math.max(0, 1 - Math.hypot(x, y) / listener.radius), pan: spatialPan(listener, at.x, at.y) };
 }
 
 /**
@@ -64,6 +80,7 @@ function spatial(listener: Listener, at: { x: number; y: number }): { gain: numb
 export class VoiceMixer<T> {
   private readonly active = new Map<number, Voice<T>>();
   private readonly ready = new Map<string, number>();
+  private readonly rotation = new Map<string, number>();
   private nextId = 1;
 
   constructor(readonly capacity: number, private readonly options: SpatialOptions = {}) {
@@ -84,23 +101,24 @@ export class VoiceMixer<T> {
     if (voice) Object.assign(voice, { gain, priority });
   }
 
-  /** Release every voice and clear cooldowns, e.g. on scene change. Voice ids stay unique. */
+  /** Release every voice and reset cooldowns and variant rotation, e.g. on scene change. Voice ids stay unique. */
   clear(): number[] {
     const ids = [...this.active.keys()];
     this.active.clear();
     this.ready.clear();
+    this.rotation.clear();
     return ids;
   }
 
-  /** Combine matching keys. Optionally pass ids still awaiting playback to coalesce them across frames. */
-  mix(nowMs: number, listener: Listener, events: Iterable<Cue<T>>, pending?: ReadonlySet<number>): Mix<T> {
-    if (!Number.isFinite(nowMs)) throw new RangeError('nowMs must be finite');
-    if (!(listener.radius > 0 && Number.isFinite(listener.radius))) throw new RangeError('radius must be positive and finite');
-    for (const [key, time] of this.ready) if (time <= nowMs) this.ready.delete(key);
-    const groups = new Map<string, { voice: Voice<T>; weight: number; cooldown: number; distance: number }>();
+  private group(listener: Listener, events: Iterable<Cue<T>>, available?: (sound: T) => boolean): Map<string, Group<T>> {
+    const groups = new Map<string, Group<T>>();
     for (const event of events) {
-      const { key, sound, priority = 0, cooldownMs = 0, gain = 1 } = event;
+      const { key, priority = 0, cooldownMs = 0, gain = 1, count = 1 } = event;
       if (this.ready.has(key)) continue;
+      const takes = (event.variants?.length ?? 0) + 1;
+      const index = (this.rotation.get(key) ?? 0) % takes;
+      const sound = index ? event.variants![index - 1] : event.sound;
+      if (available && !available(sound)) continue;
       if (![gain, cooldownMs, priority].every(Number.isFinite) || gain < 0 || cooldownMs < 0) {
         throw new RangeError('priority must be finite and gain and cooldownMs finite and nonnegative');
       }
@@ -108,32 +126,57 @@ export class VoiceMixer<T> {
       if (!(position.gain >= 0 && Number.isFinite(position.gain) && Math.abs(position.pan) <= 1)) {
         throw new RangeError('spatial gain must be finite and nonnegative and pan in [-1, 1]');
       }
+      const pan = event.pan ?? position.pan;
+      checkPan(pan);
+      if (!Number.isSafeInteger(count) || count < 1) throw new RangeError('count must be a positive safe integer');
       const distance = this.options.grouping === 'nearest' && event.at
         ? Math.hypot(event.at.x - listener.x, event.at.y - listener.y) : 0;
       const volume = gain * position.gain;
       if (!(volume > 0)) continue;
-      const voice = { id: 0, key, sound, gain: volume, pan: position.pan, priority, count: 1 };
+      const nearest = this.options.grouping === 'nearest';
+      const weight = nearest ? 0 : volume * count;
       const group = groups.get(key);
-      if (!group) {
-        groups.set(key, { voice, weight: volume, cooldown: cooldownMs, distance });
-        continue;
+      const total = (group?.voice.count ?? 0) + count;
+      const sum = (group?.weight ?? 0) + weight;
+      if (!Number.isSafeInteger(total)) throw new RangeError('total count must be a safe integer');
+      if (!Number.isFinite(sum)) throw new RangeError('total pan weight must be finite');
+
+      const voice = { id: 0, key, sound, gain: volume, pan, priority, count: total };
+      const replace = !group || (nearest ? distance < group.distance : compare(voice, group.voice) < 0);
+      if (group && !nearest) {
+        const previous = group.voice.pan;
+        const mean = previous + (pan - previous) * (weight / sum);
+        if (replace) voice.pan = mean;
+        else group.voice.pan = mean;
       }
-      if (this.options.grouping === 'nearest') {
-        const count = group.voice.count + 1;
-        if (distance < group.distance) Object.assign(group, { voice, distance, cooldown: cooldownMs });
-        group.voice.count = count;
-        continue;
+      if (replace) {
+        // An iterable may reuse one cue object for the entire frame.
+        groups.set(key, {
+          voice, weight: sum, distance, cooldownMs, next: (index + 1) % takes,
+          gainByCount: event.gainByCount?.bind(event),
+        });
+      } else {
+        group.weight = sum;
+        group.voice.count = total;
       }
-      group.weight += volume;
-      const pan = group.voice.pan + (voice.pan - group.voice.pan) * (volume / group.weight);
-      const count = group.voice.count + 1;
-      if (compare(voice, group.voice) < 0) {
-        group.voice = voice;
-        group.cooldown = cooldownMs;
-      }
-      group.voice.pan = pan;
-      group.voice.count = count;
     }
+    for (const [key, { voice, gainByCount }] of groups) {
+      if (gainByCount) voice.gain *= gainByCount(voice.count);
+      if (!(voice.gain >= 0 && Number.isFinite(voice.gain))) {
+        throw new RangeError('group gain must be finite and nonnegative');
+      }
+      if (!voice.gain) groups.delete(key);
+    }
+    return groups;
+  }
+
+  /** Pending ids coalesce across frames. An optional availability filter excludes selected sounds before grouping. */
+  mix(nowMs: number, listener: Listener, events: Iterable<Cue<T>>, pending?: ReadonlySet<number>,
+      available?: (sound: T) => boolean): Mix<T> {
+    if (!Number.isFinite(nowMs)) throw new RangeError('nowMs must be finite');
+    checkRadius(listener.radius);
+    for (const [key, time] of this.ready) if (time <= nowMs) this.ready.delete(key);
+    const groups = this.group(listener, events, available);
     const mix: Mix<T> = { stop: [], start: [] };
     // A fresh audible cue replaces its still-loading predecessor before either competes with playing voices.
     if (pending) for (const id of pending) {
@@ -155,8 +198,10 @@ export class VoiceMixer<T> {
       voice.id = this.nextId++;
       this.active.set(voice.id, { ...voice });
       mix.start.push(voice);
-      const cooldown = groups.get(voice.key)!.cooldown;
-      if (cooldown) this.ready.set(voice.key, nowMs + cooldown);
+      const { cooldownMs, next } = groups.get(voice.key)!;
+      if (cooldownMs) this.ready.set(voice.key, nowMs + cooldownMs);
+      if (next) this.rotation.set(voice.key, next);
+      else this.rotation.delete(voice.key);
     }
     return mix;
   }

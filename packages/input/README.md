@@ -97,9 +97,82 @@ window.addEventListener('blur', () => gestures.cancel());
 | `fogLayer` | Combine visibility and exploration into a fog mask. |
 | `CombatPings`, `CombatPing` | Filter, space and expire combat alerts per side. |
 | `minimapGestures` | Turn taps and drags into locate or order events in world coordinates. |
-| `mountMinimap`, `MinimapOptions` (Kit) | Mount the panel and expose its projection, frame updates, gesture cancellation and disposal. |
-| `MinimapFrame`, `MinimapFog` (Kit) | Supply terrain, visibility, markers, routes, alerts and the camera outline. |
-| `MapPainter` (Kit) | Draw custom layers inside the projected world boundary. |
+| `mountMinimap`, `MinimapOptions` (Kit) | Mount a panel that manages cached layers, pointer input, observer changes and disposal. |
+| `panel.clientToWorld`, `panel.localToWorld` (Kit) | Convert client or content coordinates using the same projection as pointer actions. |
+| `panel.update`, `MinimapFrame`, `MinimapFog` (Kit) | Draw terrain, visibility, markers, routes, alerts and the camera outline for the current observer. |
+| `MinimapRasterOptions`, `FogColor` (Kit) | Choose terrain and fog sampling and set the colours and opacity of unseen and explored cells. |
+| `panel.notify`, `MinimapAlerts` (Kit) | Record hits and independent signals between frames. |
+| `MinimapAlertOptions`, `PingStyle`, `PingAnimation` (Kit) | Configure alert timing, hit merging and ring animation or draw custom pings. |
+| `MinimapStroke` (Kit) | Style camera and ping outlines. |
+| `MapPainter`, `worldLayer` (Kit) | Draw custom layers in panel space or from the rotated world origin, with a final panel overlay outside the world clip. |
+
+### Mounted panel
+
+Size the canvas with CSS. Give the Kit the same observer and monotonic millisecond clock for events and paints.
+The game decides what the viewer knows, including remembered positions, routes and custom artwork.
+
+```ts
+import { mountMinimap, worldLayer } from '@pocketrts/input/minimap/kit';
+
+const panel = mountMinimap(canvas, {
+  worldWidth, worldHeight, initialObserver: viewer.id,
+  terrainSampling: 'smooth', fogSampling: 'smooth',
+  unseen: [18, 21, 24, 255], explored: [10, 16, 18, 96],
+  durationMs: 3000, spacingPx: 20,
+  hitStyle: {
+    pulses: 3, radiusPx: [5, 20], widthPx: 2, color: '#ff684d',
+    outline: { color: '#411e18', widthPx: 4 },
+  },
+  signalStyle: { pulses: 2, color: '#ffdd80' },
+  action: (kind, world) => kind === 'order' ? issueOrder(world) : focusCamera(world),
+});
+
+// Between paints, pass the visibility test at impact. Submit each event once.
+panel.notify({ observer: viewer.id, nowMs, hits, signals: [{ at: depot }] }, p => viewer.sees(p));
+
+// On each presentation frame, including frames without new events.
+panel.update({
+  observer: viewer.id, nowMs, terrain, radians: yaw,
+  fog: { columns, rows, visible, explored, revision: visionTick },
+  camera: groundCorners,
+  layers: {
+    terrain: worldLayer((ctx, scale) => drawKnownBuildings(ctx, scale)),
+    panel: (ctx, map) => drawGroupLabels(ctx, map),
+  },
+});
+
+// A card dropped at the same client position as a pointer uses the same world point.
+const drop = panel.clientToWorld(event.clientX, event.clientY);
+if (drop) issueOrder(drop);
+```
+
+- **Buffers.** Keep the terrain `ImageData` and replace it or change `terrainRevision` after editing its pixels.
+  Fog defaults to scanning the two arrays each frame, reusing its mask and uploading only when cell states change.
+  Supplying `fog.revision` also skips the scan at the same revision, dimensions and observer. Change it whenever
+  visibility or exploration changes, even when replacing the arrays. The mask also filters markers and pings.
+  Omit fog for full visibility. Both samplers default to `'nearest'`. RGBA bytes default to opaque black for unseen
+  and black with alpha 112 for explored. Smooth edges blend neighbouring pixels, so keep secret positions out of
+  terrain and custom layers.
+- **Alerts.** Instead of calling `notify`, submit `hits` and `signals` directly on a frame when events coincide
+  with drawing. Hidden hits are discarded at admission. Hits within or exactly at `spacingPx` of a shown hit merge
+  without extending its lifetime. Defaults are 20 panel CSS pixels, 3000 ms and one pulse. Independent signals
+  can overlap at one site and are retained until expiry, even while hidden. Only submit signals known to this viewer.
+  Both kinds are shown only in sight. Set `frame.pingVisible` to supply the game's own authoritative test in place of
+  the grid. Each style accepts `draw(ctx, ping, map)` to replace the ring using projected `at`, `color`, lifetime
+  `progress` and per-pulse `phase`.
+- **Drawing.** Each custom painter follows its built-in stage in order of terrain, fog, markers, routes, pings
+  and camera. These stages are clipped to the world. The final `panel` painter can extend outside it.
+  `worldLayer` rotates the axes and moves the origin to the world corner. Multiply positions by the supplied scale
+  to keep line widths in panel pixels. Use `cameraStyle` for the camera colour, width, outline and join.
+- **Input and teardown.** `clientToWorld` accounts for borders, padding and axis-aligned CSS scaling, even before
+  repaint. It returns `null` with no measurable box or after disposal. `localToWorld` takes content pixels and
+  uses the last projection while collapsed. Set `initialObserver` to preserve presses before the first paint.
+  Observer changes cancel input, clear alerts and invalidate caches. Use `cancel()` on mode changes and
+  `dispose()` when unmounting.
+
+Run the [1944 armoured convoy example](examples/convoy.html) from the repository root with
+`pnpm --filter @pocketrts/input build`, then `python3 -m http.server 8000 --bind 127.0.0.1 --directory packages/input`.
+Open [the sector map](http://127.0.0.1:8000/examples/convoy.html) to move a tank, follow its supply line and try both alerts.
 
 ## Touch controls (`@pocketrts/input/hud`)
 

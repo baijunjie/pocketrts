@@ -18,6 +18,8 @@ export interface LobbyRules<S, D = never> {
   capacity: number;
   settings: S;
   isSettings(value: unknown): value is S;
+  /** Allow a seated player to switch to watching. Defaults to true. Overflow still joins as spectators. */
+  allowSpectate?: boolean;
   /** Default accepts any nonempty profile. */
   isProfile?(profile: string): boolean;
   /** Optional game data for occupied seats. Omit to forbid data on requests and broadcasts. */
@@ -174,7 +176,7 @@ export function reduceLobby<S, D = never>(state: Lobby<S, D>, host: number, from
       next.spectators = state.spectators.filter(m => m !== from);
       break;
     case 'spectate':
-      if (own < 0) return null;
+      if (own < 0 || rules.allowSpectate === false) return null;
       seats[own] = { kind: 'open' };
       next.spectators = [...state.spectators, from];
       break;
@@ -211,20 +213,25 @@ export function reduceLobby<S, D = never>(state: Lobby<S, D>, host: number, from
 
 /** Keep one store for the channel's lifetime. On a fresh recovery session supply the original playing lobby. */
 export function lobbyStore<S, D = never>(channel: Channel, rules: LobbyRules<S, D>, resume?: Lobby<S, D>): HostState<Lobby<S, D>, LobbyRequest<S, D>> {
-  return store(channel, rules, resume, false);
+  return store(channel, rules, resume);
 }
 
-export function store<S, D>(channel: Channel, rules: LobbyRules<S, D>, resume: Lobby<S, D> | undefined, strict: boolean) {
+export function store<S, D>(channel: Channel, rules: LobbyRules<S, D>, resume: Lobby<S, D> | undefined,
+  policy?: { eligible?(member: number): boolean; waiting(state: Lobby<S, D>): boolean }) {
   const session = channel.session;
   if (resume && (resume.phase !== 'playing' || !isLobby(resume, rules))) throw new TypeError('resume must be a valid playing lobby');
-  const align = (s: Lobby<S, D>) => reconcileLobby(s, session.members.keys(), rules);
+  const eligible = (id: number) => policy?.eligible?.(id) ?? true;
+  const members = () => [...session.members.keys()].filter(eligible);
+  const align = (s: Lobby<S, D>) => reconcileLobby(s, members(), rules);
   return new HostState<Lobby<S, D>, LobbyRequest<S, D>>(channel, {
-    initial: () => resume ?? createLobby(rules, session.members.keys()),
+    initial: () => resume ?? createLobby(rules, members()),
     memberJoined: align, memberLeft: align,
-    reconcile: (s, members) => reconcileLobby(s, members.keys(), rules),
+    reconcile: align,
     reduce(s, from, req) {
-      if (strict && (!session.members.has(from) || !req || typeof req !== 'object' ||
+      if (policy && (!session.members.has(from) || !eligible(from) || !req || typeof req !== 'object' ||
           !('host' in req) || req.host !== session.host || !('revision' in req) || req.revision !== s.revision)) return null;
+      // Starting a session includes every transport member, even those still processing a removal.
+      if (policy && req.type === 'start' && (policy.waiting(s) || members().length !== session.members.size)) return null;
       const next = reduceLobby(s, session.host, from, req, rules);
       return next?.phase === 'room' && s.phase === 'results' ? align(next) : next;
     },

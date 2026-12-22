@@ -22,7 +22,7 @@
 
 | Request in the room | Permission and effect |
 |---|---|
-| `seat`, `spectate` | Take an open seat or leave one's seat to watch. Moving directly preserves colour, alliance and seat data. |
+| `seat`, `spectate` | Take an open seat or leave one's seat to watch. Moving directly preserves colour, alliance and seat data. Setting `allowSpectate` to false blocks voluntary spectating but still allows overflow spectators. The default is true. |
 | `team` | Change one's own colour and alliance. Only the host can change an AI seat. Repeating an unchanged choice is rejected. |
 | `data` | Replace one's own seat data. Only the host can edit AI data. The seat data rules must accept the replacement. |
 | `ai`, `open`, `close` | The host can put an AI in an open seat, change its profile, or open or close any non-human seat, removing any AI there. Profiles must be nonempty strings and pass `isProfile` if supplied. |
@@ -42,13 +42,37 @@ Membership changes and accepted changes to seats, data, teams, AI or settings ad
 
 ### Managed room and match transitions
 
-`connectLobby(channel, rules, options?)` takes a dedicated channel on each peer. Keep one connection throughout the session and use the same Kit protocol across the room. Read `state` for the initial view (possibly `null` until the first broadcast), `isHost` for authority and `onChange` for subsequent updates. `resync()` requests a fresh state. `dispose()` closes this channel only. Requests and resyncs after disposal have no effect.
+`connectLobby(channel, rules, options?)` takes a dedicated channel on each peer. Keep one connection throughout the session and use the same Kit version and return mode across the room. Read `state` for the initial view (possibly `null` until the first broadcast), `isHost` for authority and `onChange` for subsequent updates. `onStatus` reports local changes even without a new roster. `resync()` requests a fresh state. `dispose()` closes this channel only and makes further resyncs ineffective.
 
-`request(action)` ignores actions before a state is available. It stamps every action with the host and revision seen by the sender, including `ready`. The host checks those values and current session membership before applying the normal permissions using the channel sender. A new host reconciles the adopted state with current members in the room. Requests stamped for the previous host are rejected even if the revision still matches.
+`options.eligible(member)` defaults to accepting all session members. The host checks eligibility on requests and reconciles the room with eligible members on membership changes, migration and resync. Apply policy changes on every potential host and call `resync()` on the host. While an excluded member remains connected, the Kit blocks starting a match. The game handles removal notices and disconnection. The filter leaves elections and the frozen match roster intact.
 
-Without `options.match`, the game controls session phases. With it, entering `playing` starts the session's match once and calls `match.enter(setup, ticket)` with a separate copy of the frozen setup. Repeated broadcasts and host migration do not restart the match. Returning to `room` uses a fresh signaling client from `match.signal()`.
+#### Requests and receipts
+
+`request(action)` returns a local id. Install `onReceipt` first because it can run synchronously. Each receipt carries `id` and `status` (`accepted` or `rejected`). Read the confirmed roster after a rejection. `canEdit` requires an open, synchronized channel, an eligible local member in the room and no local match. `pending` counts queued and in-flight requests.
+
+The Kit sends one request at a time. A literal supplies complete values. A pure builder `(state, self) => edit` runs at dispatch against the latest confirmed state after earlier requests settle. Only literals may set readiness or change phase. The host checks the sender, permissions, host id and setup revision stamped at dispatch. A rejection includes one `reason`.
+
+| Reason | Meaning |
+|---|---|
+| `denied` | The host refused the request, including a stale revision or an invalid edit. |
+| `invalid` | A builder returned null, failed or attempted a ready or phase action, or sending to the host failed. Immediate exceptions also propagate to the caller. |
+| `busy` | There are already 64 outstanding requests, or a ready or phase action would have to wait behind another request. |
+| `syncing` | The first confirmed roster is missing or `awaitingHost` is true. |
+| `host-changed` | The host left or changed. Outstanding requests are cancelled even if the old host applied one. Recheck the successor's roster before acting. |
+| `phase` | A room edit is unavailable or the peer received a non-room state with outstanding requests. |
+| `closed` | The connection closed with work outstanding or the request came after closure. |
+
+#### Return modes
+
+Without `options.match`, the game controls session phases. With it, entering `playing` starts the session's match once and calls `match.enter(setup, ticket)` with a separate copy of the frozen setup, exposed as `started`. Repeated broadcasts and host migration do not restart the match. When `match.return` is `automatic` (the default), the shared return to `room` clears `started` and uses a fresh signaling client from `match.signal()`.
+
+With `return: 'individual'`, each peer keeps `started` through results and even after the shared roster returns to the room. Close that peer's match channels and call `backToRoom(freshSignal)` when dismissing the match. The host first requests any remaining `finish` and `back` transitions. A true result consumes the signaling client and clears the local setup. False leaves the client with the caller, including when the channel is closed, no individual match is active or a host transition fails. A denied transition keeps the setup available for retry.
+
+An early returner waits with `waitingForRoom` and cannot edit until the roster returns. If elected host while waiting, it attempts to finish and return the shared match. Seated non-host players must ready up again. Spectators automatically acknowledge the current room revision once back, including after a host change. The host sees `waitingForSpectators` and cannot start until every other spectator acknowledges that revision.
 
 By default the match has no ticket. With `match.resumable` enabled, `ticket` is a promise for that member's private recovery ticket. Open match channels synchronously in `enter` before awaiting the ticket. Rejection means the session failed. On a fresh recovered session, pass the original playing lobby as `options.resume`. The game restores its match directly, without another `enter` callback. An invalid recovery setup throws `TypeError`.
+
+Room eligibility and match recovery are separate. With `@pocketrts/lockstep` 0.4.0, supply the same `mayReturn(id)` policy on all candidate hosts. Connect the scheduler's verified `returned` notification to the match hook that calls `session.confirmReturn`. See `docs/product/netplay-lockstep.md` "Recovering a match" for admission and verification.
 
 ### Ordered match controls
 

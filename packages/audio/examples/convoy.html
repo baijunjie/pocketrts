@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convoy audio</title>
+<script type="importmap">
+{
+  "imports": {
+    "@pocketrts/audio/core": "../dist/index.js",
+    "@pocketrts/audio/kit": "../dist/browser.js"
+  }
+}
+</script>
+<main>
+  <h1>Convoy audio</h1>
+  <p>Listen for a diesel column on the left, a battery on the right and a radio signal in the center.</p>
+  <button type="button" id="play">Play convoy</button>
+  <p role="status" id="status"></p>
+</main>
+<script type="module">
+  import { createConvoy, playConvoy } from './convoy.mjs';
+
+  const play = document.querySelector('#play');
+  const status = document.querySelector('#status');
+  let player, generation = 0;
+
+  play.onclick = async () => {
+    const request = ++generation;
+    const previous = player;
+    player = undefined;
+    play.disabled = true;
+    try {
+      if (previous) {
+        await previous.dispose();
+        if (request === generation) status.textContent = 'Stopped.';
+      } else {
+        status.textContent = 'Starting audio…';
+        player = createConvoy();
+        const salvo = await playConvoy(player);
+        if (request !== generation) return;
+        const guns = salvo.find(voice => voice.key === 'battery');
+        status.textContent = `Engine running. ${guns.count} gun reports share one voice.`;
+      }
+    } catch {
+      if (request !== generation) return;
+      void player?.dispose().catch(() => {});
+      player = undefined;
+      status.textContent = previous ? 'Audio cleanup failed. You can start a new convoy.'
+        : 'Audio could not start. Check browser audio permissions and try again.';
+    } finally {
+      if (request === generation) {
+        play.textContent = player ? 'Stop convoy' : 'Play convoy';
+        play.disabled = false;
+      }
+    }
+  };
+  window.addEventListener('pagehide', () => {
+    generation++;
+    void player?.dispose().catch(() => {});
+    player = undefined;
+    play.disabled = false;
+    play.textContent = 'Play convoy';
+    status.textContent = '';
+  });
+</script>
+</html>

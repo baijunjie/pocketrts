@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1944 · Armoured convoy</title>
+<style>
+  body { color: #fff4d4; background: #202824; font: 1rem system-ui; margin: 2rem auto; max-width: 30rem; padding-inline: 1rem; }
+  canvas { display: block; width: 100%; aspect-ratio: 1; height: auto; background: #161c1a; outline: 1px solid #798679; }
+  canvas:focus-visible { outline: 3px solid #ffe2a0; outline-offset: 3px; }
+  button { font: inherit; padding: .6rem; margin-block: 1rem; }
+</style>
+<h1>1944 · Armoured convoy</h1>
+<p id="help">Tap or right-click to send the tank. Click or hold to move the white viewfinder.
+Use the arrow keys to aim and Enter to send. The dashed line connects the tank to its depot.</p>
+<canvas tabindex="0" aria-label="Convoy sector map" aria-describedby="help"></canvas>
+<button type="button">Report a hit</button>
+<button type="button">Signal depot</button>
+<output aria-live="polite"></output>
+<script type="importmap">
+  { "imports": { "@pocketrts/input/minimap/kit": "../dist/minimapKit.js" } }
+</script>
+<script type="module">
+  import { mountMinimap, worldLayer } from '@pocketrts/input/minimap/kit';
+
+  const canvas = document.querySelector('canvas');
+  const status = document.querySelector('output');
+  const depot = { x: 140, y: 420 };
+  const tank = { x: 400, y: 300 };
+  let target = tank;
+  let view = { x: 500, y: 300 };
+  const terrain = new ImageData(10, 6);
+  for (let i = 0; i < 60; i++) {
+    const road = i % 10 + Math.floor(i / 10) === 6;
+    terrain.data.set(road ? [160, 140, 97, 255] : [78, 99 + i % 7 * 3, 69, 255], i * 4);
+  }
+  const sector = mountMinimap(canvas, {
+    worldWidth: 1000, worldHeight: 600, initialObserver: 1,
+    terrainSampling: 'smooth', explored: [14, 32, 40, 110],
+    hitStyle: { pulses: 3, color: '#ff7352', widthPx: 2, radiusPx: [7, 26] },
+    signalStyle: { color: '#ffdf86', pulses: 2 },
+    action(kind, at) {
+      view = at;
+      if (kind === 'order') send();
+    },
+  });
+  function send() {
+    target = view;
+    status.value = `Destination ${Math.round(view.x)}, ${Math.round(view.y)}`;
+  }
+  canvas.onkeydown = e => {
+    if (e.key === 'Enter') return send();
+    const step = { ArrowUp: [0, -25], ArrowDown: [0, 25], ArrowLeft: [-25, 0], ArrowRight: [25, 0] }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    view = { x: Math.max(0, Math.min(1000, view.x + step[0])), y: Math.max(0, Math.min(600, view.y + step[1])) };
+    status.value = `Aim ${Math.round(view.x)}, ${Math.round(view.y)}`;
+  };
+  const [hit, signal] = document.querySelectorAll('button');
+  const visible = p => p.x < 800;
+  hit.onclick = () => {
+    sector.notify({ nowMs: performance.now(), observer: 1, hits: [tank] }, visible);
+    status.value = visible(tank) ? 'Hit reported' : 'Outside radio coverage';
+  };
+  signal.onclick = () => {
+    sector.notify({ nowMs: performance.now(), observer: 1, signals: [{ at: depot }] }, visible);
+    status.value = 'Depot signalled.';
+  };
+
+  const armour = worldLayer((ctx, scale) => {
+    ctx.translate(tank.x * scale, tank.y * scale);
+    ctx.fillStyle = '#17211b';
+    ctx.fillRect(-10, -7, 20, 14);
+    ctx.fillStyle = '#def4ae';
+    ctx.fillRect(-8, -5, 16, 10);
+    ctx.fillStyle = '#354930';
+    ctx.fillRect(-4, -3, 8, 6);
+    ctx.fillRect(3, -1, 12, 2);
+  });
+  const fog = { columns: 5, rows: 1, visible: [1, 1, 1, 1, 0], explored: [1, 1, 1, 1, 1], revision: 0 };
+  let previous = performance.now();
+  function draw() {
+    const nowMs = performance.now();
+    const dx = target.x - tank.x, dy = target.y - tank.y;
+    const step = Math.min(1, (nowMs - previous) * .12 / (Math.hypot(dx, dy) || 1));
+    previous = nowMs;
+    tank.x += step * dx;
+    tank.y += step * dy;
+    sector.update({
+      nowMs, observer: 1, terrain, fog, radians: -.2,
+      markers: [{ at: depot, color: '#ffe2a0', radiusPx: 5 }],
+      routes: [{ points: [depot, tank], color: '#ffe2a0', dash: [5, 4] }],
+      camera: [[-70, -45], [70, -45], [70, 45], [-70, 45]].map(([x, y]) => ({ x: view.x + x, y: view.y + y })),
+      layers: { routes: armour },
+    });
+    requestAnimationFrame(draw);
+  }
+  draw();
+</script>
+</html>

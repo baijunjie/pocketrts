@@ -1,5 +1,17 @@
 # Package release notes
 
+## December 2026 lobby, minimap and audio updates
+
+All existing entry points remain available. The three packages work independently.
+
+| Package | Version | What to check when upgrading |
+|---|---|---|
+| `@pocketrts/net` | 0.9.0 | Use the same lobby Kit version and return mode on every peer. Listen for request receipts before sending edits. Wait for pending edits to settle before confirming readiness or starting. Automatic return remains the default. Individual return keeps the local match open until that peer calls `backToRoom`. The signaling protocol is unchanged. |
+| `@pocketrts/input` | 0.8.0 | The minimap Kit adds client and local coordinate conversion, cached terrain and fog, custom layers and independent signals. If you opt into fog revisions, advance the revision whenever visibility or exploration changes. Submit each alert once, either between frames or on a frame. |
+| `@pocketrts/audio` | 0.3.0 | Core adds `SourceField`, count-based gain, pan overrides and rotating recordings. Kit accepts an optional shared output chain. Return fresh, unconnected nodes from the supplied context. Omit the chain to keep direct playback. |
+
+For verified match recovery with `@pocketrts/lockstep` 0.4.0, use the same `mayReturn` policy on every candidate host. Room eligibility alone does not control recovery. Confirm the verified return through `matchHooks` and apply the handback in turn order.
+
 ## December 2026 reliability fixes
 
 Upgrade all peers of a match together. Pin the same simulation dependencies for replay playback and recheck saved games and reference runs before upgrading. This release keeps the existing entry points and wire formats. Simulation results can change.

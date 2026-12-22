@@ -12,7 +12,7 @@
 
 - `markers(items)` projects each `at` while preserving order, `data` and `layer` (`entity`, `selection`, `group` or `order`). The caller supplies only known positions.
 - `fogLayer(visible, explored, out?)` writes a row-major byte mask with 2 for visible, 1 for previously explored and 0 for unseen. Visibility takes priority. All lengths must match or it throws `RangeError`.
-- `CombatPings(durationMs, spacingPx)` requires a finite positive lifetime and finite nonnegative spacing or throws `RangeError`. Call `update(map, nowMs, side, hits, visible)` with monotonic time even when no hits occur. Hits are world points. Only visible hits are accepted, in order, skipping any within or exactly at the spacing from a shown ping. The result contains projected positions, side and start time. Pings are shown only to their side while visible, may reappear before expiry and expire at age `durationMs`.
+- `CombatPings(durationMs, spacingPx)` requires a finite positive lifetime and finite nonnegative spacing or throws `RangeError`. Call `update(map, nowMs, side, hits, visible)` with monotonic time even when no hits occur. Hits are world points. Visible hits are accepted in order, skipping any within or exactly at the spacing from a shown ping. Each ping keeps its position at impact. The result contains projected positions, side and start time. Pings are shown only to their side while visible, may reappear before expiry and expire at age `durationMs`.
 
 ## Actions
 
@@ -22,18 +22,32 @@
 
 `mountMinimap(canvas, options)` takes `worldWidth`, `worldHeight` and an `action(kind, world, event)` callback. A canvas without a 2D context causes an `Error`. Size both dimensions with CSS. Call `update(frame)` with monotonic `nowMs` and an `observer` id on every presentation frame, including frames without hits.
 
-The panel uses the canvas's CSS content dimensions, excluding border and padding, and the window's device pixel ratio, overridable with a finite positive `pixelRatio`. It skips drawing at zero size. `projection` exposes the current `Minimap`. Pointer coordinates account for the displayed rectangle's scale, border and padding offsets and the map's clockwise `radians` (default zero). Points outside the rotated world clamp to its edges.
+The panel uses the canvas's CSS content dimensions, excluding border and padding, and the window's device pixel ratio, overridable with a finite positive `pixelRatio`. It skips drawing at zero size. `projection` exposes the current `Minimap`. `clientToWorld(clientX, clientY)` uses the same conversion as pointer actions, accounting for axis-aligned CSS scaling, border, padding and clockwise `radians` (default zero). It returns `null` without a measurable box or after disposal. `localToWorld(x, y)` takes content pixels. Both follow the last painted projection when CSS stretches the image before the next update and clamp to world edges. Local conversion retains the last projection while collapsed.
 
-The panel clips all layers to the world and draws them in this order.
+Changing the observer on an update or notification cancels input, clears alerts and invalidates both cached layers, even at zero size. Set `initialObserver` to preserve a press before the first paint for that observer. Changes to layout or size still cancel the press.
 
-1. `terrain` takes an `ImageData` stretched to the world. Pass the same object to reuse the cached image and replace it when the terrain changes.
-2. `fog` takes positive integer `columns` and `rows`, with one `visible` and one `explored` value per cell. Unseen terrain is black and explored terrain is shaded. With fog enabled, markers and hits outside the world bounds count as unseen. Omitting fog treats the entire world as visible.
-3. `markers` use world positions and a colour, with a default radius of two panel pixels. Only markers flagged `remembered` can appear in explored but currently hidden cells. No marker appears in an unseen cell.
+The panel clips the following stages to the world and draws them in order.
+
+1. `terrain` stretches an `ImageData` to the world. Replace it or change `terrainRevision` to upload edited pixels.
+2. `fog` takes positive integer `columns` and `rows`, with one `visible` and one `explored` value per cell. By default the panel reads the arrays each frame and uploads only changed masks. An unchanged `fog.revision` with the same dimensions and observer skips the scan, even for replacement arrays. Advance the revision whenever visibility or exploration changes. Omitting fog gives full visibility.
+3. `markers` use world positions and a colour, with a default radius of two panel pixels. Only markers flagged `remembered` can appear in explored but currently hidden cells. Unseen cells and positions outside the fog grid hide all markers.
 4. `routes` draw coloured polylines with optional dashes and offset.
-5. `hits` produce visible combat pings. By default, hits at or within 20 panel pixels (`spacingPx`) merge without restarting the timer and a ping expires at 3,000 ms (`durationMs`). Changing `observer` clears all pings.
-6. `camera` closes the supplied world corners into a white outline.
+5. `pings` draw independent signals, newest first, then combat hits.
+6. `camera` closes the supplied corners with a white one-pixel outline and miter joins by default. `cameraStyle` controls colour, width, outline and join.
 
-An optional `layers` painter for each stage (`terrain`, `fog`, `markers`, `routes`, `pings`, `camera`) runs immediately after that stage, even without built-in content. It receives a 2D context in panel pixels and the current projection. Supply only information available to the observer, including last-known positions for remembered markers. Routes and custom drawing have no automatic visibility filter. Invalid fog dimensions, lengths or pixel ratio throw `RangeError`.
+`terrainSampling` and `fogSampling` each default to `nearest`. With `smooth`, neighbouring pixels blend at edges. The `unseen` and `explored` colours take four RGBA bytes each, defaulting to black with alpha 255 and 112 respectively. Marker and ping visibility uses cell values regardless of sampling or colour. Invalid colours, fog dimensions, array lengths or pixel ratio throw `RangeError`.
+
+An optional `layers` painter for each stage runs immediately after it, even without built-in content. It receives a 2D context in panel pixels and the current projection. `worldLayer(draw)` moves the origin to the world corner and rotates the axes. Multiply world positions by the scale passed to `draw(ctx, scale)` to retain panel-pixel stroke widths. A final `layers.panel` painter runs outside the world clip. Supply only observer-safe content, including last-known positions for remembered markers. Routes and custom drawing have no automatic visibility filter.
+
+### Mounted alerts
+
+Submit each event once, in `update(frame)` or between paints with `notify({ observer, nowMs, hits, signals }, visible)`. Use the same monotonic clock for both. The notification callback tests visibility at impact. Frames use the fog grid by default, treating out-of-world points as unseen when fog is present. `frame.pingVisible(at)` replaces that test for alerts.
+
+- `hits` use the combat ping rules above. Hidden hits are discarded at admission. Hits within or exactly at `spacingPx` (default 20 panel pixels) of a shown hit merge without extending its lifetime.
+- Each signal supplies a world point `at` and optional `color`. Signals can overlap and are retained even when initially hidden. Submit only signals known to the observer.
+- Both kinds draw only while visible and expire at `durationMs` (default 3,000). `hitStyle` and `signalStyle` default to red (`#ff493b`) and white rings. Each expands from 4 to 18 panel pixels and fades once. Set `radiusPx` and `pulses` to change the endpoints and cycle count. A custom `draw(ctx, ping, map)` replaces the ring and receives projected `at`, `color`, `startMs`, lifetime `progress` and pulse `phase`, both fractions in [0, 1).
+
+Stroke widths default to one panel pixel with no outline. An optional outline draws first. Widths and pulse counts must be positive and finite, radii finite and nonnegative. Invalid values throw `RangeError`.
 
 ## Mounted pointer controls
 
@@ -41,4 +55,4 @@ The panel disables native touch gestures and the context menu on the canvas. It 
 
 `accept(event)` can veto a press before capture. `enabled()` can block input and is checked again on hold, movement and release. Call `cancel()` when changing modes. Pointer cancellation, loss of capture, window blur, a hidden document or a change of observer, content size or `layout` also cancels an active press. Interruption calls the optional `cancelled()` without issuing an order.
 
-`dispose()` cancels input, removes listeners, restores the previous touch action, clears the canvas and releases cached layers. Repeated disposal and subsequent updates have no effect.
+`dispose()` cancels input, removes listeners, restores the previous touch action, clears the canvas and releases cached layers and alerts. Repeated disposal, subsequent notifications and updates have no effect.

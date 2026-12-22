@@ -171,8 +171,8 @@ Keep the state well below `MAX_MSG_BYTES`: it travels whole in one message.
 
 ### Lobby and match control (`@pocketrts/net/lobby`)
 
-- **Core** — `@pocketrts/net/lobby/core` and `@pocketrts/net/lobby` expose the same roster rules, channel store and match hooks for games that coordinate session phases themselves.
-- **Kit** — `@pocketrts/net/lobby/kit` binds requests to the current host and setup revision and can coordinate match entry and return with the room session.
+- **Core** — `@pocketrts/net/lobby/core` and `@pocketrts/net/lobby` expose the same seat, spectator and readiness rules, channel store and match hooks for games that coordinate session phases themselves.
+- **Kit** — `@pocketrts/net/lobby/kit` queues edits, binds requests to the current host and setup revision, reports outcomes and can coordinate match entry and each peer's return to the room.
 
 | Name | Purpose |
 | --- | --- |
@@ -185,7 +185,64 @@ Keep the state well below `MAX_MSG_BYTES`: it travels whole in one message.
 | `matchHooks` | Authorize seat commands, encode pauses, takeovers and handbacks for the turn scheduler, and confirm verified returns. |
 | `applyControl`, `ControlEvent`, `MatchControl` | Apply ordered pause and seat delegation events to the simulation with a game-supplied controller. |
 | `ChatGate` | Filter chat by mute state, length, sending rate and optional per-sender sequence numbers. |
-| `connectLobby`, `LobbyAction`, `LobbyLifecycle` (Kit) | Manage a channel's authoritative lobby, requests, change notifications and optional match transitions. |
+| `connectLobby`, `LobbyLifecycle` (Kit) | Synchronize the lobby, filter eligible members and optionally manage match entry and return to the room. |
+| `LobbyAction`, `LobbyEdit` (Kit) | Describe a request or build an edit from the latest confirmed state when its turn comes. |
+| `LobbyReceipt`, `onReceipt` (Kit) | Report acceptance or rejection for each local request. |
+| `pending`, `awaitingHost`, `canEdit`, `onStatus` (Kit) | Track outstanding edits and when the lobby is ready for input. |
+| `started`, `backToRoom`, `waitingForRoom`, `waitingForSpectators` (Kit) | Keep the local match setup until this peer returns and track whether the host and spectators have returned. |
+
+#### Editing a room
+
+Keep one connection on a dedicated channel throughout the session. Use the same Kit and return mode on every peer. Read `state` initially and on each `onChange`. Until the first valid broadcast it can be null. `onStatus` also reports local changes that need no broadcast, such as a rejection clearing the last pending edit.
+
+```ts
+import { channels } from '@pocketrts/net';
+import { seatOf } from '@pocketrts/net/lobby/core';
+import { connectLobby } from '@pocketrts/net/lobby/kit';
+
+const lobby = connectLobby(channels(session).channel('roster'), rules, {
+  eligible: id => !departing.has(id),
+  match: {
+    return: 'individual',
+    resumable: true,
+    enter(setup, ticket) {
+      openTurns(setup); // synchronous, before the first turn can arrive
+      ticket?.then(saveTicket, handleSessionFailure);
+    },
+  },
+});
+lobby.onChange = lobby.onStatus = render;
+lobby.onReceipt = result => {
+  if (result.status === 'rejected') restoreConfirmedControls(lobby.state, result.reason);
+};
+
+function changeTeam(patch: { color?: number; alliance?: number }) {
+  return lobby.request((state, self) => {
+    const index = seatOf(state, self), seat = state.seats[index];
+    if (seat?.kind !== 'human') return null;
+    return { type: 'team', index, color: seat.color, alliance: seat.alliance, ...patch };
+  });
+}
+
+function confirmSetup() {
+  if (lobby.canEdit && !lobby.pending) lobby.request({ type: 'ready', ready: true });
+}
+```
+
+- A literal action supplies complete values. For partial changes, pass a pure builder as above. It runs once at dispatch against the latest confirmed roster, after the previous edit succeeds or fails. Only one request travels at a time. A rejected edit leaves `state` authoritative even if a native control already displays the proposed value.
+- `request` returns a local id. Install `onReceipt` first because a result can be synchronous. Results carry `id` and `status` (`accepted` or `rejected`). A rejection adds `reason`. The host reports `denied` for failed validation, stale revisions and permissions. `invalid` covers a skipped or failed builder or a failed send to the host. Immediate builder and send errors also propagate to the caller.
+- `busy` rejects a new request at 64 outstanding, or a ready or phase action behind any pending request. Only literal actions can confirm readiness or change phase. Send ready from a fresh user action. The host checks both authority and revision. A host change cancels pending requests with `host-changed`, even if the old host may have applied one. Re-read the new roster. During `awaitingHost`, requests fail with `syncing`. Edits outside an editable room fail with `phase`. Closing the connection cancels outstanding work with `closed`.
+- The host enforces `rules.allowSpectate` (default true). Setting it to false still permits temporary spectators when the room fills. The game decides whether to keep them. To remove a member, update the eligibility policy on every peer that could take over and call `resync()` on the host. Ineligible members cannot act, receive seats or be included in a new match while their links remain open. The game delivers removal notices, handles chat and closes the connection. The Kit leaves session membership and elections intact.
+
+#### Returning and reconnecting
+
+Without `match` the caller manages transport phases. The default managed mode uses `match.signal()` to follow the host back automatically. With `return: 'individual'`, the host can request `finish` when the outcome is known. Each peer keeps its own `started` setup and match channels through results, even when the shared roster is already in the room. Close your turn channel and call `backToRoom(freshSignal)` when dismissing the match. A false return leaves the signal with the caller, including when a host transition is denied. Keep the local match available for retry in that case.
+
+An early returner cannot edit while `waitingForRoom`. If elected it finishes the previous match and returns the roster to the room, preserving any setup already confirmed for the next match. Players must ready up again. Spectators automatically acknowledge each room revision once they are back. The host waits for these acknowledgements (`waitingForSpectators`) before starting.
+
+On a fresh recovery session pass the original playing setup as `resume` and open the recovery channel yourself. The Kit skips `enter` for that match. The frozen roster survives disconnects. Room eligibility does not authorize match recovery. With a compatible lockstep scheduler, supply `mayReturn` separately to check game policy at recovery and again before handback. Only a verified, ordered return should invoke `matchHooks(...).returned` and hence `session.confirmReturn`. Apply the handback command in simulation order.
+
+Run `node packages/net/examples/divisions.mjs` after building the package for a two-peer Normandy lobby. To exercise verified, divergent and revoked returns, copy `packages/net/examples/verified-return.mjs` to a consumer with this package and `@pocketrts/lockstep` 0.4 and run `node --test verified-return.mjs`.
 
 ### Signaling client
 

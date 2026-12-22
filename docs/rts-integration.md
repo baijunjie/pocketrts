@@ -244,7 +244,7 @@ const lobby = connectLobby(channels(session).channel('seats'), setupRules, {
 if (lobby.state) renderRoom(lobby.state);
 lobby.onChange = renderRoom;
 // In the ready button handler, after synchronization
-lobby.request({ type: 'ready', ready: true });
+if (lobby.canEdit && !lobby.pending) lobby.request({ type: 'ready', ready: true });
 ```
 
 Remove parallel owner and ready arrays, seat conversion, request stamping, setup broadcasts,
@@ -255,6 +255,11 @@ Keep room discovery, UI, start restrictions, chat audience rules and command cod
 For compact player numbers pass `'occupied'` as the fifth argument to `matchHooks` to skip
 open and closed seats. Use the authenticated sender and a per-sender sequence as the fourth
 argument of `chat.accept(sender, text, nowMs, sequence)` on an ordered channel.
+
+Install `onReceipt` before sending an edit because a rejection or a host decision can be
+synchronous. Use a request builder for edits that depend on the latest confirmed roster.
+For independent results screens, use [individual return](../packages/net/README.md#returning-and-reconnecting)
+on all peers and keep the local setup until `backToRoom(freshSignal)` succeeds.
 
 For recovery set `match.resumable`, open match channels synchronously in `enter` and handle
 its second argument, the ticket promise. Retain the original playing setup for the replacement
@@ -315,7 +320,9 @@ radar.update({
 ```
 
 Remove separate DPR resizing, terrain canvases, gesture listeners, capture and hold timers,
-and ping lists. Replace the terrain ImageData when it changes. Change `observer` with the
+and ping lists. Replace the terrain ImageData or advance `terrainRevision` after edits.
+Use [`notify`](../packages/input/README.md#mounted-panel) for alerts between paints and
+`clientToWorld` for external drops. Skip the drop when it returns `null`. Change `observer` with the
 view and call `radar.cancel()` when entering a conflicting mode. Use `accept` to intercept
 a press before capture. Call `radar.dispose()` on teardown. Filter every input for this
 observer, including custom layers and routes. Mark last-known positions with `remembered`
@@ -529,6 +536,11 @@ limits late starts independently. Supply a camera-relative `listener.right` or y
 `spatial` callback. Set loop gain to zero to fade it out. Use `setPaused` to suspend or
 resume and `setEnabled` for music and effects separately. Resubmit desired tracks after
 enabling a channel. Use `clear()` between matches and await `dispose()` on teardown.
+
+To process the entire mix, return fresh nodes in signal order from
+[`output(context)`](../packages/audio/README.md#route-the-whole-mix). To drive a single
+loop from many moving sources, collect audible positions in a new `SourceField` each
+frame and pass the group's gain and pan to `loop`.
 
 Remove manual `ended` calls, the second voice limit, fetch and decode maps, PCM eviction,
 retry timers and gain-node cleanup. One player accounts for pending one-shots, playing

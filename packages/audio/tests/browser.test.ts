@@ -7,22 +7,34 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const buffer = { length: 8, numberOfChannels: 1 } as AudioBuffer;
 function setup(options: Partial<PlaybackOptions<string>> = {}) {
   const param = () => ({ value: 0, cancelScheduledValues: vi.fn(), setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() });
-  const node = () => ({ connect: (n: unknown) => n, disconnect: vi.fn() });
+  const node = () => ({
+    connect: vi.fn((n: unknown) => n), disconnect: vi.fn(), numberOfInputs: 1, numberOfOutputs: 1,
+  });
   const source = () => ({ ...node(), loop: false, start: vi.fn(), stop: vi.fn(), onended: null as (() => void) | null });
   const sources: ReturnType<typeof source>[] = [];
   const gains: ReturnType<typeof param>[] = [];
+  const outputs: ReturnType<typeof node>[] = [];
   const ctx = {
     state: 'suspended', currentTime: 10, destination: node(),
     async resume() { this.state = 'running'; },
     async suspend() { this.state = 'suspended'; },
     close: vi.fn(), decodeAudioData: vi.fn(async () => buffer),
-    createGain() { const gain = param(); gains.push(gain); return { ...node(), gain }; },
-    createStereoPanner: () => ({ ...node(), pan: param() }),
+    createGain() {
+      const gain = param(), volume = { ...node(), gain, context: this };
+      gains.push(gain);
+      outputs.push(volume);
+      return volume;
+    },
+    createStereoPanner() {
+      const stereo = { ...node(), pan: param(), context: this };
+      outputs.push(stereo);
+      return stereo;
+    },
     createBufferSource() { const s = source(); sources.push(s); return s; },
   };
   const load = vi.fn(async () => new ArrayBuffer(8));
   const audio = new BrowserAudio<string>({ capacity: 2, context: () => ctx as unknown as AudioContext, load, ...options });
-  return { audio, sources, gains, load, ctx };
+  return { audio, sources, gains, load, ctx, outputs };
 }
 
 it('groups arrows at the nearest audible point, keeps cooldown in simulation time and steals the actual source', async () => {
@@ -168,5 +180,134 @@ it('does not steal music for a sound still in retry backoff', async () => {
   await settle();
   expect(audio.mix(1, listener, [cue('missing', 2)])).toEqual([]);
   expect(sources[0].stop).not.toHaveBeenCalled();
+  await audio.dispose();
+});
+
+it.each([true, false])('shares a single owned output across effects and music with stereo=%s', async stereo => {
+  const output = vi.fn((ctx: AudioContext) => [ctx.createGain(), ctx.createGain()]);
+  const { audio, outputs, ctx, sources, load } = setup({ output });
+  if (!stereo) Object.assign(ctx, { createStereoPanner: undefined });
+  await audio.setPaused(true);
+  audio.music('score', 1);
+  expect(await audio.unlock()).toBe(false);
+  expect(ctx.state).toBe('suspended');
+  expect(load).not.toHaveBeenCalled();
+  await audio.setPaused(false);
+  expect(audio.running).toBe(true);
+  audio.mix(0, listener, [cue('radio')]);
+  await settle();
+  expect(sources).toHaveLength(2);
+  const [master, compressor] = outputs;
+  expect(master.connect).toHaveBeenCalledWith(compressor);
+  expect(compressor.connect).toHaveBeenCalledWith(ctx.destination);
+  expect(outputs.filter(n => n.connect.mock.calls.some(([target]) => target === master))).toHaveLength(2);
+  audio.setEnabled('music', false);
+  expect(audio.isEnabled('music')).toBe(false);
+  expect(audio.active).toBe(1);
+  audio.setEnabled('effects', false);
+  expect(audio.running).toBe(false);
+  expect(audio.active).toBe(0);
+  audio.setEnabled('music', true);
+  expect(await audio.unlock()).toBe(true);
+  audio.clear();
+  expect(output).toHaveBeenCalledOnce();
+  expect(master.disconnect).not.toHaveBeenCalled();
+  await Promise.all([audio.dispose(), audio.dispose()]);
+  expect(master.disconnect).toHaveBeenCalledOnce();
+  expect(compressor.disconnect).toHaveBeenCalledOnce();
+  expect(ctx.close).toHaveBeenCalledOnce();
+});
+
+it.each(['foreign', 'duplicate', 'source', 'throw', 'connect'])('closes a failed %s output and retries on a fresh context', async reason => {
+  const bad = setup(), good = setup();
+  const foreign = good.ctx.createGain();
+  const context = vi.fn().mockReturnValueOnce(bad.ctx).mockReturnValue(good.ctx);
+  const audio = new BrowserAudio({ capacity: 1, context, load: good.load, output(ctx) {
+    if (ctx === good.ctx as unknown as AudioContext) return [];
+    if (reason === 'throw') throw new Error('device');
+    const master = ctx.createGain(), last = ctx.createGain();
+    if (reason === 'foreign') return [master, foreign as unknown as AudioNode];
+    if (reason === 'duplicate') return [master, master];
+    if (reason === 'source') Object.assign(last, { numberOfInputs: 0 });
+    if (reason === 'connect') bad.outputs[1].connect.mockImplementation(() => { throw new Error('connect'); });
+    return [master, last];
+  } });
+  audio.loop('motor', 'idle', 1);
+  expect(await audio.unlock()).toBe(false);
+  expect(bad.ctx.close).toHaveBeenCalledOnce();
+  expect(foreign.disconnect).not.toHaveBeenCalled();
+  if (reason === 'connect') expect(bad.outputs[0].disconnect).toHaveBeenCalledOnce();
+  else for (const node of bad.outputs) expect(node.connect).not.toHaveBeenCalled();
+  expect(await audio.unlock()).toBe(true);
+  await settle();
+  expect(good.outputs.at(-1)!.connect).toHaveBeenCalledWith(good.ctx.destination);
+  expect(good.sources[0].start).toHaveBeenCalledOnce();
+  await audio.dispose();
+});
+
+it('retries a denied resume without rebuilding the graph and honors a quick unpause', async () => {
+  const output = vi.fn((ctx: AudioContext) => [ctx.createGain()]);
+  const { audio, ctx } = setup({ output });
+  vi.spyOn(ctx, 'resume').mockRejectedValueOnce(new Error('locked'));
+  expect(await audio.unlock()).toBe(false);
+  expect(await audio.unlock()).toBe(true);
+  ctx.suspend = async () => { await settle(); ctx.state = 'suspended'; };
+  await Promise.all([audio.setPaused(true), audio.setPaused(false)]);
+  expect(audio.running).toBe(true);
+  expect(output).toHaveBeenCalledOnce();
+  await audio.dispose();
+});
+
+it('keeps the selected variant during backoff without stealing a playing loop', async () => {
+  let now = 0;
+  const { audio, sources } = setup({ capacity: 1, retryMs: 10, nowMs: () => now,
+    load: async sound => {
+      if (sound === 'first' && !now) throw new Error('offline');
+      return buffer;
+    } });
+  await audio.unlock();
+  const shots = [{ ...cue('first', 2), variants: ['second'] }];
+  for (const sound of ['first', 'second']) {
+    expect(audio.mix(0, listener, shots)[0].sound).toBe(sound);
+    await settle();
+  }
+  audio.loop('engine', 'idle', 1, 0, 2);
+  sources[0].onended!();
+  await settle();
+  expect(audio.mix(1, listener, shots)).toEqual([]);
+  expect(sources[1].stop).not.toHaveBeenCalled();
+  now = 10;
+  expect(audio.mix(2, listener, [{ ...shots[0], priority: 3 }])[0].sound).toBe('first');
+  await settle();
+  expect(sources[1].stop).toHaveBeenCalledOnce();
+  await audio.dispose();
+});
+
+it('keeps the gain policy of a cue class when scheduling a burst', async () => {
+  class Gun {
+    key = 'gun';
+    sound = 'report';
+    gain = 0.5;
+    gainByCount(count: number) { return count; }
+  }
+  const { audio } = setup();
+  await audio.unlock();
+  expect(audio.mix(0, listener, [new Gun(), new Gun()])[0].gain).toBe(1);
+  await audio.dispose();
+});
+
+it('does not resume live sources when a newer pause supersedes an unpause', async () => {
+  const { audio, ctx, sources } = setup();
+  await audio.unlock();
+  audio.loop('engine', 'motor', 1);
+  await settle();
+  expect(sources[0].start).toHaveBeenCalledOnce();
+  const resume = vi.spyOn(ctx, 'resume');
+  ctx.suspend = async () => { await settle(); ctx.state = 'suspended'; };
+  await Promise.all([audio.setPaused(true), audio.setPaused(false), audio.setPaused(true)]);
+  expect(ctx.state).toBe('suspended');
+  expect(resume).not.toHaveBeenCalled();
+  await audio.setPaused(false);
+  expect(audio.running).toBe(true);
   await audio.dispose();
 });
