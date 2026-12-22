@@ -123,8 +123,7 @@ interface TurnHold {
  * follow. It holds no camera state of its own beyond what is in progress (held keys, the pinch, following); the
  * camera lives in the game's `CameraRig`.
  *
- * Discrete actions apply at once; held input (keys, joystick, edge scrolling, turn and zoom keys) and following apply
- * in `update(dt)`, which the game calls once a frame.
+ * Call `update(dt)` once a frame to apply held input, easing and following.
  */
 export class CameraController {
   /** Whether the mouse at the edge of the view scrolls (the player's setting). */
@@ -148,8 +147,8 @@ export class CameraController {
   private readonly pans = new Map<string, Point>();
   private zoomHold = 0;
   private readonly turns: TurnHold[] = [];
-  /** Yaw a tapped turn key is easing towards. */
-  private spinTo: number | null = null;
+  /** A tap targets an absolute yaw so consecutive taps can add up to more than half a turn. */
+  private spinTo: number | 'home' | null = null;
   private hover: { x: number; y: number; pressed: boolean } | null = null;
   private out: { dx: number; dy: number } | null = null;
   private touchPinch = false;
@@ -286,19 +285,22 @@ export class CameraController {
   turn(rad: number): void {
     if (!this.o.rotate || !rad) return;
     this.spinTo = null;
-    this.setYaw((this.rig.yaw ?? 0) + rad);
+    this.setOrientation((this.rig.yaw ?? 0) + rad);
   }
 
   /** Add `rad` to the pitch, keeping the ground at the centre of the view. No-op without `tilt`. */
   tilt(rad: number): void {
     if (!this.o.tilt || !rad) return;
-    const c = this.center();
-    this.anchored(c, c, () => (this.rig.pitch = (this.rig.pitch ?? 0) + rad));
+    if (this.spinTo === 'home') this.spinTo = null;
+    this.setOrientation(undefined, (this.rig.pitch ?? 0) + rad);
   }
 
-  private setYaw(yaw: number): void {
+  private setOrientation(yaw?: number, pitch?: number): void {
     const c = this.center();
-    this.anchored(c, c, () => (this.rig.yaw = yaw));
+    this.anchored(c, c, () => {
+      if (yaw !== undefined) this.rig.yaw = yaw;
+      if (pitch !== undefined) this.rig.pitch = pitch;
+    });
   }
 
   /**
@@ -311,15 +313,18 @@ export class CameraController {
     this.tilt(dy * this.o.orbitTilt);
   }
 
-  /** Return to the home orientation (the parts enabled); a turn easing in is dropped. */
-  reset(): void {
-    this.spinTo = null;
+  /**
+   * Restore the enabled axes about the view centre, dropping held and easing turns. Immediate by default.
+   * Pass `true` to ease in `update(dt)` along the shortest turn to an equivalent home yaw.
+   */
+  reset(smooth = false): void {
     this.turns.length = 0;
-    const c = this.center();
-    this.anchored(c, c, () => {
-      if (this.o.rotate) this.rig.yaw = this.home.yaw;
-      if (this.o.tilt) this.rig.pitch = this.home.pitch;
-    });
+    this.spinTo = null;
+    if (smooth) {
+      if (this.o.rotate || this.o.tilt) this.spinTo = 'home';
+    } else {
+      this.setOrientation(this.o.rotate ? this.home.yaw : undefined, this.o.tilt ? this.home.pitch : undefined);
+    }
   }
 
   /**
@@ -328,6 +333,7 @@ export class CameraController {
    */
   pressTurn(dir: 1 | -1): void {
     if (!this.o.rotate || this.turns.some(t => t.dir === dir)) return;
+    if (this.spinTo === 'home') this.spinTo = null;
     const carry = this.spinTo === null ? 0 : this.spinTo - (this.rig.yaw ?? 0);
     this.turns.push({ dir, time: 0, turned: 0, carry });
   }
@@ -528,7 +534,7 @@ export class CameraController {
   // ---- Frame ----
 
   /**
-   * Apply held input and following for `dt` seconds. `edge: false` pauses edge scrolling this frame (a dialog is
+   * Apply held input, easing and following for `dt` seconds. `edge: false` pauses edge scrolling this frame (a dialog is
    * open, the page is not focused, the game is dragging something).
    */
   update(dt: number, opts: { edge?: boolean } = {}): void {
@@ -568,7 +574,11 @@ export class CameraController {
   }
 
   private turnStep(dt: number): void {
-    if (!this.o.rotate) return;
+    if (this.spinTo === 'home') {
+      this.resetStep(dt);
+      return;
+    }
+    if (!this.turns.length && this.spinTo === null) return;
     const r = this.rig;
     const dir = Math.sign(this.turns.reduce((s, t) => s + t.dir, 0));
     for (const t of this.turns) t.time += dt;
@@ -579,9 +589,34 @@ export class CameraController {
     } else if (this.spinTo !== null) {
       const yaw = r.yaw ?? 0, left = this.spinTo - yaw;
       if (Math.abs(left) < 0.002) {
-        this.setYaw(this.spinTo);
+        this.setOrientation(this.spinTo);
         this.spinTo = null;
-      } else this.setYaw(yaw + left * Math.min(1, dt * 12));
+      } else this.setOrientation(yaw + left * Math.min(1, dt * 12));
+    }
+  }
+
+  private resetStep(dt: number): void {
+    const yaw = this.o.rotate ? this.rig.yaw ?? 0 : 0;
+    const pitch = this.o.tilt ? this.rig.pitch ?? 0 : 0;
+    // Choose the closest equivalent each frame, even if the rig wraps yaw in clamp().
+    const circle = 2 * Math.PI;
+    const targetYaw = this.o.rotate ? this.home.yaw + circle * Math.round((yaw - this.home.yaw) / circle) : undefined;
+    const targetPitch = this.o.tilt ? this.home.pitch : undefined;
+    const yawLeft = (targetYaw ?? yaw) - yaw, pitchLeft = (targetPitch ?? pitch) - pitch;
+    if (Math.max(Math.abs(yawLeft), Math.abs(pitchLeft)) < 0.002) {
+      this.setOrientation(targetYaw, targetPitch);
+      this.spinTo = null;
+      return;
+    }
+    const step = -Math.expm1(-12 * dt);
+    this.setOrientation(
+      this.o.rotate ? yaw + yawLeft * step : undefined,
+      this.o.tilt ? pitch + pitchLeft * step : undefined,
+    );
+    // A pitch limit can make home unreachable. Finish once only the blocked tilt remains.
+    if (dt > 0 && Math.abs(yawLeft) < 0.002 && this.rig.pitch === pitch) {
+      if (yawLeft) this.setOrientation(targetYaw);
+      this.spinTo = null;
     }
   }
 

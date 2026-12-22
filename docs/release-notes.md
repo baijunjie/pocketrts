@@ -1,5 +1,9 @@
 # Package release notes
 
+## December 2026 camera reset
+
+`@pocketrts/input` 0.9.0 adds `CameraController.reset(true)`. Call `update(dt)` each frame with elapsed seconds to ease the enabled axes back to their home orientation about the view centre. The shortest turn can end at `homeYaw` plus a whole number of turns. Compare headings modulo 2π. Both `reset()` and `reset(false)` restore the configured angles immediately.
+
 ## December 2026 lobby, minimap and audio updates
 
 All existing entry points remain available. The three packages work independently.

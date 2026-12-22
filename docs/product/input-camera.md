@@ -28,7 +28,7 @@ The controller keeps its anchors itself (see "Anchors"), so the rig may zoom, tu
 
 ## Camera controller
 
-`new CameraController(rig, options?)`. Discrete actions apply at once; held input (pan sources, held zoom, turn keys, edge scrolling) and following apply in `update(dt)`, which the game calls once a frame.
+`new CameraController(rig, options?)`. The game calls `update(dt)` once a frame to apply held input (pan sources, held zoom, turn keys, edge scrolling), easing and following.
 
 ### Anchors
 
@@ -69,9 +69,14 @@ No zoom ends following.
 | `turn(rad)` | Adds `rad` to `yaw` about the view centre; positive turns the ground clockwise on screen. Drops a turn easing in (see "Turn keys"). Does nothing without `rotate` or for 0. |
 | `tilt(rad)` | Adds `rad` to `pitch` about the view centre. Does nothing without `tilt` or for 0. |
 | `orbit(dx, dy)` | An orbit drag moved `dx`, `dy` screen units: turns by `−dx × orbitTurn` (dragging right swings the camera right, so the ground turns anticlockwise) and tilts by `dy × orbitTilt`. Each part applies only when enabled. |
-| `reset()` | Returns `yaw` to the home yaw (with `rotate`) and `pitch` to the home pitch (with `tilt`), about the view centre. Drops held turn keys and a turn easing in. |
+| `reset(smooth?)` | Restores `yaw` with `rotate` and `pitch` with `tilt` about the view centre, keeping the zoom. `reset()` and `reset(false)` apply the home angles immediately. `reset(true)` starts easing on the next `update(dt)`. |
 
 The home orientation is `homeYaw` / `homePitch`, defaulting to the rig's `yaw` and `pitch` when the controller is made (0 when absent). None of these actions ends following.
+
+Either reset drops held turn keys and replaces any unfinished tap or reset. Releasing a dropped key has no effect.
+
+- **Smooth reset.** Each update takes the shortest turn to the nearest equivalent of `homeYaw`, even when the rig wraps its yaw. The final yaw can differ from `homeYaw` by a whole number of turns. Each enabled axis closes `1 − exp(−12 × dt)` of its remaining gap about the view centre. When all enabled gaps are below 0.002 radians at the start of an update, the angles snap to their targets. If the rig blocks further tilt, the reset finishes at the pitch limit once the yaw is within that tolerance.
+- **Interruption.** A non-zero turn, tilt or finger twist on an enabled axis cancels the reset on both axes, as does a new turn key press with `rotate` enabled. A finger twist requires `twist` to be on. A new tap starts at the current yaw with no carry from the reset. Tilting leaves a tapped turn easing in.
 
 ### Turn keys
 
@@ -168,15 +173,15 @@ Each `update` adds the sources up with edge scrolling and pans by the sum × the
 
 ### Update
 
-`update(dt, { edge? } = {})` applies `dt` seconds of held input and following, in this order: the held pans and edge scrolling (one pan, so a held pan ends following before following moves), following, turn keys and easing, held zoom. `edge: false` pauses edge scrolling for this update.
+`update(dt, { edge? } = {})` applies `dt` seconds of input and following. It handles held pans and edge scrolling as one pan before following moves, then applies following, turn keys or easing (a tap or smooth reset), and finally held zoom. `edge: false` pauses edge scrolling for this update.
 
 ### Release
 
-`release()` drops every input in progress — held pans from every source, held zoom, held turn keys and a turn easing in, the mouse's edge state (position and exit direction), the finger pinch in progress and a Safari trackpad pinch in progress — for when the window loses focus or the layout changes. Following, the camera and the `edgeScroll` and `twist` settings are kept, so the next input starts from the camera as it is.
+`release()` drops every input in progress — held pans from every source, held zoom, held turn keys, an easing tap or smooth reset, the mouse's edge state (position and exit direction), the finger pinch in progress and a Safari trackpad pinch in progress — for when the window loses focus or the layout changes. Following, the camera and the `edgeScroll` and `twist` settings are kept, so the next input starts from the camera as it is.
 
 ### Fixed orientation
 
-Without `rotate` and `tilt`, `yaw` and `pitch` are never written: turn keys, `turn`, `tilt`, orbit drags, Alt+scroll orbits and twisting fingers do nothing to the orientation, and `reset()` changes nothing. Pinches still zoom and pan about the fingers, and every other action works as described. `rotate` and `tilt` are independent: either may be on alone.
+Without `rotate` and `tilt`, `yaw` and `pitch` are never written. Turn keys, `turn`, `tilt`, orbit drags, Alt+scroll orbits, twisting fingers and both reset modes leave the orientation unchanged. Pinches still zoom and pan about the fingers, and every other action works as described. Either option can be enabled alone, in which case only that axis resets.
 
 ### Options and defaults
 

@@ -202,7 +202,7 @@ Open [the sector map](http://127.0.0.1:8000/examples/convoy.html) to move a tank
 | `turn(rad)`, `tilt(rad)` | Turn (positive turns the ground clockwise on screen) or tilt about the centre. |
 | `orbit(dx, dy)` | An orbit drag: right turns by `−dx × orbitTurn` (the camera swings right), down tilts by `dy × orbitTilt`. |
 | `pressTurn(dir)`, `releaseTurn(dir)` | A turn key or button: turns at `turnSpeed` while held; released within `turnTapTime` it completes a `turnStep` turn, easing in. Two quick taps make two steps. |
-| `reset()` | Back to the home yaw and pitch. |
+| `reset(smooth?)` | Restore the enabled home angles about the view centre. `reset()` and `reset(false)` act immediately. `reset(true)` eases both axes in `update(dt)`, taking the shortest turn to an equivalent home yaw. |
 | `pinchStart()`, `pinch(step)`, `pinchEnd()` | A finger pinch, as `GestureHandlers`: zoom, twist (when `twist` is on) and pan about the fingers' midpoint, so the ground under them stays under them. |
 | `trackpadPinchStart()`, `trackpadPinchChange(scale, x, y)`, `trackpadPinchEnd()` | Safari's trackpad pinch (`gesturestart` / `gesturechange` / `gestureend`), zooming about `x`, `y`. |
 | `wheel(e, x, y, now, motion?)` | A wheel event (`WheelInput`): with Ctrl (a trackpad pinch) zooms at the pointer, a mouse wheel zooms at the pointer, a trackpad scroll pans, with Alt orbits. Optional `motion` converts trackpad pan and orbit deltas from CSS pixels to rig units. Returns the `WheelAction` taken (`'ignored'` when another pinch source drives). |
@@ -246,6 +246,7 @@ Rules:
 - **One source per pinch.** Fingers first, then Safari's trackpad pinch events, then Ctrl+wheel; a lower source is ignored while a higher one is in progress, and trackpad pinches and Ctrl+wheel are ignored while `fingersDown()`. Safari reports a finger pinch both as pointer events and as gesture events; only one applies.
 - **Following.** Pure zooms and turns keep following, about the centre, so the target stays there. Panning (keys, edge, joystick, trackpad scroll, grabs, a pinch whose midpoint drifts more than `followBreak` over the whole pinch) or focusing ends it with `onFollowEnd('moved')`; the target returning `null` ends it with `'lost'`. Following another target replaces the current one without an end.
 - **Edge scrolling is for the mouse only.** Pass `hoverAt` only mouse positions, and call `hoverEnd` when a finger or pen takes over, so a finger lifted at the edge does not scroll.
+- **Reset.** Either mode cancels held turns and unfinished taps. During a smooth reset the yaw can finish a whole number of turns away from `homeYaw`. A new turn, tilt, twist or turn key takes over from the current orientation. Calling `release()` stops the easing. Reset keeps the zoom and following.
 - **Fixed orientation.** Without `rotate` and `tilt`, `yaw` and `pitch` are never written (only read once, for the default home orientation); turn keys, orbits and twisting do nothing, while pinches still zoom and pan about the fingers.
 
 ### Browser adapter

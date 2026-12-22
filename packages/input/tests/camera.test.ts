@@ -327,6 +327,135 @@ describe('CameraController: turning', () => {
   });
 });
 
+describe('CameraController: smooth reset', () => {
+  const homeYaw = 0.4, homePitch = 0.8;
+  const options = { rotate: true, tilt: true, homeYaw, homePitch };
+
+  function start() {
+    const rig = topDown({ yaw: 1 });
+    rig.pitch = 0.5;
+    const cam = new CameraController(rig, options);
+    cam.reset(true);
+    cam.update(1 / 60);
+    expect(rig.yaw).toBeGreaterThan(homeYaw);
+    expect(rig.yaw).toBeLessThan(1);
+    expect(rig.pitch).toBeGreaterThan(0.5);
+    expect(rig.pitch).toBeLessThan(homePitch);
+    return { cam, rig };
+  }
+
+  it.each([1, -2])('takes the shortest turn after %i full turns and eases both axes together', laps => {
+    const target = homeYaw + laps * 2 * Math.PI, offset = -Math.sign(laps) * 0.6;
+    const rig = topDown({ yaw: target + offset, zoom: 2 });
+    rig.pitch = 1.1;
+    const cam = new CameraController(rig, options);
+    cam.reset(true);
+    expect(rig.yaw).toBe(target + offset);
+    expect(rig.pitch).toBe(1.1);
+    cam.update(0.1);
+    expect(rig.yaw).toBeCloseTo(target + offset * Math.exp(-1.2), 9);
+    expect(rig.pitch).toBeCloseTo(homePitch + 0.3 * Math.exp(-1.2), 9);
+    for (let i = 0; i < 60; i++) cam.update(1 / 60);
+    expect(rig.yaw).toBe(target);
+    expect(rig.pitch).toBe(homePitch);
+    expect(rig.zoom).toBe(2);
+  });
+
+  it('keeps taking the short path when the rig wraps yaw at zero', () => {
+    const circle = 2 * Math.PI;
+    const rig = topDown({ yaw: circle - 0.1 });
+    rig.clamp = () => { if (rig.yaw! >= circle) rig.yaw! -= circle; };
+    const cam = new CameraController(rig, { rotate: true, homeYaw });
+    cam.reset(true);
+    for (let i = 0; i < 60; i++) {
+      cam.update(1 / 60);
+      expect(Math.cos(rig.yaw! - homeYaw)).toBeGreaterThan(Math.cos(0.5));
+    }
+    expect(rig.yaw).toBe(homeYaw);
+  });
+
+  it('finishes at a pitch limit even when home lies beyond it', () => {
+    const rig = topDown({ yaw: 1 });
+    rig.pitch = 0.5;
+    rig.clamp = () => { rig.pitch = Math.min(0.7, rig.pitch!); };
+    const cam = new CameraController(rig, options);
+    cam.reset(true);
+    for (let i = 0; i < 60; i++) cam.update(1 / 60);
+    expect(rig.yaw).toBe(homeYaw);
+    expect(rig.pitch).toBe(0.7);
+    rig.pitch = 0.6;
+    cam.update(0.1);
+    expect(rig.pitch).toBe(0.6);
+  });
+
+  it('restores the exact home angles immediately with false, cancelling the animation', () => {
+    const { cam, rig } = start();
+    cam.reset(false);
+    expect(rig.yaw).toBe(homeYaw);
+    expect(rig.pitch).toBe(homePitch);
+    rig.yaw = 1;
+    cam.update(1);
+    expect(rig.yaw).toBe(1);
+  });
+
+  it.each(['held', 'tapped'])('replaces a %s turn, including a later key release', kind => {
+    const rig = topDown({ yaw: homeYaw }), cam = new CameraController(rig, options);
+    cam.pressTurn(1);
+    cam.update(0.1);
+    if (kind === 'tapped') cam.releaseTurn(1);
+    const before = rig.yaw!;
+    cam.reset(true);
+    cam.update(1 / 60);
+    expect(rig.yaw).toBeGreaterThan(homeYaw);
+    expect(rig.yaw).toBeLessThan(before);
+    cam.releaseTurn(1);
+    for (let i = 0; i < 60; i++) cam.update(1 / 60);
+    expect(rig.yaw).toBe(homeYaw);
+  });
+
+  it('starts a new tap at the current yaw and lets a tilt coexist with that tap', () => {
+    const { cam, rig } = start();
+    const yaw = rig.yaw!, pitch = rig.pitch!;
+    cam.pressTurn(1);
+    cam.releaseTurn(1);
+    cam.tilt(0.1);
+    cam.update(0.1);
+    expect(rig.yaw).toBeCloseTo(yaw + Math.PI / 4, 9);
+    expect(rig.pitch).toBeCloseTo(pitch + 0.1, 9);
+  });
+
+  it.each(['turn', 'tilt', 'twist', 'release'])('stops both axes on %s', action => {
+    const { cam, rig } = start();
+    const yaw = rig.yaw!, pitch = rig.pitch!;
+    if (action === 'turn') cam.turn(0.2);
+    if (action === 'tilt') cam.tilt(0.2);
+    if (action === 'twist') {
+      cam.pinchStart();
+      cam.pinch({ x0: 400, y0: 300, x1: 400, y1: 300, rotation: 0.2, scale: 1 });
+      cam.pinchEnd();
+    }
+    if (action === 'release') cam.release();
+    cam.update(1);
+    expect(rig.yaw).toBe(yaw + (action === 'turn' || action === 'twist' ? 0.2 : 0));
+    expect(rig.pitch).toBe(pitch + (action === 'tilt' ? 0.2 : 0));
+  });
+
+  it.each([[true, false], [false, true], [false, false]])('respects rotate=%s and tilt=%s', (rotate, tilt) => {
+    const rig = topDown({ yaw: 1 });
+    rig.pitch = 0.5;
+    const cam = new CameraController(rig, { ...options, rotate, tilt });
+    cam.reset(true);
+    cam.update(0.1);
+    if (rotate) expect(rig.yaw).toBeGreaterThan(homeYaw);
+    else expect(rig.yaw).toBe(1);
+    if (tilt) expect(rig.pitch).toBeLessThan(homePitch);
+    else expect(rig.pitch).toBe(0.5);
+    for (let i = 0; i < 60; i++) cam.update(1 / 60);
+    expect(rig.yaw).toBe(rotate ? homeYaw : 1);
+    expect(rig.pitch).toBe(tilt ? homePitch : 0.5);
+  });
+});
+
 describe('CameraController: focus and release', () => {
   it('focuses on the densest cluster, and leaves the camera for an empty list', () => {
     const rig = topDown(), cam = new CameraController(rig);
@@ -451,5 +580,12 @@ describe('CameraController: more anchors and sources', () => {
     cam.pinch(step([350, 300], [450, 300], [330, 300], [470, 300]));
     expect(cam.following).toBe(true);
     close(rig.toWorld(400, 300), mid);
+    cam.reset(true);
+    for (let i = 0; i < 60; i++) {
+      cam.update(1 / 60);
+      close(rig.toWorld(400, 300), mid);
+    }
+    expect(rig.yaw).toBe(0);
+    expect(cam.following).toBe(true);
   });
 });
