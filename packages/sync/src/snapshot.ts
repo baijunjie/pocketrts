@@ -132,7 +132,7 @@ export class SnapshotWriter<S> {
     this.sentLists = this.schema.lists.map(() => []);
   }
 
-  /** Write the next snapshot, taking the queued events and records out of the state. */
+  /** Write the next snapshot. On failure reset before retrying. Already taken events and records are consumed. */
   write(): WrittenSnapshot {
     const { schema, state } = this;
     const seq = this.next++;
@@ -199,7 +199,7 @@ export class SnapshotWriter<S> {
       const v = f.get(state);
       if (!full && deepEqual(v, this.sentValues[i])) return;
       this.sentValues[i] = structuredClone(v);
-      values.push([i, v]);
+      values.push([i, structuredClone(this.sentValues[i])]);
     });
 
     const lists: Snapshot['lists'] = [];
@@ -214,7 +214,7 @@ export class SnapshotWriter<S> {
         if (!fresh && f.same(src[j], sent[j], state)) continue;
         const data = f.encode(src[j], fresh, state);
         sent[j] = structuredClone(f.kept(src[j], data, fresh, state));
-        items.push([j, data]);
+        items.push([j, structuredClone(data)]);
       }
       sent.length = src.length;
       if (full || items.length || src.length !== had) lists.push([i, src.length, items]);
@@ -238,7 +238,7 @@ export class SnapshotWriter<S> {
  * setup), so fields that are not synced, such as static map data, already match.
  */
 export class SnapshotReplica<S> {
-  private next = -1;
+  private next = 0;
 
   constructor(readonly schema: SyncSchema<S>, readonly state: S) {}
 
@@ -256,12 +256,13 @@ export class SnapshotReplica<S> {
     if (snap.seq === 0) {
       if (!snap.layout) throw new Error('full snapshot without a layout');
       const mine = layoutOf(schema, state);
-      if (mine.join('\n') !== snap.layout.join('\n')) {
-        const k = mine.findIndex((l, j) => l !== snap.layout![j]);
+      const mismatch = mine.findIndex((line, i) => line !== snap.layout![i]);
+      if (mismatch !== -1 || mine.length !== snap.layout.length) {
+        const k = mismatch === -1 ? mine.length : mismatch;
         throw new Error(`snapshot layout differs from the replica's at "${snap.layout[k] ?? '(end)'}" (replica: "${mine[k] ?? '(end)'}")`);
       }
     } else if (snap.seq !== this.next) {
-      throw new Error(this.next < 0 ? `the first snapshot must be a full one, got seq ${snap.seq}` : `expected snapshot ${this.next}, got ${snap.seq}`);
+      throw new Error(this.next === 0 ? `the first snapshot must be a full one, got seq ${snap.seq}` : `expected snapshot ${this.next}, got ${snap.seq}`);
     }
     const t = snap.arrays;
     for (let k = 0; k < t.length; k += 4) {

@@ -103,6 +103,8 @@ export class UnitBatch {
     this.mesh.receiveShadow = options.receiveShadow ?? true;
     // Instances spread over the whole map; cull units on the CPU before adding them instead
     this.mesh.frustumCulled = false;
+    // Only the shader places the units. Mesh.raycast would pick the bind pose at the origin.
+    this.mesh.raycast = () => {};
     this.mesh.visible = false;
     for (const a of this.sharedAttributes()) users.set(a, (users.get(a) ?? 0) + 1);
     this.grow(Math.max(1, options.capacity ?? 64));
@@ -219,7 +221,7 @@ export class UnitLodBatches {
 
   /** The batch of a level; a level past the model's coarsest gives the coarsest. */
   at(level: number): UnitBatch {
-    return this.batches[Math.max(0, Math.min(level, this.batches.length - 1))];
+    return this.batches[Math.max(0, Math.min(Math.trunc(level) || 0, this.batches.length - 1))];
   }
 
   begin(): void {

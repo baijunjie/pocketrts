@@ -6,7 +6,7 @@ const cue = (sound: string, priority = 0) => ({ key: sound, sound, priority });
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const buffer = { length: 8, numberOfChannels: 1 } as AudioBuffer;
 function setup(options: Partial<PlaybackOptions<string>> = {}) {
-  const param = () => ({ value: 0, cancelScheduledValues: vi.fn(), linearRampToValueAtTime: vi.fn() });
+  const param = () => ({ value: 0, cancelScheduledValues: vi.fn(), setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() });
   const node = () => ({ connect: (n: unknown) => n, disconnect: vi.fn() });
   const source = () => ({ ...node(), loop: false, start: vi.fn(), stop: vi.fn(), onended: null as (() => void) | null });
   const sources: ReturnType<typeof source>[] = [];
@@ -90,6 +90,20 @@ it.each(['mute', 'pause', 'expired', 'dispose', 'steal'])('drops a pending shot 
   await audio.dispose();
   expect(ctx.close).toHaveBeenCalledOnce();
   expect(await audio.unlock()).toBe(false);
+});
+
+it('anchors a fade at the time the level changes after a long steady interval', async () => {
+  const { audio, gains, ctx } = setup();
+  await audio.unlock();
+  audio.loop('engine', 'motor', 1);
+  await settle();
+  const gain = gains[0];
+  gain.value = 1;
+  ctx.currentTime += 2;
+  audio.loop('engine', 'motor', 0);
+  expect(gain.setValueAtTime).toHaveBeenLastCalledWith(1, 12);
+  expect(gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 12.2);
+  await audio.dispose();
 });
 
 it('moves a single tank engine, fades it out and keeps the score when a pending switch reverses', async () => {

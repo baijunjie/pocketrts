@@ -24,6 +24,18 @@ function compile(m: THREE.Material, libName: string): { vertexShader: string; fr
 }
 
 describe('UnitBatch instances', () => {
+  it.each([true, false])('leaves picking to the game (pack %s)', pack => {
+    const b = new UnitBatch(figure(), new THREE.MeshLambertMaterial(), { pack });
+    b.begin();
+    b.add({ x: 50, y: 0, z: 50, yaw: 0, row: 0 });
+    b.end();
+    for (const x of [0.2, 50.2]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, 10, x), new THREE.Vector3(0, -1, 0));
+      expect(ray.intersectObject(b.mesh)).toHaveLength(0);
+    }
+    b.dispose();
+  });
+
   it('writes interleaved instances, grows without losing them and clears three.js’s cached instance limit', () => {
     const model = figure();
     const b = new UnitBatch(model, new THREE.MeshLambertMaterial(), { capacity: 2 });
@@ -58,6 +70,9 @@ describe('UnitBatch instances', () => {
     const lods = new UnitLodBatches(model, () => new THREE.MeshLambertMaterial());
     expect(lods.batches.map(b => b.mesh.geometry.drawRange.count)).toEqual([108, 72, 36]);
     expect(lods.at(7)).toBe(lods.batches[2]);
+    expect(lods.at(NaN)).toBe(lods.batches[0]);
+    expect(lods.at(2.5)).toBe(lods.batches[2]);
+    expect(lods.at(Infinity)).toBe(lods.batches[2]);
     expect(lods.group.children).toHaveLength(3);
     expect(lods.batches[0].mesh.geometry.getAttribute('aQuant')).toBeDefined();
     expect(lods.batches[0].mesh.geometry.getAttribute('position')).toBeUndefined();

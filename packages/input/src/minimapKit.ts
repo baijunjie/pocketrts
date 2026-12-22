@@ -52,6 +52,18 @@ export interface MinimapFrame {
 
 export type MapPainter = (ctx: CanvasRenderingContext2D, map: Minimap) => void;
 
+function contentBox(canvas: HTMLCanvasElement) {
+  const css = canvas.ownerDocument.defaultView?.getComputedStyle?.(canvas);
+  const left = css ? parseFloat(css.paddingLeft) : 0;
+  const top = css ? parseFloat(css.paddingTop) : 0;
+  return {
+    left: (canvas.clientLeft || 0) + left,
+    top: (canvas.clientTop || 0) + top,
+    width: Math.max(0, canvas.clientWidth - left - (css ? parseFloat(css.paddingRight) : 0)),
+    height: Math.max(0, canvas.clientHeight - top - (css ? parseFloat(css.paddingBottom) : 0)),
+  };
+}
+
 function bind(canvas: HTMLCanvasElement, options: MinimapOptions, project: () => Minimap) {
   const doc = canvas.ownerDocument;
   const abort = new AbortController();
@@ -77,9 +89,11 @@ function bind(canvas: HTMLCanvasElement, options: MinimapOptions, project: () =>
   }
   function emit(action: 'locate' | 'order', e: PointerEvent): void {
     const rect = canvas.getBoundingClientRect(), map = project();
-    if (rect.width && rect.height) options.action(action, map.toWorld(
-      (e.clientX - rect.left) * map.width / rect.width,
-      (e.clientY - rect.top) * map.height / rect.height), e);
+    const box = contentBox(canvas);
+    if (!rect.width || !rect.height || !box.width || !box.height) return;
+    const x = (e.clientX - rect.left) * (canvas.offsetWidth || canvas.clientWidth) / rect.width - box.left;
+    const y = (e.clientY - rect.top) * (canvas.offsetHeight || canvas.clientHeight) / rect.height - box.top;
+    options.action(action, map.toWorld(x * map.width / box.width, y * map.height / box.height), e);
   }
   canvas.addEventListener('contextmenu', e => e.preventDefault(), { signal });
   canvas.addEventListener('pointerdown', e => {
@@ -133,7 +147,8 @@ export function mountMinimap(canvas: HTMLCanvasElement, options: MinimapOptions)
   }
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('minimap requires a 2D canvas');
-  let map = new Minimap(w, h, canvas.clientWidth || 1, canvas.clientHeight || 1);
+  const initial = contentBox(canvas);
+  let map = new Minimap(w, h, initial.width || 1, initial.height || 1);
   const alerts = () => new CombatPings(options.durationMs ?? 3000, options.spacingPx ?? 20);
   let pings = alerts();
   let observer: number | undefined, layout: string | undefined;
@@ -144,7 +159,7 @@ export function mountMinimap(canvas: HTMLCanvasElement, options: MinimapOptions)
 
   function update(frame: MinimapFrame): void {
     if (disposed) return;
-    const width = canvas.clientWidth, height = canvas.clientHeight;
+    const { width, height } = contentBox(canvas);
     const dpr = options.pixelRatio ?? canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1;
     if (!(dpr > 0 && Number.isFinite(dpr))) throw new RangeError('pixelRatio must be positive and finite');
     if (observer !== frame.observer || layout !== frame.layout || width !== map.width || height !== map.height) input.cancel();
@@ -218,6 +233,7 @@ export function mountMinimap(canvas: HTMLCanvasElement, options: MinimapOptions)
       paint('fog');
       const visibility = (p: Point): number => {
         if (!grid) return 2;
+        if (!(p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h)) return 0;
         const col = Math.min(grid.columns - 1, Math.floor(p.x / w * grid.columns));
         const row = Math.min(grid.rows - 1, Math.floor(p.y / h * grid.rows));
         return fog!.mask[row * grid.columns + col];

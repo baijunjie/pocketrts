@@ -50,7 +50,7 @@ function frame(time: number) {
     draw.prevRow = transitions.prevRow;
     draw.blend = transitions.weight;
     draw.tint.copy(teamColors[u.team]);
-    u.level = lodLevel(screenHeight(camera, canvas.height, draw.x, 0, draw.z, model.height), u.level, [48, 24]);
+    u.level = lodLevel(screenHeight(camera, canvas.height, draw.x, 0, draw.z, model.height), u.level ?? 0, [48, 24]);
     batches.at(u.level).add(draw);
   }
   batches.end();
@@ -68,11 +68,11 @@ The [demo](../../apps/three-demo) runs a battlefield with fog and offscreen port
 | `BakedModel` | `geometry`, `bones` (the texture), `clips`, `influences` (1 or 2 bones per vertex), `flat`, `bounds` and `height` (first recorded frame), `lods` (index count per level, full first), `levels`, `packed()`, `dispose()`. |
 | `Puppet` | A posable clone of a rigged scene with its `AnimationClip`s, for recording glTF clips: `pose(layers)` resets every node and applies clips sampled at given times, optionally only on nodes whose names match (`only` / `except`), so upper and lower body can come from different clips. |
 | `UnitBatch` | One instanced mesh of a model at one level (below). |
-| `UnitLodBatches` | One `UnitBatch` per level of a model: `group` (add it to the scene), `batches` (full detail first), `at(level)` (clamped), `begin()`, `end()`, `dispose()`. The material factory is called once per level. |
+| `UnitLodBatches` | One `UnitBatch` per level of a model: `group` (add it to the scene), `batches` (full detail first), `at(level)` (truncated toward zero and clamped to the model’s levels, with NaN treated as 0), `begin()`, `end()`, `dispose()`. The material factory is called once per level. |
 | `UnitDraw` | What `add()` takes: `x`, `y`, `z`, `yaw`, `row`; optional `prevRow`, `blend` (default 0), `scale` (1), `tint` (white; any `{ r, g, b }` in linear space, such as a `THREE.Color`), `custom` (four numbers, default zeros). Reuse one object. |
 | `Clip`, `clipRow(clip, phase)`, `loopPhase(clip, seconds)` | A clip's `start` row, step count `n` and `seconds`; the row at a phase (clamped to [0, 1], so one-shot clips hold their end); the phase of a looping clip after some seconds. |
 | `ClipTransitions` | Per-slot fades between clips: `update(slot, clip, row, time, blendSeconds, restart?)` sets `prevRow` and `weight`; `reset(slot)` when a slot gets a new unit. A slot not updated for `stale` seconds (default 1) starts its next clip without a fade. Slots grow as needed. |
-| `lodLevel(px, prev, thresholds, hysteresis?)` | The next level from the screen height in pixels; `thresholds[k]` is where level k gives way to k + 1; hysteresis default 0.12. |
+| `lodLevel(px, prev, thresholds, hysteresis?)` | Choose a level from the screen height in pixels. The starting level is `prev` truncated toward zero and clamped to [0, `thresholds.length`], with NaN treated as 0. Level k gives way to k + 1 at `thresholds[k]`, with hysteresis of 0.12 by default. |
 | `screenHeight(camera, viewportPx, x, y, z, height)` | Projected height in pixels of an upright object; perspective or orthographic; 0 behind a perspective camera. |
 | `LOD_ATTRIBUTE`, `TEAM_ATTRIBUTE` | `'_lod'` and `'_team'`, optional per-vertex source attributes (glTF custom attribute names). |
 | `sortByLod`, `facetNormals`, `packGeometry`, `PackedGeometry` | The steps baking uses, for asset tools. |
@@ -114,7 +114,7 @@ A model whose vertex normals all equal their face normals and that has one bone 
 
 | Member | Role |
 |--------|------|
-| `mesh` | The mesh to add to a scene. It is never frustum culled: cull units yourself. Instances are in the mesh's space. |
+| `mesh` | The mesh to add to a scene. The game handles culling and picking. Raycasts skip the mesh because only the shader places its instances. Instances are in the mesh's space. |
 | `begin()`, `add(draw)`, `end()` | Rewrite the instances every frame. `add` returns the instance index; `end` uploads the used part and hides the mesh when empty. |
 | `count`, `capacity`, `level` | Instances this frame; current capacity; the level drawn (clamped to the model's). |
 | `dispose()` | Frees the batch, its shadow materials and the material it was given. The model is freed separately with `model.dispose()`, after its last batch. |

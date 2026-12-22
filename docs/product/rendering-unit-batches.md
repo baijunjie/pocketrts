@@ -118,7 +118,7 @@ An instance plays a clip by naming a row of the bone texture, with a fraction: t
 
 | Member | Behaviour |
 |--------|-----------|
-| `mesh` | The mesh to add to a scene. It is never frustum culled: the game culls units before adding them. It is hidden until a frame ends with at least one instance. |
+| `mesh` | The mesh to add to a scene. It is never frustum culled and returns no raycast hits. The game culls units before adding them and handles picking. It is hidden until a frame ends with at least one instance. |
 | `begin()` | Starts a frame, forgetting the previous frame's instances. |
 | `add(draw)` | Adds one unit and returns its instance index. When the batch is full its capacity doubles, keeping the instances already added; capacity never shrinks. |
 | `end()` | Uploads the instances added since `begin()` and draws that many; a batch with none is hidden. |
@@ -162,7 +162,7 @@ Scenes that need different looks (a battlefield under fog, an offscreen portrait
 |--------|-----------|
 | `group` | Holds every level's mesh; add it to the scene. |
 | `batches` | The batches, full detail first. |
-| `at(level)` | The batch of a level, clamped to the model's levels. |
+| `at(level)` | The batch at the requested level, truncated toward zero and clamped to the model's levels. `NaN` selects full detail. |
 | `begin()`, `end()` | Call every batch's. |
 | `dispose()` | Removes `group` from its parent and disposes every batch. |
 
@@ -172,7 +172,7 @@ Scenes that need different looks (a battlefield under fog, an offscreen portrait
 
 ## Choosing a level of detail
 
-- `lodLevel(px, prev, thresholds, hysteresis = 0.12)` returns a unit's level from its height on screen in pixels and its level last frame (clamped to [0, `thresholds.length`]). `thresholds[k]` is the height below which level k gives way to level k + 1, so thresholds decrease. A unit goes coarser while `px < thresholds[level] × (1 − hysteresis)` and finer while `px > thresholds[level − 1] × (1 + hysteresis)`; the result is in [0, `thresholds.length`], and `UnitLodBatches.at` clamps it to the model's levels.
+- `lodLevel(px, prev, thresholds, hysteresis = 0.12)` returns a unit's level from its height on screen in pixels and its level last frame (truncated toward zero, with `NaN` treated as 0, then clamped to [0, `thresholds.length`]). `thresholds[k]` is the height below which level k gives way to level k + 1, so thresholds decrease. A unit goes coarser while `px < thresholds[level] × (1 − hysteresis)` and finer while `px > thresholds[level − 1] × (1 + hysteresis)`; the result is in [0, `thresholds.length`], and `UnitLodBatches.at` clamps it to the model's levels.
 - `screenHeight(camera, viewportPx, x, y, z, height)` is the projected length in pixels, for a viewport `viewportPx` pixels tall, of an upright segment of `height` standing at (x, y, z). It works for perspective and orthographic cameras whose matrices are current, and is 0 for a point at or behind a perspective camera.
 
 ## Demo checks

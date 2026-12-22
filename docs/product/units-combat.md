@@ -6,7 +6,7 @@
 
 `inReach(from, to, reach, gap?)` includes both range boundaries. The minimum defaults to zero. Range uses centre distance unless the caller supplies a signed surface gap, clamped to zero on overlap. An arc always uses the direction between centres.
 
-- Omitting `arc` allows all directions. Otherwise supply a nonzero `facing` vector and the cosine of the half angle in [−1, 1]. Invalid facing length or cosine fails the test. With a valid arc, coincident centres pass the direction test. Cosine −1 allows every direction and 1 requires a forward collinear target.
+- Omitting `arc` allows all directions. Otherwise supply a nonzero `facing` vector and the cosine of the half angle in [−1, 1]. Invalid facing length or cosine fails the test. With a valid arc, coincident centres pass the direction test. Cosine −1 allows every direction. For cosine 1 the target must be forward and collinear within rounding tolerance. The dot product must be positive and the magnitude of the 2D cross product must be at most `4 × Number.EPSILON` times the product of the vector lengths.
 - `acquireTarget(from, candidates, reach, query?)` applies `allow(target)` if supplied, then checks reach using the optional `gap(target)`. The lowest finite `score(target, distance)` wins, defaulting to the range distance. Ties favour the lower id. Use a unique, stable id per target. No match returns `undefined`.
 - `areaHits(center, candidates, radius, query?)` uses the same filter and distance rules, including the radius boundary. It returns `{ target, distance }` entries in ascending id order, retaining the first qualifying entry per id. Collect hits before applying their consequences.
 

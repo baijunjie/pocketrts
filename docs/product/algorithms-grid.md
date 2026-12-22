@@ -109,7 +109,7 @@ A dimension mismatch, duplicate or dead field, missing layer, inconsistent direc
 
 ## Nearest acceptable cell
 
-`nearestCell(w, h, cell, maxR, ok)` returns `cell` when `ok` accepts it. Otherwise it searches square rings of radius 1 to `maxR` around it (within the grid) and returns, from the first ring with any accepted cell, the one closest by Euclidean distance, ties going to the first in row order. When nothing within `maxR` is accepted it returns `cell` itself.
+`nearestCell(w, h, cell, maxR, ok)` returns `cell` when `ok` accepts it. Otherwise it returns the closest accepted cell by Euclidean distance across all square rings of radius 1 to `maxR` within the grid. Equal distances favour the smaller ring, then the first cell in row order. When nothing within `maxR` is accepted it returns `cell` itself.
 
 ## Distance field
 

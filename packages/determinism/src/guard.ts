@@ -23,18 +23,52 @@ export interface Nondeterminism {
 const RULES: [RegExp, NondeterminismRule, string][] = [
   [/\bMath\.(sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|asinh|acosh|atanh|exp|expm1|log|log1p|log2|log10|pow|hypot|cbrt)\b/, 'math',
     'Math function whose result differs between engines; use dmath'],
-  [/\*\*(?!\s*2(?![\d.eE]))/, 'pow', '`**` with an exponent other than the literal 2; use dmath.pow'],
+  [/\*\*(?!\s*2(?![\d.eE_n]))/, 'pow', '`**` with an exponent other than the literal 2; use dmath.pow'],
   // Ways around the first rule: bracket access (string contents are blanked, so which member cannot be seen, and none is
   // allowed), aliasing or destructuring Math, passing Math as an argument or any other value
   [/(?<![.\w])Math\b(?!\s*\.)|\bMath\s*\[/, 'math-escape',
     'Math accessed with brackets, aliased, destructured or passed as a value; call dmath.xxx or an allowed Math.xxx directly'],
-  [/\bMath\.random\b|\bcrypto\.getRandomValues\b/, 'random', 'engine randomness; use a seeded RNG'],
-  [/\bDate\b|\bperformance\.now\b/, 'clock', 'wall-clock time; use the simulation step count'],
+  [/\bMath\.random\b|\bcrypto\.(getRandomValues|randomUUID)\b/, 'random', 'engine randomness; use a seeded RNG'],
+  [/\bDate\b|\bperformance\.now\b|\bprocess\.hrtime\b/, 'clock', 'wall-clock time; use the simulation step count'],
 ];
 
 /** `src` with comments and string contents replaced by spaces, newlines kept. */
 function stripCode(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g, m => m.replace(/[^\n]/g, ' '));
+  // Recognize regex literals in common expression positions without swallowing division.
+  const code = /(?<=(?:^|[=(:,!&|?{;\[]|=>|\breturn)\s*)\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/|\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`|[{}]/g;
+  const literal = /\\[\s\S]|\$\{|`/g;
+  const blank = (s: string) => s.replace(/[^\n]/g, ' ');
+  // Each interpolation has its own brace depth. Strings and comments inside it
+  // are single tokens, so a closing brace in them cannot end the expression.
+  const depth: number[] = [];
+  let inText = false, at = 0, out = '';
+  while (at < src.length) {
+    const pattern = inText ? literal : code;
+    pattern.lastIndex = at;
+    const match = pattern.exec(src);
+    const span = src.slice(at, match?.index);
+    out += inText ? blank(span) : span;
+    if (!match) break;
+    at = pattern.lastIndex;
+    const token = match[0];
+    if (token === '`') inText = !inText;
+    else if (inText && token === '${') {
+      depth.push(0);
+      inText = false;
+    } else if (!inText && (token === '{' || token === '}')) {
+      if (depth.length) {
+        if (token === '{') depth[depth.length - 1]++;
+        else if (depth[depth.length - 1]-- === 0) {
+          depth.pop();
+          inText = true;
+        }
+      }
+      out += token;
+      continue;
+    }
+    out += blank(token);
+  }
+  return out;
 }
 
 /** Every rule violation in one source file, in line order (a line may break several rules). */

@@ -211,10 +211,12 @@ export class BrowserAudio<T = string> {
 
   private ramp(param: AudioParam, value: number): void {
     const time = this.ctx!.currentTime;
+    const current = param.value;
     if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(time);
     else param.cancelScheduledValues(time);
+    // A completed ramp may have ended long ago. Anchor the next one at this change.
+    param.setValueAtTime(this.fade ? current : value, time);
     if (this.fade) param.linearRampToValueAtTime(value, time + this.fade);
-    else param.value = value;
   }
 
   private fadeOut(p?: Playing<T>): void {

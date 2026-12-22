@@ -10,7 +10,9 @@ export class RNG {
   }
   /** Uniform in [0, 1), a multiple of 2^-32. */
   next(): number {
-    let t = (this.s += 0x6d2b79f5);
+    // Keep the state in one word before repeated additions exceed integer precision.
+    this.s = (this.s + 0x6d2b79f5) >>> 0;
+    let t = this.s;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
@@ -52,8 +54,10 @@ export function vnoise(x: number, y: number, seed: number): number {
  * the previous one, normalized by the total amplitude. Layer `o` uses seed `seed + o * 101`.
  */
 export function fbm(x: number, y: number, seed: number, octaves: number): number {
+  if (!Number.isSafeInteger(octaves) || octaves < 1) throw new RangeError('octaves must be a positive integer');
   let sum = 0, amp = 0.5, freq = 1, norm = 0;
   for (let o = 0; o < octaves; o++) {
+    if (!Number.isFinite(x * freq) || !Number.isFinite(y * freq)) break;
     sum += amp * vnoise(x * freq, y * freq, seed + o * 101);
     norm += amp;
     amp *= 0.5;

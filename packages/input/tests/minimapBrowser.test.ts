@@ -25,6 +25,33 @@ function fixture(options: Partial<MinimapOptions> = {}) {
 }
 afterEach(() => { vi.useRealTimers(); });
 
+it('sizes and picks the content box inside scaled borders and padding', () => {
+  const { win, canvas, panel, frame, send, action } = fixture();
+  Object.assign(win, { getComputedStyle: () => ({
+    paddingLeft: '12px', paddingTop: '4px', paddingRight: '8px', paddingBottom: '16px',
+  }) });
+  Object.assign(canvas, {
+    clientWidth: 260, clientHeight: 220, clientLeft: 8, clientTop: 6, offsetWidth: 280, offsetHeight: 240,
+    getBoundingClientRect: () => ({ left: 10, top: 5, width: 140, height: 120 }),
+  });
+  panel.update(frame);
+  expect([canvas.width, canvas.height]).toEqual([480, 400]);
+  send('pointerdown');
+  send('pointerup');
+  expect(action.mock.calls[0][1].x).toBeCloseTo(15);
+  expect(action.mock.calls[0][1].y).toBeCloseTo(20);
+  panel.dispose();
+});
+
+it('never borrows visibility from an adjacent row outside the world', () => {
+  const { panel, frame, draw } = fixture();
+  const at = { x: -0.5, y: 40 };
+  panel.update({ ...frame, hits: [at], markers: [{ at, color: 'red' }],
+    fog: { columns: 2, rows: 2, visible: [0, 1, 0, 0], explored: [0, 1, 0, 0] } });
+  expect(draw.arc).not.toHaveBeenCalled();
+  panel.dispose();
+});
+
 it('inverts scaled rotated coordinates and consumes each tap exactly once', () => {
   const { send, canvas, action, panel } = fixture();
   expect([canvas.width, canvas.height]).toEqual([480, 400]);

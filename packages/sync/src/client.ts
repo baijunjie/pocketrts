@@ -112,8 +112,8 @@ export class SimClient<O, C, S> {
     // A caller that never awaits `ready` must not see an unhandled rejection; awaiting it still rejects
     this.ready.catch(() => {});
     this.listen();
-    this.post({ k: 'init', opts: options.opts }, 0);
     try {
+      this.post({ k: 'init', opts: options.opts }, 0);
       this.replica = options.replica();
     } catch (err) {
       this.close('destroyed');
@@ -166,7 +166,12 @@ export class SimClient<O, C, S> {
     const frames = this.frames;
     this.frames = [];
     this.stepped = false;
-    this.post({ k: 'run', frames, stopOnPause }, frames.length);
+    try {
+      this.post({ k: 'run', frames, stopOnPause }, frames.length);
+    } catch (err) {
+      // The command source already consumed these slots. Continuing would skip them.
+      this.fail(this.status === 'starting' ? 'init' : 'run', 'transport', describe(err));
+    }
   }
 
   /**
@@ -188,7 +193,12 @@ export class SimClient<O, C, S> {
     const id = this.nextCall++;
     return new Promise((resolve, reject) => {
       this.calls.set(id, { resolve, reject });
-      this.post({ k: 'call', id, name, arg }, 0);
+      try {
+        this.post({ k: 'call', id, name, arg }, 0);
+      } catch (error) {
+        this.calls.delete(id);
+        reject(error);
+      }
     });
   }
 
@@ -198,10 +208,21 @@ export class SimClient<O, C, S> {
   }
 
   private post(msg: ToSim<O, C>, frames: number): void {
+    // The transport can signal an error or be torn down while cloning the request.
+    const transport = this.transport;
+    const index = this.inflight.length;
     this.sent?.push(msg);
     this.inflight.push(frames);
     this.inflightFrames += frames;
-    this.transport.postMessage(msg);
+    try {
+      transport.postMessage(msg);
+    } catch (error) {
+      if (!this.alive || this.transport !== transport) return;
+      this.sent?.splice(index, 1);
+      this.inflight.splice(index, 1);
+      this.inflightFrames -= frames;
+      throw error;
+    }
   }
 
   private listen(): void {
@@ -220,12 +241,25 @@ export class SimClient<O, C, S> {
     if (this.status === 'starting' && this.fallback && this.sent) {
       const fallback = this.fallback;
       this.fallback = undefined;
-      this.detach();
-      this.transport = fallback();
-      this.fellBack = true;
-      this.listen();
-      // Same requests, same order: the in-flight count is unchanged
-      for (const m of this.sent) this.transport.postMessage(m);
+      try {
+        const replacement = fallback();
+        if (!this.alive) {
+          replacement.terminate();
+          return;
+        }
+        this.detach();
+        this.transport = replacement;
+        this.fellBack = true;
+        this.listen();
+        // Same requests, same order: the in-flight count is unchanged
+        for (const m of this.sent) {
+          if (!this.alive) return;
+          this.transport.postMessage(m);
+        }
+      } catch (err) {
+        if (!this.alive) return;
+        this.fail('init', 'transport', `fallback failed: ${describe(err)}`);
+      }
       return;
     }
     this.fail(this.status === 'starting' ? 'init' : 'run', 'transport', `transport failed: ${describe(e)}`);
@@ -273,6 +307,7 @@ export class SimClient<O, C, S> {
   }
 
   private fail(phase: 'init' | 'run', reason: SimFailure['reason'], message: string): void {
+    if (!this.alive) return;
     const failure = new SimFailure(phase, reason, message);
     this.failureOf = failure;
     this.close('failed');

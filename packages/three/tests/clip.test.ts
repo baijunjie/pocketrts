@@ -70,6 +70,8 @@ describe('lodLevel', () => {
     expect(lodLevel(39, 1, th)).toBe(1);
     expect(lodLevel(41, 1, th)).toBe(0);
     expect(lodLevel(5, 0, th)).toBe(2);
+    expect(lodLevel(5, NaN, th)).toBe(2);
+    expect(lodLevel(18, 2.5, th)).toBe(2);
     expect(lodLevel(100, 2, th)).toBe(0);
     expect(lodLevel(100, 9, th)).toBe(0);
   });

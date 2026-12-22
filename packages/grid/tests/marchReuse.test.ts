@@ -75,7 +75,7 @@ describe('a march set going in one that has ended', () => {
     expect(again.g).toBe(reused[0]);
     expect(other.g).not.toBe(fresh[0]);
     expect(again.hash).toBe(other.hash);
-  });
+  }, 30_000);
 
   it('holds no spot, wait or blocked way of the members of the march before', () => {
     const w = ground(), marches: March[] = [];

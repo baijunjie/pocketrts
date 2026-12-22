@@ -20,15 +20,15 @@ This section covers both `@pocketrts/determinism` and `@pocketrts/grid`.
 
 `dmath` is a namespace with `sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `pow` and `hypot` (two arguments), replacing the `Math` functions whose results differ between engines. They follow the fdlibm algorithms. Special values (NaN, ±Infinity, signed zeros) follow the ECMAScript rules of the `Math` function of the same name, including `pow(x, 0) = 1` for every `x` (NaN too) and `hypot(±Infinity, NaN) = Infinity`.
 
-Error bounds against an engine's `Math`:
+Accuracy relative to the engine's `Math` depends on the input range.
 
 | Function | Bound |
 |----------|-------|
-| `sin`, `cos` | 1 ulp up to \|x\| ≈ 1.65 million (2²⁰·π/2); beyond that the error grows with \|x\| (results stay deterministic) |
-| `tan` | 2 ulp |
+| `sin`, `cos` | At most 1 ulp in samples up to 20,000 radians in magnitude. Beyond the argument reduction range of about 1.65 million radians (2²⁰·π/2), finite inputs can give results outside [−1, 1], including infinities or NaN. |
+| `tan` | At most 2 ulp in samples from −4 to 4 radians. The same argument reduction limits apply as for `sin` and `cos`. |
 | `atan2`, `exp`, `log` | 1 ulp |
 | `pow` | integer exponent with \|y\| < 2³¹: relative error at most \|y\|·2⁻⁵²; otherwise at most (\|y·ln x\| + 1)·2⁻⁵². A negative base with a non-integer exponent gives NaN. |
-| `hypot` | 2 ulp; no overflow guard: Infinity once \|x\| or \|y\| exceeds about 1e150 |
+| `hypot` | 2 ulp when the squared terms and their sum stay in the normal floating-point range. Squaring can overflow or underflow, so `hypot(1e155, 0)` gives Infinity and `hypot(1e-200, 0)` gives zero. |
 
 The other `Math` functions a simulation needs (`max`, `min`, `abs`, `floor`, `ceil`, `round`, `sqrt`, `fround`, `imul`, `sign`, `trunc`) and the `Math` constants are already deterministic and have no `dmath` counterpart.
 
@@ -38,10 +38,10 @@ The other `Math` functions a simulation needs (`max`, `min`, `abs`, `floor`, `ce
 
 ## Seeded randomness and noise
 
-- `RNG(seed)` is mulberry32. The seed is taken as an unsigned 32-bit integer, and 0 counts as 1 (seeds 0 and 1 give the same sequence). `next()` is uniform in [0, 1) and always a multiple of 2⁻³²; `range(a, b)` is uniform in [a, b); `int(a, b)` is a uniform integer in the closed range [a, b]; `pick(array)` returns a uniformly chosen element and requires a non-empty array.
+- `RNG(seed)` is mulberry32. Its state wraps modulo 2³² on every draw, including long runs. The seed is taken as an unsigned 32-bit integer, and 0 counts as 1 (seeds 0 and 1 give the same sequence). `next()` is uniform in [0, 1) and always a multiple of 2⁻³²; `range(a, b)` is uniform in [a, b); `int(a, b)` is a uniform integer in the closed range [a, b]; `pick(array)` returns a uniformly chosen element and requires a non-empty array.
 - `hash2(x, y, seed)` hashes an integer lattice point and a seed into [0, 1); non-integer coordinates are truncated to 32-bit integers.
 - `vnoise(x, y, seed)` is 2D value noise in [0, 1): `hash2` at the four lattice corners, blended with smoothstep weights.
-- `fbm(x, y, seed, octaves)` is fractal value noise in [0, 1): `octaves` layers of `vnoise`, each at twice the frequency and half the amplitude of the previous, normalized by the total amplitude; layer `o` uses seed `seed + o × 101`. `octaves` must be at least 1 (0 gives NaN).
+- `fbm(x, y, seed, octaves)` is fractal value noise in [0, 1): `octaves` layers of `vnoise`, each at twice the frequency and half the amplitude of the previous, normalized by the total amplitude; layer `o` uses seed `seed + o × 101`. `octaves` must be a positive safe integer or `fbm` throws `RangeError`.
 - `smooth(t)` is smoothstep: 0 for t ≤ 0, 1 for t ≥ 1, 3t² − 2t³ in between.
 
 ## State checksums
@@ -55,7 +55,7 @@ Checksums are 32-bit unsigned integers, suitable as the value a lockstep schedul
 - `word(k)` mixes the low 32 bits of `k`.
 - `num(x)` mixes the float64 bits of `x` as two words, low word first. `-0` and `0` hash differently; every NaN hashes as the same canonical word pair, whatever its bit pattern.
 - `str(s)` mixes the length, then each UTF-16 code unit.
-- `typed(array, n?)` mixes a tag that includes the element count, then the first `n` elements (all by default; `n` above the length counts as the length). Float32 elements hash by their bits (every NaN as one canonical word), 32-bit integer elements by their words, Float64 elements like `num`, 8- and 16-bit elements by value. Elements are never hashed as raw bytes, so the result does not depend on byte order. `BigInt64Array` and `BigUint64Array` are not supported: `typed` throws.
+- `typed(array, n?)` mixes a tag that includes the element count, then the first `n` elements (all by default; `n` above the length counts as the length). Float32 elements hash by their bits (every NaN as one canonical word), 32-bit integer elements by their words, Float64 elements like `num`, 8- and 16-bit elements by value. Elements are never hashed as raw bytes, so the result does not depend on byte order. `typed` rejects a `DataView` with `TypeError`. BigInt typed arrays are unsupported.
 - `digest()` returns the 32-bit unsigned checksum of everything mixed so far. It does not reset the state; mixing can continue.
 
 ### StateHasher
@@ -92,7 +92,7 @@ Options (`StateHasherOptions`):
 |--------|---------|
 | `omit` | A set of names or a predicate: fields left out entirely (static data, render-only state, structures rebuilt every step). |
 | `length(key, length)` | For a typed-array field, how many elements count (for fixed-capacity slot arrays, the slots in use). Default: all. |
-| `property(key, value, hasher)` | Custom hashing of a root field, called after its name is hashed; returning true means handled. |
+| `property(key, value, hasher)` | Custom hashing of a root field after its name is hashed. Returning true means handled. This option overrides the constructor’s `property` hook for root fields only. If omitted, the constructor hook applies at the root too. |
 
 ## Binary codec
 
@@ -102,9 +102,9 @@ Options (`StateHasherOptions`):
 |--------|--------|----------|
 | `byte(v)` | `byte()` | The low 8 bits of `v`, one byte. |
 | `uint(v)` | `uint()` | An integer in [0, 2³² − 1] as an LEB128 varint of 1 to 5 bytes. The writer throws for anything else; the reader throws for a varint longer than 5 bytes or above 2³² − 1. |
-| `float(v)` | `float()` | `v` rounded to float32, 4 bytes little-endian. |
-| `list(values, max)` | `list(max)` | The length as `uint`, then each element as `uint`. Both sides throw when the length exceeds `max`. |
-| `bytes(array)` | `bytes(n)` | Raw bytes without a length. The reader returns a view into its input, not a copy. |
+| `float(v)` | `float()` | `v` rounded to float32, 4 bytes little-endian. Every NaN is encoded as `0x7fc00000`. |
+| `list(values, max)` | `list(max)` | The length as `uint`, then each element as `uint`. Both sides throw when the length exceeds `max`. If a list write fails, the writer retains only the bytes preceding the list. |
+| `bytes(array)` | `bytes(n)` | Raw bytes without a length. The reader requires a nonnegative safe integer `n` and returns a view into its input. |
 
 - `ByteWriter.done()` returns a copy of everything written so far.
 - The reader throws when the data ends before a value is complete. It does not detect trailing bytes by itself: `end` tells whether every byte has been read.
@@ -119,7 +119,7 @@ Options (`StateHasherOptions`):
 | `math` | `Math.sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `exp`, `expm1`, `log`, `log1p`, `log2`, `log10`, `pow`, `hypot`, `cbrt` |
 | `pow` | `**` with an exponent other than the literal `2` |
 | `math-escape` | `Math` accessed with brackets, aliased, destructured or passed as a value |
-| `random` | `Math.random`, `crypto.getRandomValues` |
-| `clock` | `Date`, `performance.now` |
+| `random` | `Math.random`, `crypto.getRandomValues`, `crypto.randomUUID` |
+| `clock` | `Date`, `performance.now`, `process.hrtime` |
 
-Allowed: the other `Math` functions listed in "Deterministic math (dmath)", the `Math` constants, and `x ** 2`. The check is regular expressions over the source with comments and the contents of string and template literals blanked out (line numbers kept), not a parser: it errs on the side of reporting, and code inside template-literal interpolations is not checked.
+Allowed: the other `Math` functions listed in "Deterministic math (dmath)", the `Math` constants, and `x ** 2`. The check ignores comments, quoted strings and the text of template literals, while checking expressions inside template interpolations, including nested ones. It preserves line numbers. The rules are heuristic and can miss calls or report false positives, particularly around regular expression literals.

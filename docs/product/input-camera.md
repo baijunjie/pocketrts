@@ -104,7 +104,7 @@ Safari reports a trackpad pinch as gesture events: `trackpadPinchStart()` for `g
 
 ### Wheel
 
-`wheel(e, x, y, now)` takes a wheel event (`WheelInput`: the `WheelSample` fields `deltaX`, `deltaY`, `deltaMode`, `wheelDeltaY?`, plus `ctrlKey?` and `altKey?`) at screen point `x`, `y`, `now` in seconds, and returns the `WheelAction` it took. Deltas are first converted to pixels (lines at 33 pixels, pages at the rig's `height`; see "Wheel classification").
+`wheel(e, x, y, now, motion?)` takes a wheel event (`WheelInput`: the `WheelSample` fields `deltaX`, `deltaY`, `deltaMode`, `wheelDeltaY?`, plus `ctrlKey?` and `altKey?`) at screen point `x`, `y`, `now` in seconds, and returns the `WheelAction` it took. Deltas are first converted to pixels (lines at 33 pixels, pages at the rig's `height`; see "Wheel classification").
 
 | Event | Action | Returns |
 |-------|--------|---------|
@@ -113,6 +113,8 @@ Safari reports a trackpad pinch as gesture events: `trackpadPinchStart()` for `g
 | Without Ctrl, in a burst classified as a mouse wheel | Zoom × `exp(−deltaY × wheelZoomRate)` about `x`, `y`; the horizontal delta is ignored, and so is Alt. | `'zoom'` |
 | Without Ctrl, in a trackpad burst, with Alt | Orbit as dragging the fingers would: `orbit(−deltaX, −deltaY)` (the deltas run against the fingers under natural scrolling). | `'orbit'` |
 | Without Ctrl, in a trackpad burst | `pan(deltaX, deltaY)`, like scrolling a page. | `'pan'` |
+
+For trackpad pan and orbit only, `motion(dx, dy)` can convert the normalized pixel deltas into a `Point` in rig units. Without it the controller uses the deltas unchanged. The conversion has no effect on classification or zoom.
 
 Bursts are told apart by a `WheelClassifier` with the `wheelBurstGap` option (see "Wheel classification"); Ctrl events do not take part in it. A trackpad scroll ends following, as any pan does; the other wheel actions keep it.
 
@@ -216,13 +218,13 @@ Properties:
 
 ## Browser adapter
 
-`attachCamera(element, camera, options)`, from the `@pocketrts/input/browser` entry point, wires `camera` (a `CameraController`) to `element` (the view the battlefield is drawn in, usually a canvas) and the window, and returns a function that removes every listener it added. Its parameter types name only the members it uses, so the package builds without the DOM library; pass the real element and `window`.
+`attachCamera(element, camera, options)`, from the `@pocketrts/input/browser` entry point, wires `camera` (a `CameraController`) to `element` (the view the battlefield is drawn in, usually a canvas) and the window, and returns a function that removes every listener it added, ends hover, abandons any drag and ends a Safari pinch it started. Calling it again has no effect. Its parameter types name only the members it uses, so the package builds without the DOM library; pass the real element and `window`.
 
 ### Events handled
 
 | Event | Handling |
 |-------|----------|
-| `wheel` (window-wide) | Each event is passed to `wheelAt`. When it returns a point, the page's default is prevented and the event goes to `camera.wheel` at that point, with `now()`. When it returns `null`, the event is left to the page (a panel's list scrolls as usual), except that with Ctrl the default is still prevented, so a trackpad pinch anywhere does not zoom the page. |
+| `wheel` (window-wide) | Each event is passed to `wheelAt`. When it returns a point, the page's default is prevented and the event goes to `camera.wheel` at that point, with `now()`. For trackpad pan and orbit, the adapter maps the event position and the position offset by the pixel deltas through `toScreen` and takes the difference. If both map to the same point, it scales the deltas by the ratio of rig size to element bounding box size, using a factor of 1 on an axis whose box size is zero. When `wheelAt` returns `null`, the event is left to the page (a panel's list scrolls as usual), except that with Ctrl the default is still prevented, so a trackpad pinch anywhere does not zoom the page. |
 | Safari's `gesturestart`, `gesturechange`, `gestureend` (window-wide) | Their default is prevented anywhere, so the page does not zoom. At `gesturestart`, `pinchAt` decides whether the camera takes the pinch; a pinch it takes drives `trackpadPinchStart` / `trackpadPinchChange` / `trackpadPinchEnd`, each change zooming about the point `pinchAt` returns for it (a change for which it returns `null` is skipped). A pinch not taken drives nothing. |
 | Mouse movement, presses and releases (window-wide, capturing) | Inside the element's box — panels laid over it included — `hoverAt` at the event's position, with `pressed` while any button is down: a press pauses edge scrolling at once, and the release of the last button resumes it at once at the release position, without waiting for another move. Outside the box, `hoverEnd`. The box is `0 ≤ x < width`, `0 ≤ y < height` in the rig's screen coordinates. Edge scrolling thus runs at the element's edges, which are the page's when the element fills the window. Only moves update the last move's direction used for leaving the page; presses and releases keep it. |
 | A mouse `pointercancel` (a native drag and drop starting) | `hoverEnd`: the mouse is forgotten until its next move, so edge scrolling does not resume under a held button. |

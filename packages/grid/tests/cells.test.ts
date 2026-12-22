@@ -40,6 +40,10 @@ describe('lineReach', () => {
 });
 
 describe('nearestCell', () => {
+  it('prefers a closer cell in the next ring over a diagonal', () => {
+    expect(nearestCell(10, 10, 0, 4, c => c === 33 || c === 4)).toBe(4);
+  });
+
   it('returns the cell itself when accepted, else the closest accepted cell by distance', () => {
     const g = plain(20, [[10, 10], [11, 10], [9, 10], [10, 9], [10, 11]]);
     const free = (c: number): boolean => !g.block[c];

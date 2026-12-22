@@ -16,6 +16,16 @@ describe('RNG', () => {
     expect(new RNG(2 ** 32 + 5).next()).toBe(new RNG(5).next());
   });
 
+  it('keeps the mulberry32 sequence after millions of draws', () => {
+    const rng = new RNG(73);
+    const draws = 5_000_000;
+    for (let i = 0; i < draws; i++) rng.next();
+    // Jump to the same point with exact integer arithmetic, including the wrap at 32 bits.
+    const state = Number(BigInt.asUintN(32, 73n + BigInt(draws) * 0x6d2b79f5n));
+    const resumed = new RNG(state);
+    for (let i = 0; i < 8; i++) expect(rng.next()).toBe(resumed.next());
+  });
+
   it('next is in [0, 1); range, int and pick stay in their ranges and reach both ends of int', () => {
     const r = new RNG(3);
     const seen = new Set<number>();
@@ -66,4 +76,9 @@ describe('smooth', () => {
     expect(smooth(1)).toBe(1);
     expect(smooth(2)).toBe(1);
   });
+});
+
+it('rejects invalid octave counts', () => {
+  for (const n of [0, -1, 1.5, NaN, Infinity]) expect(() => fbm(1, 2, 3, n)).toThrow(RangeError);
+  expect(fbm(1, 2, 3, 1025)).toBe(fbm(1, 2, 3, 1022));
 });

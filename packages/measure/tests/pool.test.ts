@@ -48,3 +48,28 @@ it('cancels in-flight and queued chunks without waiting for a reply or a timeout
   await Promise.all(runs.map(run => expect(run).rejects.toThrow(/closed/)));
   await done;
 });
+
+it('isolates a job that cannot be serialized from other requests', async () => {
+  const pool = createPool<unknown, [number, string, number]>(worker, { ...options, batchSize: 1 });
+  try {
+    const good = pool.run([batch('good', [1])]);
+    const bad = pool.run([{ ...batch('bad'), job: { f() {} } }]);
+    const results = await Promise.allSettled([good, bad]);
+    expect(results.map(r => r.status)).toEqual(['fulfilled', 'rejected']);
+    expect((await pool.run([batch('again')]))[0].map(v => v[2])).toEqual(batch('').seeds);
+  } finally {
+    await pool.close();
+  }
+});
+
+it('keeps the shutdown cause and the worker stack', async () => {
+  const pool = createPool(new URL('./worker.mjs', import.meta.url), options);
+  try {
+    await expect(pool.run([batch('fail')])).rejects.toMatchObject({
+      cause: { name: 'Error', stack: expect.stringContaining('worker.mjs') },
+    });
+    await expect(pool.run([])).rejects.toMatchObject({ cause: { message: expect.stringContaining('invalid scenario') } });
+  } finally {
+    await pool.close();
+  }
+});

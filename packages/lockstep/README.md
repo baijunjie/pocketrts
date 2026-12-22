@@ -27,13 +27,16 @@ ES module, TypeScript types included. Needs `btoa` / `atob` (browsers, Node.js 1
 
 | Export | Role |
 |--------|------|
-| `Lockstep` | The scheduler, one per peer per match. |
-| `LockstepConfig` | Start-up data: `self`, `host`, `members`, `authorize`, `dropCommands`, `canAdvance`, `returnCommands`, `snapshot`, `now`, `options`. |
-| `LockstepHooks` | Callbacks: `send`, `dropped`, `selfDropped`, `dropHost`, `status`. |
+| `Lockstep`, `LockstepPhase` | The scheduler and its current match phase. |
+| `LockstepConfig` | Start-up data: `self`, `host`, `members`, `authorize`, `dropCommands`, `canAdvance`, `mayReturn`, `returnCommands`, `snapshot`, `now`, `options`. |
+| `LockstepHooks` | Callbacks: `send`, `dropped`, `selfDropped`, `dropHost`, `status`, `returned`, `resumeFailed`. |
 | `LockstepOptions`, `DEFAULT_LOCKSTEP_OPTIONS`, `lockstepOptions()` | Parameters, their defaults, and defaults filled in for a partial object. |
 | `frameSteps()`, `catchupSlots()`, `FrameOptions` | How many slots to advance in a render frame, with catch-up. |
 | `DropReason`, `SelfDropReason`, `DROP_REASONS` | Reason codes. |
 | `LockstepMsg`, `Turn` | Wire messages (plain JSON). |
+| `SnapshotProvider`, `MatchSnapshot` | Capture and restore the full simulation together with its next slot. |
+| `MAX_SNAPSHOT_BYTES` | Upper bound on the size of a recovery snapshot. |
+| `ResumeFailure` | Reasons a replacement scheduler could not rejoin. |
 | `LockstepQueue<C>`, `CommandCodec<C>` | Optional typed command queue over a `Lockstep`, with your encoder. |
 | `bytesToText()`, `textToBytes()` | Binary command data to base64 text and back (`null` for invalid text). |
 
@@ -43,8 +46,12 @@ ES module, TypeScript types included. Needs `btoa` / `atob` (browsers, Node.js 1
 |-------|---------|
 | `self`, `host` | This peer's member id and the current host's id (from the room session). |
 | `members` | Every member at the start of the match, including `self`. Spectators may be members too. |
-| `authorize(from, data)` | Runs on the host for each member command. Return `false` to drop it (for example: a member may only command its own side, system commands are host-only). The host's own commands and `dropCommands` results are not checked. |
+| `authorize(from, data)` | Runs on the host for each member command. Return `false` to drop it (for example: a member may only command its own side, system commands are host-only). The host's own commands and the results of `dropCommands` and `returnCommands` bypass this check. |
 | `dropCommands?(id, reason)` | Returns system commands to insert into the same turn that announces `id`'s drop. Also called with `(oldHost, 'left')` on the peer that becomes host after a migration. Runs only on the (new) host. Keep the hook free of side effects. Default: no commands. |
+| `canAdvance?()` | Enable recovery and use the transport's authority check to decide when peers can advance and the host can order turns. |
+| `mayReturn?(id)` | The host checks admission when recovery starts and again before restoring control. Supply the same policy and decision data to every potential host. By default a drop leaves the member eligible to return. |
+| `returnCommands?(id)` | Supply host-only commands for the turn that restores control. Keep this hook pure because a full turn can defer the return. |
+| `snapshot?` | Supply a `SnapshotProvider` for recovery after a refresh or a gap in retained turn history. |
 | `now()` | Monotonic clock in milliseconds, for example `() => performance.now()`. |
 | `options?` | `Partial<LockstepOptions>`; every peer must use the same values. |
 
@@ -68,9 +75,11 @@ const ls = new Lockstep({
 
 | Hook | When |
 |------|------|
-| `send(to, msg)` | Deliver `msg` reliably and in order to member `to` or to all other members (`'all'`). Messages are plain JSON. It may throw for a turn (for example over a size limit): the scheduler logs it and carries on. |
-| `dropped(id, reason)` | The host's verdict reached this peer: close the link to `id` and remove it from your member list. Called once per dropped member on every remaining peer. |
-| `selfDropped(reason)` | This peer is out of the match (dropped by the host, isolated, or hidden or frozen too long). Called once; the scheduler is closed afterwards. Show the reason and leave. |
+| `send(to, msg)` | Deliver `msg` reliably and in order to member `to` or to all other members (`'all'`). Messages are plain JSON. The host logs a failed turn broadcast and carries on unless the turn announces a return, in which case it closes with `selfDropped('left')`. |
+| `dropped(id, reason)` | The host's verdict reached this peer: close the link to `id` and remove it from your member list. Called once per drop on every remaining peer. |
+| `selfDropped(reason)` | Called once after the scheduler closes because this peer was dropped, isolated, hidden or frozen too long, or failed to broadcast a return as host. |
+| `returned?(id)` | Confirm a verified return with the transport when the scheduler accepts the turn announcing it. |
+| `resumeFailed?(reason)` | Handle a failed recovery attempt and discard the replacement connection and scheduler. |
 | `dropHost()` | The host was silent for `silentMs`, or proved gone after someone else claimed to be host: ask the connection layer to drop the host. The connection layer then picks the new host and you call `hostChanged`. |
 | `status()` | Something the UI may show changed: `phase`, `waiting`, `migrating`, `loaded`. |
 
@@ -81,6 +90,7 @@ Inputs:
 | Method | Call when |
 |--------|-----------|
 | `ready()` | This peer finished building its world. The host starts when everyone is ready or `loadMs` has passed. |
+| `resume(slot?)` | Start a fresh non-host scheduler in recovery instead of calling `ready()`. Supply the next slot of the retained world or omit it to request a full snapshot. |
 | `update()` | Every frame, and on a timer (for example every 100 ms) while there is no render loop (loading, background). |
 | `receive(from, msg)` | A lockstep message arrived from member `from`. Malformed messages are ignored. |
 | `memberLost(id)` | The connection layer lost a member that is not the host. |
@@ -90,9 +100,14 @@ Inputs:
 | `stepped()` | After each step: returns the turn number when a turn was just completed, else `null`. |
 | `isCheckTurn(n)` / `checksum(n, v)` | When `stepped()` returned `n` and `isCheckTurn(n)`, compute an integer checksum of your world and pass it. The host drops peers whose value differs from its own. |
 | `visibility(hidden)` | The page was hidden or shown again. |
-| `drop(id, reason)` | Host only: drop a member yourself (for example a kick). Ignored on non-hosts. |
+| `drop(id, reason)` | The host removes an active member through an ordered turn. Use `mayReturn` to restrict readmission. |
 | `finish()` | This peer's match is over (results screen): stop ordering and stop watching the host. |
 | `close()` | Tear down; nothing is sent or processed afterwards. |
+
+| Recovery state | Meaning |
+|----------------|---------|
+| `slot` | The next simulation slot to execute, counting paused slots. |
+| `recovering` | Whether this scheduler is waiting for a verified return. |
 
 State for the UI: `phase` (`'loading' | 'running' | 'over'`), `isHost`, `host`, `members`, `waiting` (members the host is halted for), `migrating`, `loaded` (ready members while loading), `turn`, `available()`, `hostSilentFor()`, `options`.
 
@@ -183,7 +198,7 @@ Games turn these codes into their own text.
 
 | Code | Type | Meaning |
 |------|------|---------|
-| `left` | `DropReason` | The peer left or its connection was lost (also: an old host announced by its successor, a member that never reported to a new host). As `selfDropped`: this peer lost the host (it was the only one cut off). Unknown codes from the wire are read as `left`. |
+| `left` | `DropReason` | The peer left or its connection was lost (also: an old host announced by its successor, a member that never reported to a new host). As `selfDropped`, this peer lost the host or was itself the host and failed to broadcast a turn announcing a return. Unknown codes from the wire are read as `left`. |
 | `desync` | `DropReason` | Its checksum differed from the host's. |
 | `stall` | `DropReason` | It blocked everyone and made no progress for `stallMs`. |
 | `load` | `DropReason` | It was not ready within `loadMs`. |

@@ -173,9 +173,9 @@ export function fitFormation(f: Pick<Formation, 'sx' | 'sy'>, units: readonly Fo
   };
   const todo: number[] = [];
   /** Whether the way to a point is a long way round (see `FitOptions.detour`). */
-  const round = (px: number, py: number): boolean => {
+  const round = (px: number, py: number, way = walk?.(px, py) ?? 0): boolean => {
     if (!walk) return false;
-    const straight = dmath.hypot(px - x, py - y), way = walk(px, py);
+    const straight = dmath.hypot(px - x, py - y);
     return way > detour * straight && way > straight + 2 * cell;
   };
   for (let m = 0; m < n; m++) {
@@ -307,23 +307,21 @@ export function fitFormation(f: Pick<Formation, 'sx' | 'sy'>, units: readonly Fo
     /** Whether a member of its own unit class stands right beside a point: within a spacing and a half. */
     const beside = (px: number, py: number): boolean => near(px, py, BESIDE * cell, (j, d) => kind(j) === kind(m) && d < ((s + sp(j)) / 2) * BESIDE);
     let px = NaN, py = NaN;
-    // First a place right beside its own unit class, so that the class stands in one piece, then any place; either
-    // way the places within one ring of the goal by the way there first, then within two, ...; at last any
-    for (let own = 1; own >= 0 && Number.isNaN(px); own--) {
-      for (let pass = 1; pass <= RINGS + 1 && Number.isNaN(px); pass++) {
-        const most = walk && ring < Infinity && pass <= RINGS ? ring * pass : Infinity;
-        for (let c = 0; c < grid.length; c += 2) {
-          const qx = f.sx[m] + (dx * grid[c] + lx * grid[c + 1]) * s, qy = f.sy[m] + (dy * grid[c] + ly * grid[c + 1]) * s;
-          if (most < Infinity && !(walk!(qx, qy) <= most)) continue;
-          if (round(qx, qy)) continue;
-          if (own && !beside(qx, qy)) continue;
-          if (!free(qx, qy)) continue;
-          px = qx;
-          py = qy;
-          break;
-        }
-        if (most === Infinity) break;
-      }
+    // The same priority as widening the search round the goal twice (beside the class,
+    // then anywhere). Check each point once, keeping the first in grid order on ties.
+    let best = Infinity;
+    for (let c = 0; c < grid.length && best > 0; c += 2) {
+      const qx = f.sx[m] + (dx * grid[c] + lx * grid[c + 1]) * s, qy = f.sy[m] + (dy * grid[c] + ly * grid[c + 1]) * s;
+      const way = walk?.(qx, qy) ?? 0;
+      if (round(qx, qy, way)) continue;
+      let rank = 0;
+      if (walk && ring < Infinity) while (rank < RINGS && !(way <= ring * (rank + 1))) rank++;
+      if (rank >= best) continue;
+      if (!beside(qx, qy)) rank += RINGS + 1;
+      if (rank >= best || !free(qx, qy)) continue;
+      best = rank;
+      px = qx;
+      py = qy;
     }
     out.sx[m] = px;
     out.sy[m] = py;

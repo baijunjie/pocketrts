@@ -95,3 +95,30 @@ describe('findNondeterminism over this package', () => {
     }
   });
 });
+
+it('checks code inside nested templates while skipping literal text and escaped interpolation', () => {
+  const src = [
+    'const s = `Math.sin(x)',
+    '${({ key: `value ${Math.cos(a)}` }).key}',
+    '${/* } */ x ** 2_0}`;',
+    'const literal = `\\${Math.sin(x)}`;',
+    'crypto.randomUUID(); process.hrtime.bigint();',
+  ].join('\n');
+  expect(findNondeterminism(src).map(v => [v.line, v.rule])).toEqual([
+    [2, 'math'], [3, 'pow'], [5, 'random'], [5, 'clock'],
+  ]);
+});
+
+it('keeps scanning after punctuation inside regular expressions and division', () => {
+  for (const re of ['/`/', '/[/*]/', '/}/']) {
+    expect(hits('const re = ' + re + ';\nMath.random()')).toBe(1);
+    expect(hits('const s = `${' + re + '.test(a) && Math.sin(x)}`')).toBe(1);
+  }
+  expect(hits('const f = a / Math.sin(x) / b;')).toBe(1);
+});
+
+it('recognizes regex literals after return, arrows and array delimiters', () => {
+  for (const prefix of ['return ', 'const f = x => ', 'const a = [']) {
+    expect(hits(prefix + '/`/' + (prefix.endsWith('[') ? ']' : '') + ';\nMath.random()')).toBe(1);
+  }
+});

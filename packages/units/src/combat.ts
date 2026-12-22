@@ -23,9 +23,9 @@ export function inReach(from: Position, to: Position, reach: Reach, gap?: number
   // Coincident centers have no preferred direction. Avoid rounding at a full turn.
   if (length === 0 || cosine === -1) return true;
   const dot = x * facing.x + y * facing.y;
-  if (cosine === 1) return dot > 0 && x * facing.y === y * facing.x;
   // The two products can round in opposite directions on the arc boundary.
   const scale = length * size;
+  if (cosine === 1) return dot > 0 && Math.abs(x * facing.y - y * facing.x) <= 4 * Number.EPSILON * scale;
   return dot >= cosine * scale - 4 * Number.EPSILON * scale;
 }
 

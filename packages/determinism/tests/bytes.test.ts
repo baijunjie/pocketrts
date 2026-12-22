@@ -67,3 +67,21 @@ describe('ByteWriter / ByteReader', () => {
     expect(() => new ByteReader(Uint8Array.of(1, 2)).bytes(3)).toThrow(RangeError);
   });
 });
+
+it('leaves both cursors intact on a bad length or list element', () => {
+  const w = new ByteWriter();
+  w.uint(8);
+  expect(() => w.list([1, -1], 5)).toThrow(RangeError);
+  w.uint(9);
+  expect([...w.done()]).toEqual([8, 9]);
+  const r = new ByteReader(w.done());
+  expect(r.uint()).toBe(8);
+  for (const n of [-1, 0.5, NaN, Infinity]) expect(() => r.bytes(n)).toThrow(RangeError);
+  expect(r.byte()).toBe(9);
+});
+
+it('writes one float32 NaN regardless of sign or payload', () => {
+  const w = new ByteWriter();
+  w.float(new ByteReader(Uint8Array.of(1, 0, 192, 255)).float());
+  expect([...w.done()]).toEqual([0, 0, 192, 127]);
+});

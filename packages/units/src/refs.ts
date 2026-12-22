@@ -63,16 +63,24 @@ export function pruneUnits(
   dropped?: (slot: number) => void,
 ): boolean {
   const { slots, uids } = refs;
-  let kept = 0;
-  for (let i = 0; i < slots.length; i++) {
-    const s = slots[i];
-    if (isLiveUnit(units, s, uids[i]) && (!filter || filter(s))) {
-      if (kept !== i) {
-        slots[kept] = s;
-        uids[kept] = uids[i];
-      }
-      kept++;
-    } else dropped?.(s);
+  let kept = 0, i = 0;
+  try {
+    for (; i < slots.length; i++) {
+      const s = slots[i];
+      if (isLiveUnit(units, s, uids[i]) && (!filter || filter(s))) {
+        if (kept !== i) {
+          slots[kept] = s;
+          uids[kept] = uids[i];
+        }
+        kept++;
+      } else dropped?.(s);
+    }
+  } catch (error) {
+    // Keep the failed item and the unvisited tail after the already compacted prefix.
+    slots.copyWithin(kept, i);
+    uids.copyWithin(kept, i);
+    slots.length = uids.length = kept + slots.length - i;
+    throw error;
   }
   if (kept === slots.length) return false;
   slots.length = uids.length = kept;

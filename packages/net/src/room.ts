@@ -242,6 +242,18 @@ interface Peer {
    */
   inMatch?: boolean;
   returningPeer?: string;
+  /** Another link may carry the host's joined verdict later than this link carries app data. */
+  early?: unknown[];
+  /** The host may admit us before our local link opens, or after it has already ended. */
+  outbound?: string[];
+  ended?: 'bye' | 'lost';
+}
+
+function holdMessage(p: Peer, data: unknown): boolean {
+  const queue = p.early ??= [];
+  if (queue.length >= 64) return false;
+  queue.push(data);
+  return true;
 }
 
 /** Host side: someone joining (handshake through the signaling service). */
@@ -318,12 +330,10 @@ class Room implements RoomSession {
     this.host = 0;
     this.nextId = 1;
     this.setMember(0, { name: opts.hostName, rtt: 0 });
-    this.bindSignal(false);
-    const r = await this.deps.signal.host(opts);
+    const r = await this.deps.signal.host(opts, false);
+    this.bindSignal();
     this.code = r.code;
     this.markRegistered();
-    // Only now: if createRoom fails, the caller keeps the client and its own onGameRefused handler
-    this.bindGameRefused();
     this.startPing();
   }
 
@@ -334,9 +344,9 @@ class Room implements RoomSession {
     this.reportPlayers();
   }
 
-  private bindSignal(gameRefused = true): void {
+  private bindSignal(): void {
     const sig = this.deps.signal;
-    if (gameRefused) this.bindGameRefused();
+    this.bindGameRefused();
     sig.onPeer = peer => this.acceptPeer(peer);
     sig.onSignal = (from, data) => this.incoming.get(from)?.link.signal(data);
     // The signaling client registered the room again by itself after a reconnect, and the service refused it: the
@@ -508,6 +518,8 @@ class Room implements RoomSession {
       this.peers.set(p.id, p);
       this.setMember(p.id, { name: p.name, rtt: -1 });
       this.wirePeer(p);
+      // Let the join promise resolve and the game install its message handler first.
+      if (p.early) setTimeout(() => this.deliverEarly(p), 0);
     }
     this.bindSignal();
     this.startPing();
@@ -521,11 +533,16 @@ class Room implements RoomSession {
       if (this.peers.get(p.id) === p) this.fromPeer(p.id, decode(text));
     };
     p.link.onclose = () => {
-      if (this.peers.get(p.id) === p) this.linkLost(p.id);
+      if (this.peers.get(p.id) !== p) return;
+      if (p.joined) this.deliverEarly(p);
+      this.linkLost(p.id);
     };
     p.link.onopen = () => {
       p.open = true;
       p.lastSeen = Date.now();
+      const outbound = p.outbound;
+      p.outbound = undefined;
+      if (outbound) for (const text of outbound) p.link.send(text);
     };
   }
 
@@ -549,7 +566,18 @@ class Room implements RoomSession {
         if (p.joined) this.setMember(p.id, { name: p.name, rtt: p.rtt });
         break;
       case 'app':
-        if (p.joined) this.onMessage(from, m.d);
+        if (p.joined && !p.early) this.onMessage(from, m.d);
+        else if (!p.joined && this.host === this.self) this.cancelPending(from);
+        else if (!holdMessage(p, m.d)) {
+          // Keep the host and the rest of the mesh alive on a flooded handshake.
+          p.early = undefined;
+          if (p.joined) this.linkLost(from);
+          else {
+            p.open = false;
+            p.ended = 'lost';
+            p.link.close();
+          }
+        }
         break;
       case 'relay':
         if (this.host === this.self && m.to !== undefined) {
@@ -625,6 +653,11 @@ class Room implements RoomSession {
         p.inMatch = false;
         break;
       case 'bye':
+        if (!p.joined && this.host !== this.self) {
+          p.ended = 'bye';
+          break;
+        }
+        this.deliverEarly(p);
         this.removePeer(from);
         break;
     }
@@ -641,8 +674,8 @@ class Room implements RoomSession {
     };
     this.wirePeer(p);
     link.onclose = () => {
-      if (this.peers.get(id) === p) this.peers.delete(id);
-      if (p.joined) this.linkLost(id);
+      if (this.peers.get(id) !== p) return;
+      p.ended ??= 'lost';
     };
   }
 
@@ -650,10 +683,35 @@ class Room implements RoomSession {
     this.nextId = Math.max(this.nextId, nextId);
     const p = this.peers.get(id);
     if (!p || p.joined) return;
+    if (!p.open && !p.ended) {
+      // The far end is connected. Count this member in elections immediately
+      // and hold sends until this end receives its open event.
+      p.open = true;
+      p.lastSeen = Date.now();
+      p.outbound = [];
+    }
     p.joined = true;
     this.wirePeer(p);
     this.setMember(id, { name, rtt: p.rtt });
     this.onMember(id, true);
+    this.deliverEarly(p);
+    if (this.closed || this.peers.get(id) !== p) return;
+    if (p.ended === 'bye') this.removePeer(id);
+    else if (p.ended === 'lost') {
+      p.open = false;
+      const host = this.peers.get(this.host);
+      if (host) this.sendTo(host, { t: 'lost', id });
+    }
+  }
+
+  private deliverEarly(p: Peer): void {
+    const messages = p.early;
+    if (!messages) return;
+    p.early = undefined;
+    for (const data of messages) {
+      if (this.closed || this.peers.get(p.id) !== p) return;
+      this.onMessage(p.id, data);
+    }
   }
 
   /**
@@ -756,6 +814,7 @@ class Room implements RoomSession {
       }
     }
     this.onMember(id, false);
+    if (this.closed) return;
     if (elect && (id === this.host || id === this.awaiting)) this.migrate();
     else {
       this.reportPlayers();
@@ -770,6 +829,7 @@ class Room implements RoomSession {
 
   /** The host left: the smallest member id takes over. */
   private migrate(elected?: number): void {
+    if (this.closed) return;
     if (this.match && elected === undefined) return this.match.lostHost();
     this.stopAwaiting();
     // Pick the smallest id. In the room phase, if our link to it is already down (between members it is only
@@ -789,7 +849,9 @@ class Room implements RoomSession {
     // A previous recovery may have lost a link before ever joining the scheduler's roster. No drop
     // verdict will remove that link, and it must not block a fresh handshake with the new host.
     if (this.match && this.host === this.self) this.removeUnreachable();
+    if (this.closed) return;
     this.onHost(this.host);
+    if (this.closed) return;
     if (this.host === this.self && this.state === 'lobby') {
       this.removeUnreachable();
       if (this.closed) return;
@@ -998,10 +1060,10 @@ class Room implements RoomSession {
       throw new RangeError(`Message exceeds ${MAX_MSG_BYTES} bytes`);
     }
     if (to === 'all') {
-      for (const p of this.peers.values()) if (p.joined && p.open) p.link.send(text);
+      for (const p of this.peers.values()) if (p.joined && p.open) this.sendText(p, text);
     } else {
       const p = this.peers.get(to);
-      if (p?.joined && p.open) p.link.send(text);
+      if (p?.joined && p.open) this.sendText(p, text);
     }
   }
 
@@ -1167,7 +1229,13 @@ class Room implements RoomSession {
   }
 
   private sendTo(p: Peer, m: Wire): void {
-    p.link.send(encode(m));
+    this.sendText(p, encode(m));
+  }
+
+  private sendText(p: Peer, text: string): void {
+    if (!p.outbound) p.link.send(text);
+    else if (p.outbound.length < 64) p.outbound.push(text);
+    else this.linkLost(p.id);
   }
 }
 
@@ -1263,10 +1331,11 @@ class Joiner {
       this.peers.set(id, p);
       link.onsignal = data => this.hostLink.send(encode({ t: 'relay', to: id, data }));
       link.onclose = () => this.fail('link', mname);
-      // Before the join completes, answer only heartbeats from others and ignore the rest
+      // A member can learn of our admission before the host's verdict reaches us.
       link.onmessage = text => {
         const x = decode(text);
         if (x?.t === 'ping') link.send(encode({ t: 'pong', s: x.s }));
+        else if (x?.t === 'app' && !holdMessage(p, x.d)) this.fail('link', mname);
       };
       link.onopen = () => {
         if (p.open) return;

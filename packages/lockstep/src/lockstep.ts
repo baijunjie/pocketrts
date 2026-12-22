@@ -214,7 +214,7 @@ export interface LockstepConfig {
   members: number[];
   /**
    * Host-side check of a member's command (for example: may only command its own side; system commands are host-only).
-   * The host's own commands and `dropCommands` results are not checked.
+   * The host's own commands and the results of `dropCommands` and `returnCommands` are not checked.
    */
   authorize(from: number, data: string): boolean;
   /**
@@ -225,6 +225,8 @@ export interface LockstepConfig {
   dropCommands?(id: number, reason: DropReason): string[];
   /** Opt into recovery with an external authority check. Default: ordinary peer election without recovery. */
   canAdvance?(): boolean;
+  /** Host policy at the start of recovery and before restoring control. Default allows a dropped member to return. */
+  mayReturn?(id: number): boolean;
   /** Host-only system commands in the turn restoring the member. May run again if the turn is full. Default: none. */
   returnCommands?(id: number): string[];
   /** Optional full simulation state for refresh or expired history. */
@@ -682,6 +684,10 @@ export class Lockstep {
     }
     const ready = this.recovery.ready(this.options.lagTurns, this.options.checkTurns);
     for (const [id] of ready) {
+      if (this.cfg.mayReturn?.(id) === false) {
+        this.recovery.fail(id, 'unavailable');
+        continue;
+      }
       const commands = this.cfg.returnCommands?.(id) ?? [];
       const size = commands.reduce((n, d) => n + d.length + entryBytes, 0);
       if (size > turnBytes) {
@@ -801,7 +807,18 @@ export class Lockstep {
   receive(from: number, m: LockstepMsg): void {
     if (this.closed || typeof m !== 'object' || m === null) return;
     // A thawed host could answer queued messages with a broadcast; a member reads its queued verdict (kicked) first
-    if (this.isHost && (this.cfg.canAdvance?.() === false || this.leaveIfOutOfTouch(this.cfg.now()))) return;
+    if (this.isHost && this.cfg.canAdvance?.() === false) {
+      // Keep input and progress in the normal queues. A later sequence number would
+      // otherwise acknowledge commands lost during the lease gap.
+      if ((m.k === 'resume' || m.k === 'pull' || m.k === 'more') && this.cfg.members.includes(from)) {
+        this.recovery.fail(from, 'unavailable');
+      } else if (this.cfg.members.includes(from) && (m.k === 'sum' || m.k === 'at' ||
+          (this.members.has(from) && (m.k === 'cmd' || m.k === 'loaded' || m.k === 'rep' || m.k === 'old')))) {
+        this.hostReceive(from, m);
+      }
+      return;
+    }
+    if (this.isHost && this.leaveIfOutOfTouch(this.cfg.now())) return;
     if (this.replay) {
       if (from !== this.host) return;
       if (!this.replay.live || m.k === 'failed') {
@@ -873,7 +890,7 @@ export class Lockstep {
       if (!this.cfg.canAdvance || !this.cfg.members.includes(from)) return;
       switch (m.k) {
         case 'resume':
-          if (this.phase !== 'running' || this.migrating) return this.recovery.fail(from, 'unavailable');
+          if (this.phase !== 'running' || this.migrating || this.cfg.mayReturn?.(from) === false) return this.recovery.fail(from, 'unavailable');
           return this.recovery.start(from, m.slot, m.snapshot === true);
         case 'pull': return this.recovery.pull(from, m.offset);
         case 'more': return this.recovery.more(from, m.next);
@@ -1009,7 +1026,7 @@ export class Lockstep {
   /** New host: once all reports are in (or timed out), resend turns and continue ordering. */
   private finishMigration(): void {
     const mg = this.mig;
-    if (!mg || mg.left.size) return;
+    if (!mg || mg.left.size || this.cfg.canAdvance?.() === false) return;
     this.mig = null;
     // Drops already announced in old turns received during migration (no longer unannounced): withdraw the prepared
     // drop and its commands to avoid duplicates

@@ -331,6 +331,77 @@ describe('SimClient over LocalTransport', () => {
 });
 
 describe('SimClient failures', () => {
+  it('an uncloneable call does not leave an outstanding request or block stepping', async () => {
+    const { c } = client(local());
+    await c.ready;
+    await expect(c.call('count', { method() {} })).rejects.toMatchObject({ name: 'DataCloneError' });
+    expect(c.busy).toBe(false);
+    await drive(c, 1);
+    expect(c.frame).toBe(1);
+    expect(c.failure).toBeNull();
+    c.destroy();
+  });
+
+  it('can be destroyed synchronously while the transport clones a call', async () => {
+    const { c } = client(local());
+    await c.ready;
+    const call = c.call('count', { get value() { c.destroy(); return 1; } });
+    expect(c.busy).toBe(false);
+    await expect(call).rejects.toThrow(/destroyed/);
+  });
+
+  it('replays the current call if the transport reports an error inside postMessage', async () => {
+    const t = new ManualTransport();
+    const { c } = client(t, {}, { fallback: local });
+    t.postMessage = () => t.onerror!(new Error('channel failed'));
+    const call = c.call('count');
+    await c.ready;
+    await expect(call).resolves.toBe(10);
+    expect(c.busy).toBe(false);
+    c.destroy();
+  });
+
+  it('a frame that cannot be posted ends the session instead of skipping a command slot', async () => {
+    const { c } = client(local(), { 1: [Object.assign({ k: 'crash' as const }, { method() {} })] });
+    await c.ready;
+    expect(c.step()).toBe(true);
+    c.flush(false);
+    expect(c.failure).toMatchObject({ phase: 'run', reason: 'transport' });
+    expect(c.busy).toBe(false);
+    expect(c.step()).toBe(false);
+    expect(c.frame).toBe(0);
+  });
+
+  it('stops replay on a synchronous fallback failure and reports the first error once', async () => {
+    const t = new ManualTransport(), replacement = new ManualTransport();
+    const { c } = client(t, {}, { fallback: () => replacement });
+    const failure = c.onFailure = vi.fn();
+    const call = c.call('count');
+    replacement.postMessage = msg => {
+      replacement.posted.push(msg);
+      if (replacement.terminated) throw new Error('already closed');
+      replacement.onerror!(new Error('failed on init'));
+    };
+    t.onerror!(new Error('initial failure'));
+    await expect(c.ready).rejects.toBe(c.failure);
+    await expect(call).rejects.toBe(c.failure);
+    expect(replacement.posted.map(msg => msg.k)).toEqual(['init']);
+    expect(failure).toHaveBeenCalledExactlyOnceWith(c.failure);
+  });
+
+  it.each(['construct', 'replay'])('settles startup and pending calls on fallback failure at %s', async stage => {
+    const t = new ManualTransport();
+    const broken = () => { throw new Error('fallback failed'); };
+    const { c } = client(t, {}, { fallback: stage === 'construct' ? broken :
+      () => Object.assign(new ManualTransport(), { postMessage: broken }) });
+    const call = c.call('count');
+    t.onerror!(new Error('initial failure'));
+    await expect(c.ready).rejects.toMatchObject({ phase: 'init', reason: 'transport' });
+    await expect(call).rejects.toBe(c.failure);
+    expect(c.busy).toBe(false);
+    expect(t.terminated).toBe(true);
+  });
+
   it('startup failure: the transport fails before ready, the session switches to the fallback and resends every request', async () => {
     const broken = new ManualTransport();
     const fallback = local();

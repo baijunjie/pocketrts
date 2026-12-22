@@ -7,6 +7,7 @@ class Match {
   guest: Lockstep;
   connected = true;
   allowed = true;
+  admit = true;
   skew = 0;
   rejectReturn = false;
   left?: string;
@@ -31,6 +32,7 @@ class Match {
       self, host: 0, members: [0, 1], authorize: () => true, now: () => this.now,
       options: { turnTicks: 2, checkTurns: 2, keepTurns: this.keep },
       canAdvance: () => this.allowed,
+      mayReturn: id => this.admit && id === 1,
       dropCommands: () => ['takeover'], returnCommands: () => ['return'],
       get snapshot() { return match.provider; },
     }, {
@@ -94,6 +96,36 @@ class Match {
     this.pump();
   }
 }
+
+it.each(['request', 'commit'])('lets the host deny a return at %s', stage => {
+  const m = new Match();
+  const slot = m.drop();
+  m.admit = stage !== 'request';
+  m.resume(slot);
+  if (stage === 'request') expect(m.failures).toEqual(['unavailable']);
+  m.admit = false;
+  m.advance(10);
+  expect(m.failures).toEqual(['unavailable']);
+  expect(m.returns).toEqual([]);
+  expect(m.host.members.has(1)).toBe(false);
+});
+
+it('keeps ordered input during a brief authority gap and declines new recovery', () => {
+  const m = new Match();
+  m.allowed = false;
+  m.guest.submit('first');
+  m.pump();
+  m.advance(1);
+  m.allowed = true;
+  m.guest.submit('second');
+  m.pump();
+  m.advance(5);
+  expect(m.logs[0].filter(Boolean)).toEqual(['first,second']);
+  const slot = m.drop();
+  m.allowed = false;
+  m.resume(slot);
+  expect(m.failures).toEqual(['unavailable']);
+});
 
 it('replays from a partial turn, validates a live checksum and returns control once in the same slot', () => {
   const m = new Match();
@@ -279,4 +311,16 @@ it('does not confirm the seat locally when broadcasting the return fails', () =>
   } finally {
     error.mockRestore();
   }
+});
+
+it('does not lose a checksum or leave a recovery window hanging when authority lapses', () => {
+  const m = new Match();
+  m.allowed = false;
+  m.host.receive(1, { k: 'sum', n: 1, v: -123 });
+  m.allowed = true;
+  m.advance(3);
+  expect(m.left).toBe('desync');
+  m.allowed = false;
+  m.host.receive(1, { k: 'pull', offset: 0 });
+  expect(m.messages).toContainEqual({ from: 0, msg: { k: 'failed', reason: 'unavailable' } });
 });

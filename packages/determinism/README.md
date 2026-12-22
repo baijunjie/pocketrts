@@ -25,15 +25,15 @@ A lockstep game sends only commands; each peer runs the simulation itself, and t
 
 | Export | Role |
 |--------|------|
-| `dmath` | `sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `pow`, `hypot`: fdlibm algorithms using only exactly-rounded operations. Errors against the engine's `Math` are at most 1 ulp (2 for `tan` and `hypot`; `pow` has a relative bound of \|y\|·2⁻⁵² for integer exponents, (\|y·ln x\| + 1)·2⁻⁵² otherwise); special values follow ECMAScript. |
+| `dmath` | `sin`, `cos`, `tan`, `atan2`, `exp`, `log`, `pow`, `hypot`: fdlibm algorithms using only exactly-rounded operations. Sampled errors against Node’s `Math` are at most 1 ulp for `sin`, `cos`, `atan2`, `exp` and `log`, and 2 ulp for `tan` and `hypot` (see Notes). For `pow`, the relative bound is \|y\|·2⁻⁵² for integer exponents with \|y\| < 2³¹ and (\|y·ln x\| + 1)·2⁻⁵² otherwise. Special values follow ECMAScript. |
 | `mathFingerprint()` | 8 hex digits over fixed `dmath` samples; `d71ccbc0` in this version on every engine. The value changes when a release changes `dmath` results, so compare it between devices running the same version rather than hard-coding it. Show it on a diagnostics page to compare devices. |
 | `RNG` | mulberry32: `next()` in [0, 1), `range(a, b)`, `int(a, b)` (inclusive), `pick(array)`. |
-| `hash2(x, y, seed)`, `vnoise(x, y, seed)`, `fbm(x, y, seed, octaves)` | Lattice hash, value noise and fractal noise, all in [0, 1). |
+| `hash2(x, y, seed)`, `vnoise(x, y, seed)`, `fbm(x, y, seed, octaves)` | Lattice hash, value noise and fractal noise, all in [0, 1). Use a positive safe integer for `octaves`. |
 | `smooth(t)` | Smoothstep clamped to [0, 1]. |
 | `Hasher` | murmur3 word mixer: `word`, `num` (float64 bits; every NaN hashes the same), `str`, `typed(array, n?)`, `digest()` (32-bit unsigned). |
 | `StateHasher`, `StateHasherOptions`, `FieldOptions` | Walks a state graph (arrays, typed arrays, `Map`, `Set`, plain objects) in iteration order. `fields(root, { omit, length, property })` hashes the root's fields with their names; `value(v)` anything else. Options: `maxDepth`, `skip` (back-references), `property` (custom hashing of a property, such as a static definition by name). |
 | `ByteWriter`, `ByteReader` | `byte`, `uint` (LEB128 varint up to 2³² − 1), `float` (little-endian float32), `list(values, max)`, `bytes`; the reader has `end`. Bad input throws `RangeError`. |
-| `findNondeterminism(source)`, `Nondeterminism`, `NondeterminismRule` | Line-based check for engine-dependent `Math` functions, `**` with an exponent other than 2, aliasing or passing `Math` around, `Math.random` / `crypto.getRandomValues`, `Date` / `performance.now`. Returns `{ line, rule, message, text }[]`. |
+| `findNondeterminism(source)`, `Nondeterminism`, `NondeterminismRule` | Check source lines, including template expressions, for engine-dependent `Math` functions, `**` with an exponent other than literal 2, aliasing or passing `Math` around, `Math.random`, `crypto.getRandomValues`, `crypto.randomUUID`, `Date`, `performance.now` and `process.hrtime`. Returns `{ line, rule, message, text }[]`. |
 
 ### Environment (`@pocketrts/determinism/environment`)
 
@@ -100,7 +100,8 @@ it('simulation code is deterministic', () => {
 ## Notes
 
 - Results are bit-identical on every peer and engine within one version, but may change between versions: an improvement becomes the default with no way back to earlier results. Every peer of a match must run the same version, and a recording replays only with the version that produced it.
-- `dmath.sin` / `cos` lose accuracy (but stay deterministic) past |x| ≈ 1.65 million; `hypot` does not guard against overflow beyond about 1e150.
+- The accuracy samples cover angles up to 20,000 radians in magnitude for `sin` and `cos`, and 4 radians for `tan`. Beyond about 1.65 million radians in magnitude, argument reduction loses accuracy. Even finite inputs can give `sin` or `cos` outside [−1, 1], including infinities or NaN.
+- `hypot` squares its inputs directly. Squaring can overflow or underflow, so `hypot(1e155, 0)` gives Infinity and `hypot(1e-200, 0)` gives zero.
 - `StateHasher` hashes nested property values but not their names, so `{ a: 1 }` and `{ z: 1 }` collide; it is meant for a fixed state shape, where it never matters. Root fields passed to `fields` are hashed with their names.
 - `bigint` values all hash to the same word, and `BigInt64Array` / `BigUint64Array` are not supported (`typed` throws); keep simulation state in numbers.
 - Float64 words are hashed in little-endian order: the same on every platform browsers run on.

@@ -264,6 +264,17 @@ function adjustDestination(mo: Motion, gr: MarchGround, group: MoveGroup, g: Mar
   return true;
 }
 
+// An off-map column would alias a different row once converted to a cell index.
+function destination(gr: MarchGround, x: number, y: number): [number, number, number] | null {
+  const edge = (v: number, size: number) => v < 0 ? 0 : v >= size * gr.cellSize ? (size - 0.5) * gr.cellSize : v;
+  x = edge(x, gr.w);
+  y = edge(y, gr.h);
+  const cell = gr.cellAt(x, y);
+  if (gr.standable(x, y)) return [x, y, cell];
+  const c = gr.nearestFree(cell, 12);
+  return gr.blocked(c) ? null : [(c % gr.w + 0.5) * gr.cellSize, (((c / gr.w) | 0) + 0.5) * gr.cellSize, c];
+}
+
 /**
  * Order units to a goal together. They form the formation of `order.shape` there, the rank classes (`rank`) front to
  * back and the unit classes of a rank class (`kind`) side by side, facing `order.fx`, `fy`.
@@ -285,19 +296,18 @@ function adjustDestination(mo: Motion, gr: MarchGround, group: MoveGroup, g: Mar
  *   route sets off behind it, its front rank turns round where it is and leads on at once, and the other ranks fall in
  *   behind it in their order, walking through each other: nobody goes ahead of the front rank.
  *
- * Returns the group, or null where there is nowhere to stand near the goal. `Motion.spotX`, `spotY` hold the spots
+ * Ignores absent and repeated slots. Returns null if none remain or no spot is near the goal. `Motion.spotX`, `spotY` hold the spots
  * of the formation as laid out round the goal (`MoveGroup.rawX`, `rawY`).
  */
-export function orderMove(mo: Motion, units: ArrayLike<number>, order: MoveOrder): MoveGroup | null {
+export function orderMove(mo: Motion, selection: ArrayLike<number>, order: MoveOrder): MoveGroup | null {
+  const selected = new Set<number>();
+  for (let k = 0; k < selection.length; k++) if (mo.alive[selection[k]]) selected.add(selection[k]);
+  const units = Int32Array.from(selected);
   const n = units.length, layer = order.layer ?? 0, gr = mo.options.grounds(layer), M = mo.rules, hold = order.hold ?? false;
   if (!n) return null;
-  let gx = order.x, gy = order.y, c = gr.cellAt(gx, gy);
-  if (!gr.standable(gx, gy)) {
-    c = gr.nearestFree(c, 12);
-    if (gr.blocked(c)) return null;
-    gx = (c % gr.w + 0.5) * gr.cellSize;
-    gy = (((c / gr.w) | 0) + 0.5) * gr.cellSize;
-  }
+  const goal = destination(gr, order.x, order.y);
+  if (!goal) return null;
+  const [gx, gy, c] = goal;
   let mx = 0, my = 0, pace = Infinity;
   for (let k = 0; k < n; k++) {
     const i = units[k];
@@ -500,7 +510,7 @@ export function orderMove(mo: Motion, units: ArrayLike<number>, order: MoveOrder
       G = mo.groups.find(a => !a.alive) ?? null;
       if (!G) mo.groups.push(G = { id: mo.groups.length, columns: [] as March[] } as MoveGroup);
     } else endColumns(mo, G);
-    Object.assign(G, { alive: true, units: Int32Array.from(units), layer, march: null, columns: [], rawX: f.sx, rawY: f.sy, width: f.width, depth: f.depth });
+    Object.assign(G, { alive: true, units, layer, march: null, columns: [], rawX: f.sx, rawY: f.sy, width: f.width, depth: f.depth });
     if (side < 0 && !together) {
       const count = new Int32Array(f.rowN.length);
       for (let k = 0; k < n; k++) count[f.row[k]]++;
@@ -635,12 +645,7 @@ function bodyColumn(mo: Motion, gr: MarchGround, G: MoveGroup, f: Formation, uni
     part = p.f;
     px = gx - fy * side * p.lat + fx * p.fwd;
     py = gy + fx * side * p.lat + fy * p.fwd;
-    pc = gr.cellAt(px, py);
-    if (!gr.standable(px, py)) {
-      pc = gr.nearestFree(pc, 12);
-      [px, py] = gr.blocked(pc) ? [gx, gy] : [(pc % gr.w + 0.5) * gr.cellSize, (((pc / gr.w) | 0) + 0.5) * gr.cellSize];
-      if (gr.blocked(pc)) pc = c;
-    }
+    [px, py, pc] = destination(gr, px, py) ?? [gx, gy, c];
     stand = ks.map(k => at[k]);
     cx = cy = far = 0;
     for (const p of stand) {

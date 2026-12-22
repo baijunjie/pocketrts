@@ -11,13 +11,13 @@
  * Error bounds (against Node's Math, checked by random sampling in the tests; fdlibm itself is within 1 ulp of the
  * true value):
  * - sin, cos: at most 1 ulp (sampled up to |x| ≤ 20 000); past |x| > 2^20·π/2 (about 1.65 million) the argument
- *   reduction is no longer exact and the error grows with |x|
+ *   reduction is no longer exact and extreme finite arguments can give NaN
  * - tan: at most 2 ulp (sin ÷ cos)
  * - atan2: at most 1 ulp
  * - exp, log: at most 1 ulp
  * - pow: square-and-multiply for integer exponents with |y| < 2^31, relative error at most |y|·2^-52;
  *   otherwise exp(y·log x), relative error at most (|y·ln x| + 1)·2^-52
- * - hypot: sqrt(x² + y²), at most 2 ulp; no overflow handling (Infinity once |x| or |y| exceeds about 1e150)
+ * - hypot: sqrt(x² + y²), at most 2 ulp when the squares and their sum neither overflow nor underflow
  * Special values (NaN, ±Infinity, signed zeros) follow the ECMAScript conventions of the Math function of the same name.
  */
 

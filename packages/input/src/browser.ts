@@ -148,7 +148,16 @@ export function attachCamera(element: ViewElement, camera: CameraController, opt
     const p = wheelAt(e);
     if (p) {
       e.preventDefault();
-      camera.wheel(e, p.x, p.y, now());
+      camera.wheel(e, p.x, p.y, now(), (dx, dy) => {
+        const { x, y } = toScreen(e.clientX, e.clientY);
+        const b = toScreen(e.clientX + dx, e.clientY + dy);
+        // Under pointer lock a mapper may always return the same virtual cursor.
+        if (x === b.x && y === b.y) {
+          const r = element.getBoundingClientRect();
+          return { x: r.width ? dx * camera.rig.width / r.width : dx, y: r.height ? dy * camera.rig.height / r.height : dy };
+        }
+        return { x: b.x - x, y: b.y - y };
+      });
     } else if (e.ctrlKey) {
       // Browsers zoom the whole page on a trackpad pinch: keep that from happening over panels too
       e.preventDefault();
@@ -262,6 +271,10 @@ export function attachCamera(element: ViewElement, camera: CameraController, opt
   });
 
   return () => {
+    if (!off.length) return;
     for (const f of off.splice(0)) f();
+    drag = null;
+    camera.hoverEnd();
+    if (cameraPinch) camera.trackpadPinchEnd();
   };
 }

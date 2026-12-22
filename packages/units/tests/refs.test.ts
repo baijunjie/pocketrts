@@ -6,6 +6,17 @@ function world(n: number) {
 }
 
 describe('unit references', () => {
+  it('keeps the unprocessed tail without duplicating units if a filter throws', () => {
+    const units = world(5);
+    const refs = rememberUnits(units, [0, 1, 2, 3, 4]);
+    units.alive[1] = 0;
+    expect(() => pruneUnits(units, refs, slot => {
+      if (slot === 3) throw new Error('filter failed');
+      return true;
+    })).toThrow('filter failed');
+    expect(refs).toEqual(rememberUnits(units, [0, 2, 3, 4]));
+  });
+
   it('a reference to a reused slot is no longer live', () => {
     const units = world(4);
     expect(isLiveUnit(units, 2, 102)).toBe(true);

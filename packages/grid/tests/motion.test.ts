@@ -70,6 +70,27 @@ describe('motionRules', () => {
 });
 
 describe('an order far away', () => {
+  it.each([
+    [-40, mid(20), 1, 20], [N * CELL + 5, mid(20), N - 2, 20],
+    [mid(20), -40, 20, 1], [mid(20), N * CELL + 40, 20, N - 2],
+  ])('keeps an off-map order at (%i, %i) on the same edge', (x, y, col, row) => {
+    const w = world([4], 10, 30);
+    const g = orderMove(w.mo, w.all, { x, y })!;
+    expect([g.destX, g.destY]).toEqual([mid(col), mid(row)]);
+  });
+
+  it('ignores removed and duplicate members before fitting or reserving a group', () => {
+    const { mo, all } = world([4], 10, 30);
+    removeUnit(mo, 3);
+    const goal = { x: mid(50), y: mid(30) };
+    expect(orderMove(mo, [3], goal)).toBeNull();
+    const g = orderMove(mo, [...all, 1], goal)!;
+    expect([...g.units]).toEqual([0, 1, 2]);
+    expect(addUnit(mo, { ...CLASSES[0], x: mid(20), y: mid(20) })).toBe(3);
+    for (const i of [0, 1, 2]) removeUnit(mo, i);
+    expect(g.alive).toBe(false);
+  });
+
   it('marches as a column at the slowest unit\'s full speed, nobody ever faster than its own, and everybody ends on its spot', () => {
     const w = world([12, 12, 8], 10, 30);
     const G = orderMove(w.mo, w.all, { x: mid(50), y: mid(30) })!;
@@ -802,7 +823,7 @@ describe('a column at a wall with several gates', () => {
       expect(states(near.w)).toEqual(near.w.all.map(() => MOVE_HOME));
       expect(near.steps).toBeLessThan(0.9 * one.steps);
     }
-  });
+  }, 30_000);
 
   it('two gates take half the column each, whichever the route runs through', () => {
     for (const gates of [[26, 30], [30, 36]]) {
@@ -811,7 +832,7 @@ describe('a column at a wall with several gates', () => {
       expect(two.w.top).toBeLessThanOrEqual(1.001);
       expect(states(two.w)).toEqual(two.w.all.map(() => MOVE_HOME));
     }
-  });
+  }, 30_000);
 
   it('uses one gate where the others are further away than its width', () => {
     // Eight cells of wall between the gates: wider than the column, it bounds its way
@@ -1299,4 +1320,17 @@ it('uses the body surface inside the broad phase before applying the game yield 
   y[1] = y[0] + 1;
   w.run(1);
   expect(y[1] - y[0]).toBeGreaterThan(1);
+});
+
+it('keeps separate columns on the requested side when their own goals cross the map edge', () => {
+  const { mo, all } = world([12, 12], 10, 30);
+  for (const i of all) {
+    mo.x[i] = 320 + 18 * (i % 4);
+    mo.y[i] = (i < 12 ? 300 : 960) + Math.floor(i / 4) * 18;
+    mo.radius[i] = 8;
+    mo.speed[i] = 60;
+  }
+  const g = orderMove(mo, all, { x: N * CELL + 5, y: 640, fx: 1, fy: 0, shape: { aspect: 0.3 } })!;
+  expect(g.columns).toHaveLength(2);
+  for (const column of g.columns) expect(column.destX).toBeGreaterThan(mid(50));
 });

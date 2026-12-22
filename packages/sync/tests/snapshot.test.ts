@@ -39,6 +39,25 @@ const spans = (s: Snapshot): number[][] => {
 };
 
 describe('SnapshotWriter / SnapshotReplica', () => {
+  it('captures values and nested list fields even when delivery is delayed', () => {
+    const state = { value: [1], list: [{ items: [2] }] };
+    const spec = defineSync<typeof state>({ values: { value: {} }, lists: { list: {} } });
+    const writer = new SnapshotWriter(spec, state);
+    const replica = new SnapshotReplica(spec, { value: [] as number[], list: [] as typeof state.list });
+    const { snapshot } = writer.write();
+    state.value[0] = 3;
+    state.list[0].items[0] = 4;
+    replica.apply(structuredClone(snapshot));
+    expect(replica.state).toEqual({ value: [1], list: [{ items: [2] }] });
+    replica.apply(writer.write().snapshot);
+    expect(replica.state).toEqual(state);
+    replica.state.value[0] = 8;
+    replica.state.list[0].items[0] = 9;
+    const next = writer.write().snapshot;
+    expect(next.values).toEqual([]);
+    expect(next.lists).toEqual([]);
+  });
+
   it('the first snapshot is full and carries the layout; the replica matches the authority', () => {
     const { auth, rep, sync } = pair();
     for (let t = 0; t < 5; t++) step(auth, []);
@@ -218,6 +237,9 @@ describe('SnapshotWriter / SnapshotReplica', () => {
     const other = defineSync<Dots>({ arrays: { x: {}, y: {} } });
     expect(() => new SnapshotReplica(other, rep).apply(first)).toThrow(/layout differs/);
     const r = new SnapshotReplica(schema, rep);
+    expect(r.seq).toBe(-1);
+    expect(() => r.apply({ ...first, seq: -1 })).toThrow(/first snapshot must be a full one/);
+    expect(r.seq).toBe(-1);
     r.apply(first);
     expect(() => r.apply(third)).toThrow(/expected snapshot 1, got 2/);
     writer.reset();
@@ -227,11 +249,21 @@ describe('SnapshotWriter / SnapshotReplica', () => {
     expect(r.seq).toBe(0);
   });
 
+  it('distinguishes a newline in one field name from two separate fields', () => {
+    const writer = new SnapshotWriter(defineSync({ values: { a: {}, b: {} } }), { a: 1, b: 2 });
+    const state = { ['a\nvalue b']: 0 };
+    const replica = new SnapshotReplica(defineSync({ values: { ['a\nvalue b']: {} } }), state);
+    expect(() => replica.apply(writer.write().snapshot)).toThrow(/layout differs/);
+    expect(state['a\nvalue b']).toBe(0);
+  });
+
   it('a value holding a Map, Set or Date cannot be compared: the write that has to compare it throws', () => {
     for (const v of [new Map([[1, 1]]), new Set([1]), new Date(0)]) {
       const w = new SnapshotWriter(defineSync<{ v: unknown }>({ values: { v: {} } }), { v });
       w.write();
       expect(() => w.write()).toThrow(/cannot compare a (Map|Set|Date)/);
+      w.reset();
+      expect(w.write().snapshot.seq).toBe(0);
     }
   });
 

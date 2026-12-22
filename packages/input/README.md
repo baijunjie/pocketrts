@@ -132,7 +132,7 @@ window.addEventListener('blur', () => gestures.cancel());
 | `reset()` | Back to the home yaw and pitch. |
 | `pinchStart()`, `pinch(step)`, `pinchEnd()` | A finger pinch, as `GestureHandlers`: zoom, twist (when `twist` is on) and pan about the fingers' midpoint, so the ground under them stays under them. |
 | `trackpadPinchStart()`, `trackpadPinchChange(scale, x, y)`, `trackpadPinchEnd()` | Safari's trackpad pinch (`gesturestart` / `gesturechange` / `gestureend`), zooming about `x`, `y`. |
-| `wheel(e, x, y, now)` | A wheel event (`WheelInput`): with Ctrl (a trackpad pinch) zooms at the pointer, a mouse wheel zooms at the pointer, a trackpad scroll pans, with Alt orbits. Returns the `WheelAction` taken (`'ignored'` when another pinch source drives). |
+| `wheel(e, x, y, now, motion?)` | A wheel event (`WheelInput`): with Ctrl (a trackpad pinch) zooms at the pointer, a mouse wheel zooms at the pointer, a trackpad scroll pans, with Alt orbits. Optional `motion` converts trackpad pan and orbit deltas from CSS pixels to rig units. Returns the `WheelAction` taken (`'ignored'` when another pinch source drives). |
 | `hoverAt(x, y, pressed?)`, `leave(x, y, mx, my)`, `hoverEnd()` | The mouse, for edge scrolling: where it is (a button down pauses scrolling), that it left the page last moving `mx`, `my` (keep scrolling that way, see `exitDirection`), that it is gone. |
 | `holdPan(source, x, y)` | A held pan from one source (`'keys'`, `'stick'`, …): a direction in screen axes, 1 long at full push. Sources add up; `0, 0` releases one. |
 | `holdZoom(dir)` | Held zoom about the centre: 1 in, −1 out, 0 stop. |
@@ -193,7 +193,7 @@ Rules:
 | Option | Meaning |
 |--------|---------|
 | `window` | Where page-wide listeners go (required): usually `window`. |
-| `toScreen(clientX, clientY)` | Client position to the rig's screen coordinates. Default: relative to the element's bounding box, scaled from its CSS size to the rig's `width` and `height`. |
+| `toScreen(clientX, clientY)` | Convert client positions and trackpad pan and orbit deltas to the rig's screen coordinates. Default: relative to the element's bounding box, scaled from its CSS size to the rig's `width` and `height`. |
 | `middleDrag` | Whether middle-button drags drive the camera (default true). A game that sends the mouse to `GestureRecognizer` (a mobile layout) must leave `button === 1` out of it. |
 | `now()` | Seconds (default `performance.now() / 1000`). |
 | `wheelAt(e)` | Where a wheel event acts on the camera: the screen position to zoom about, or `null` to leave it to the page (over a panel, a dialog open). Default: events targeting the element (or inside it, when it has `contains`), at `toScreen` of the event's position. |

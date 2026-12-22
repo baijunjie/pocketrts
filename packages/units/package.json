@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/units",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Unit references, selection and control groups for RTS games: slot and UID checks that survive slot reuse, replace / add / toggle selection, and recalled groups that keep their member order",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",

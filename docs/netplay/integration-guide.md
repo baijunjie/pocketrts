@@ -89,6 +89,7 @@ function schedule(session: RoomSession, ch: Channel, originalIds: number[], game
     authorize: (id, data) => game.mayIssue(id, data),
     dropCommands: id => game.takeover(id),
     returnCommands: id => game.giveBack(id),
+    mayReturn: id => !game.excluded.has(id),
     snapshot: game.snapshot, // optional
   }, {
     send: (to, msg) => ch.send(to, msg),
@@ -108,6 +109,8 @@ function schedule(session: RoomSession, ch: Channel, originalIds: number[], game
   return ls;
 }
 ```
+
+An ordinary drop allows recovery. For a permanent exclusion, keep the same exclusion list on each potential host. The host checks `mayReturn` when recovery begins and again before restoring control. A refusal ends the attempt with `unavailable`.
 
 3. Initially call `ls.ready()` after loading. Keep calling `ls.update()` during elections too. The old host must stop if its lease expires, even when playing alone. A member waits for the service to name the successor. Never elect a local replacement on a timer. A peer that loses signaling closes and needs a fresh connection. If every private socket disappears, the service forgets the match.
 4. On involuntary disconnection, stop issuing commands, preserve the world if possible and record its **next slot**. `ls.slot` counts slots already taken. With a worker, flush and await all outstanding steps first or take the slot from the worker itself. Preserve paused steps as well. Discard unsent input and any queued messages from the old session. If state is uncertain, request a full snapshot.

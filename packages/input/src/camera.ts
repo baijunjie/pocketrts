@@ -413,7 +413,7 @@ export class CameraController {
    * - a mouse wheel (see `WheelClassifier`): zoom about `x`, `y`;
    * - a trackpad's two-finger scroll: pan like scrolling a page, or with Alt orbit as dragging the fingers would.
    */
-  wheel(e: WheelInput, x: number, y: number, now: number): WheelAction {
+  wheel(e: WheelInput, x: number, y: number, now: number, motion?: (dx: number, dy: number) => Point): WheelAction {
     const { dx, dy } = wheelPixels(e, this.rig.height);
     if (e.ctrlKey) {
       if (this.touchPinch || this.gesture || this.fingersDown()) return 'ignored';
@@ -424,12 +424,14 @@ export class CameraController {
       this.zoomAt(x, y, Math.exp(-dy * this.o.wheelZoomRate));
       return 'zoom';
     }
+    // Only trackpad motion needs conversion from CSS pixels to rig units.
+    const delta = motion ? motion(dx, dy) : { x: dx, y: dy };
     if (e.altKey) {
       // The deltas run against the fingers (natural scrolling): orbit as the fingers moved
-      this.orbit(-dx, -dy);
+      this.orbit(-delta.x, -delta.y);
       return 'orbit';
     }
-    this.pan(dx, dy);
+    this.pan(delta.x, delta.y);
     return 'pan';
   }
 

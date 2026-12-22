@@ -26,6 +26,8 @@ An optional **filter** `(slot) => boolean` is the game's own rule on top of bein
 | `liveSlots(units, refs, filter?)`, `liveUids(units, refs, filter?)` | The references that are live and accepted by the filter, as slots or as their remembered UIDs, in remembered order. `refs` is not changed. |
 | `pruneUnits(units, refs, filter?, dropped?)` | Removes the references that are not live or that the filter rejects, in place: the same `slots` and `uids` arrays are kept and shortened, and the rest keep their order. `dropped` is called with each removed slot, in order. Returns whether anything was removed. Allocates nothing. |
 
+If `filter` or `dropped` throws during `pruneUnits`, the error propagates. Earlier removals stand. The reference being processed and all later references remain in order, with each slot still paired with its UID.
+
 ## Selection
 
 `new UnitSelection(units, filter?)` holds one player's selection and control groups. The slot range is fixed at construction to `units.uid.length`: slots added to plain arrays afterwards get no `marks`.

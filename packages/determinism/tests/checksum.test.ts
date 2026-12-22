@@ -149,3 +149,15 @@ describe('StateHasher.fields', () => {
     expect(h1.digest()).toBe(h2.digest());
   });
 });
+
+it('rejects DataView rather than treating it as an empty typed array', () => {
+  expect(() => sum(new DataView(new ArrayBuffer(4)))).toThrow(TypeError);
+});
+
+it('applies constructor property rules at the root unless overridden', () => {
+  const seen: string[] = [];
+  const h = new StateHasher({ property: key => { seen.push(key); return false; } });
+  h.fields({ a: { b: 1 } });
+  h.fields({ c: { d: 2 } }, { property: () => true });
+  expect(seen).toEqual(['a', 'b']);
+});

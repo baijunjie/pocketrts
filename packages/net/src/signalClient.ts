@@ -114,7 +114,7 @@ export class SignalClient {
   private rehost: HostOptions | null = null;
   private roomState: { players: number; state: RoomState; seats?: number } | null = null;
   private waitOpen: { resolve: () => void; reject: (e: Error) => void }[] = [];
-  private pending: { kind: 'host' | 'join'; resolve: (v: { room: string; peer: string; code: string }) => void; reject: (e: Error) => void } | null = null;
+  private pending: { kind: 'host' | 'join'; initial: boolean; resolve: (v: { room: string; peer: string; code: string }) => void; reject: (e: Error) => void } | null = null;
 
   private readonly url: string;
   private readonly getSignalTicket: NetConfig['getSignalTicket'];
@@ -156,7 +156,7 @@ export class SignalClient {
   }
 
   /** Host a room (or register another one instead); resolves with the room id and room code. */
-  async host(opts: HostOptions): Promise<{ room: string; code: string }> {
+  async host(opts: HostOptions, retryOnDisconnect = true): Promise<{ room: string; code: string }> {
     return this.timed(async live => {
       // Checked before connecting or remembering the room: the service would refuse it every time
       if (!this.versionOk || !validHostText(opts)) throw new RefusedError('text');
@@ -164,16 +164,19 @@ export class SignalClient {
       live();
       // Checked before remembering the room, so a size the service would refuse is never registered again on reconnect
       if (!validRoomSize(opts.max, this.limits)) throw new RefusedError('limits');
-      this.hosting = opts;
+      const registration = this.hosting = { ...opts };
       this.roomState = null;
       try {
-        const r = await this.request('host', { t: 'host', ...opts });
+        const r = await this.request('host', { t: 'host', ...opts }, !retryOnDisconnect);
         return { room: r.room, code: r.code };
       } catch (e) {
-        // An explicit refusal (such as too many rooms on the network): stop registering it. Keep it on
-        // disconnect or timeout, so the client registers it again when it reconnects
+        // Only an existing room should survive a transient registration failure.
         const transient = e instanceof RefusedError && (e.reason === 'disconnected' || e.reason === 'timeout');
-        if (!transient && this.hosting === opts) this.hosting = null;
+        if (this.hosting === registration && (!transient || !retryOnDisconnect)) {
+          this.hosting = null;
+          // A timed-out host request may already have registered on this socket.
+          if (transient) this.disconnect();
+        }
         throw e;
       }
     });
@@ -268,11 +271,19 @@ export class SignalClient {
     for (const w of this.waitOpen.splice(0)) w.reject(new Error('closed'));
   }
 
-  private request(kind: 'host' | 'join', msg: ClientMsg): Promise<{ room: string; peer: string; code: string }> {
+  private request(kind: 'host' | 'join', msg: ClientMsg, initial = false): Promise<{ room: string; peer: string; code: string }> {
     this.pending?.reject(new Error('superseded'));
+    if (this.pending && (this.pending.initial || initial)) {
+      // A superseded registration can still succeed. The socket owns that listing.
+      this.pending = null;
+      if (kind === 'join') this.hosting = null;
+      this.disconnect();
+      if (this.opts.reconnect === false && !this.closed) this.open();
+    }
     return new Promise((resolve, reject) => {
-      this.pending = { kind, resolve, reject };
-      this.send(msg);
+      const request = this.pending = { kind, initial, resolve, reject };
+      if (this.connected) this.send(msg);
+      else void this.ready().then(() => { if (this.pending === request) this.send(msg); }, reject);
     });
   }
 
@@ -331,7 +342,7 @@ export class SignalClient {
         if (st) this.send({ t: 'update', ...st });
       }
     };
-    s.onmessage = text => this.receive(text);
+    s.onmessage = text => { if (this.sock === s) this.receive(text); };
     s.onclose = code => {
       if (this.sock !== s) return;
       this.sock = null;
@@ -438,6 +449,15 @@ export class SignalClient {
     this.onStatus?.(v);
   }
 
+  private disconnect(): void {
+    const s = this.sock;
+    if (!s) return;
+    const cb = s.onclose;
+    s.onclose = null;
+    s.close();
+    cb?.();
+  }
+
   private startPing(): void {
     this.stopPing();
     this.pingTimer = setInterval(() => {
@@ -445,12 +465,7 @@ export class SignalClient {
       if (this.pongTimer === undefined) {
         this.pongTimer = setTimeout(() => {
           // No answer for too long: treat it as a disconnect and reconnect
-          const s = this.sock;
-          if (!s) return;
-          const cb = s.onclose;
-          s.onclose = null;
-          s.close();
-          cb?.();
+          this.disconnect();
         }, PONG_WAIT_MS);
       }
     }, PING_MS);

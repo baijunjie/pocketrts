@@ -55,6 +55,7 @@ export class Hasher {
    */
   typed(a: ArrayBufferView, n?: number): void {
     const arr = a as unknown as ArrayLike<number> & ArrayBufferView;
+    if (arr.length === undefined) throw new TypeError('expected a typed array');
     if (n === undefined || n > arr.length) n = arr.length;
     this.word(0x7e000000 | n);
     if (arr instanceof Float32Array) {
@@ -166,7 +167,7 @@ export class StateHasher extends Hasher {
    * count automatically. Field values are hashed at depth 0.
    */
   fields(root: object, options: FieldOptions = {}): void {
-    const { omit, length, property } = options;
+    const { omit, length, property = this.property } = options;
     const o = root as Record<string, unknown>;
     for (const k of Object.keys(o)) {
       if (omit && (typeof omit === 'function' ? omit(k) : omit.has(k))) continue;

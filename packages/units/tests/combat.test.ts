@@ -9,6 +9,13 @@ const origin = { x: 0, y: 0 };
 const a = { id: 3, x: 3, y: 4 }, b = { id: 1, x: 4, y: -3 };
 
 describe('queries', () => {
+  it('accepts decimal coordinates on a zero-width ray without widening it to nearby directions', () => {
+    const reach = { max: 5, arc: { facing: { x: 1, y: 3 }, cosine: 1 } };
+    expect(inReach(origin, { x: 0.1, y: 0.3 }, reach)).toBe(true);
+    expect(inReach(origin, { x: -0.1, y: -0.3 }, reach)).toBe(false);
+    expect(inReach(origin, { x: 0.1, y: 0.300000001 }, reach)).toBe(false);
+  });
+
   it('combines inclusive surface range and center arcs, including a rear blind spot', () => {
     const reach = { min: 2, max: 5, arc: { facing: { x: 2, y: 0 }, cosine: 0.6 } };
     expect(inReach(origin, a, reach)).toBe(true);

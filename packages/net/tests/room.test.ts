@@ -59,6 +59,33 @@ async function threeRoom() {
 }
 
 describe('creating and joining', () => {
+  it.each(['B', 'C'])('delivers direct messages in order when joined reaches %s last', async slow => {
+    const a = await settle(createRoom(deps('A'), { name: 'room', hostName: 'A', max: 4 }));
+    const b = await settle(joinRoom(deps('B'), { code: a.code! }, 'B'));
+    const lb = record(b);
+    net.delay = (from, to, text) => from === 'A' && to === slow && JSON.parse(text).t === 'joined' ? 200 : 1;
+    b.onMember = (id, joined) => {
+      if (joined) for (const n of [1, 2]) b.send(id, n);
+    };
+    const lc = await settle(joinRoom(deps('C'), { code: a.code! }, 'C').then(c => {
+      const log = record(c);
+      for (const n of [3, 4]) c.send('all', n);
+      return log;
+    }));
+    await tick(500);
+    expect(lc.msgs).toEqual([[1, 1], [1, 2]]);
+    expect(lb.msgs).toEqual([[2, 3], [2, 4]]);
+  });
+
+  it('does not migrate after leaving from the member callback', async () => {
+    const { a, b, lb } = await threeRoom();
+    b.onMember = (id, joined) => { if (id === 0 && !joined) b.leave(); };
+    a.leave();
+    await tick(1000);
+    expect(lb.closed).toEqual(['left']);
+    expect(lb.hosts).toEqual([]);
+  });
+
   it('the creator is member 0 and host, and gets a room code', async () => {
     const a = await settle(createRoom(deps('A'), { name: 'room', hostName: 'A', max: 4 }));
     expect(a.self).toBe(0);
@@ -786,6 +813,32 @@ describe('retrying a failed registration', () => {
 });
 
 describe('reasons for a failed create', () => {
+  it.each(['disconnected', 'timeout'])('withdraws a failed registration on %s and keeps the client usable', async reason => {
+    const d = deps('A');
+    const apply = server.apply.bind(server);
+    let first = true;
+    server.apply = effects => {
+      for (const e of effects) {
+        if (first && 'msg' in e && e.msg.t === 'hosted') {
+          first = false;
+          if (reason === 'disconnected') server.sockets.get(e.to)?.kill();
+        } else apply([e]);
+      }
+    };
+    const opts = { name: 'room', hostName: 'A', max: 4 };
+    await expect(settle(createRoom(d, opts))).rejects.toMatchObject({ reason });
+    await tick(3000);
+    const watcher = deps('watch').signal;
+    watcher.watch();
+    await tick();
+    expect(watcher.rooms).toHaveLength(0);
+    expect(d.signal.rehosting).toBe(false);
+    const retry = await settle(createRoom(d, opts));
+    expect(retry.code).toBeTruthy();
+    retry.leave();
+    watcher.close();
+  });
+
   it('a refused create rejects with the refusal reason as a JoinError', async () => {
     for (let i = 0; i < 8; i++) await settle(createRoom(deps(`H${i}`), { name: `r${i}`, hostName: 'h', max: 4 }));
     const e = await settle(createRoom(deps('X'), { name: 'x', hostName: 'x', max: 4 })).catch(x => x);
@@ -1526,4 +1579,106 @@ describe('members going back to the room before the host', () => {
     for (const s of [a, b]) expect([...s.members.keys()]).toEqual([0, 1]);
     expect(lc.closed).toEqual(['link']);
   });
+});
+
+it('limits early app data to the joining link without closing the lobby', async () => {
+  const a = await settle(createRoom(deps('A'), { name: 'room', hostName: 'A', max: 4 }));
+  const b = await settle(joinRoom(deps('B'), { code: a.code! }, 'B'));
+  const lb = record(b);
+  net.delay = (from, to, text) => from === 'A' && to === 'B' && JSON.parse(text).t === 'joined' ? 200 : 1;
+  await settle(joinRoom(deps('C'), { code: a.code! }, 'C').then(c => {
+    for (let i = 0; i < 65; i++) c.send(b.self, i);
+  }));
+  await tick(500);
+  expect(lb.closed).toEqual([]);
+  expect(lb.msgs).toEqual([]);
+  expect([...a.members.keys()]).toEqual([0, 1]);
+  expect([...b.members.keys()]).toEqual([0, 1]);
+});
+
+it('waits for local open when the host admits a peer first', async () => {
+  const a = await settle(createRoom(deps('A'), { name: 'room', hostName: 'A', max: 4 }));
+  const b = await settle(joinRoom(deps('B'), { code: a.code! }, 'B'));
+  net.openDelay = 100;
+  b.onMember = (id, joined) => { if (joined) b.send(id, 'hello'); };
+  const log = await settle(joinRoom(deps('C'), { code: a.code! }, 'C').then(record));
+  await tick(500);
+  expect(log.closed).toEqual([]);
+  expect(log.msgs).toEqual([[1, 'hello']]);
+});
+
+it('preserves early data when a goodbye also precedes the admission notice', async () => {
+  const a = await settle(createRoom(deps('A'), { name: 'room', hostName: 'A', max: 4 }));
+  const b = await settle(joinRoom(deps('B'), { code: a.code! }, 'B'));
+  const log = record(b);
+  net.delay = (from, to) => from === 'A' && to === 'B' ? 200 : 1;
+  await settle(joinRoom(deps('C'), { code: a.code! }, 'C').then(c => {
+    c.send(b.self, 'hello');
+    c.leave();
+  }));
+  await tick(600);
+  expect(log.members).toEqual([[2, true], [2, false]]);
+  expect(log.msgs).toEqual([[2, 'hello']]);
+});
+
+it('withdraws an initial registration superseded by a join on the same client', async () => {
+  const d = deps('A');
+  await tick();
+  const create = createRoom(d, { name: 'room', hostName: 'A', max: 4 });
+  const join = d.signal.join({ code: 'ZZZZZZ' });
+  const result = await settle(Promise.allSettled([create, join]));
+  expect(result).toMatchObject([{ reason: { reason: 'closed' } }, { reason: { reason: 'no-room' } }]);
+  const watcher = deps('watch').signal;
+  watcher.watch();
+  await tick(2000);
+  expect(watcher.rooms).toHaveLength(0);
+});
+
+it('retains an admitted peer across host migration before its local open event', async () => {
+  const a = await settle(createRoom(deps('A'), { name: 'room', hostName: 'A', max: 4 }));
+  const b = await settle(joinRoom(deps('B'), { code: a.code! }, 'B'));
+  net.openDelay = 100;
+  const c = await settle(joinRoom(deps('C'), { code: a.code! }, 'C'));
+  a.leave();
+  await tick(500);
+  expect(b.host).toBe(1);
+  expect(c.host).toBe(1);
+  for (const peer of [b, c]) expect([...peer.members.keys()].sort()).toEqual([1, 2]);
+});
+
+it.each(['host', 'join'])('isolates a new registration from a pending %s and remembers it on disconnect', async previous => {
+  const d = deps('A');
+  const opts = { name: 'room', hostName: 'A', max: 4 };
+  await tick();
+  const first = previous === 'host' ? createRoom(d, opts) : d.signal.join({ code: 'ZZZZZZ' });
+  const second = createRoom(d, opts);
+  const result = await settle(Promise.allSettled([first, second]));
+  expect(result.map(r => r.status)).toEqual(['rejected', 'fulfilled']);
+  expect(d.signal.rehosting).toBe(true);
+  for (const s of server.sockets.values()) s.kill();
+  const watcher = deps('watch').signal;
+  watcher.watch();
+  await tick(2000);
+  expect(watcher.rooms).toHaveLength(1);
+});
+
+it('starts the heartbeat grace period at admission after a slow handshake', async () => {
+  const a = await settle(createRoom(deps('A'), { name: 'room', hostName: 'A', max: 4 }));
+  const d = deps('B');
+  const links = d.links;
+  d.links = initiator => {
+    const link = links(initiator);
+    if (!initiator) {
+      const signal = link.signal.bind(link);
+      link.signal = data => { setTimeout(() => signal(data), 5300); };
+    }
+    return link;
+  };
+  const b = await settle(joinRoom(d, { code: a.code! }, 'B'));
+  net.openDelay = 1000;
+  const c = await settle(joinRoom(deps('C'), { code: a.code! }, 'C'));
+  const log = record(c);
+  await tick(2000);
+  expect(log.closed).toEqual([]);
+  expect([...b.members.keys()]).toEqual([0, 1, 2]);
 });

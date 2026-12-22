@@ -40,6 +40,48 @@ function setup(rotate = true, cssWidth = 800, cssHeight = 600, extra: Partial<Br
 const mouse = { pointerType: 'mouse', pointerId: 1, buttons: 0, button: 0 };
 
 describe('attachCamera', () => {
+  it('keeps trackpad scrolling under pointer lock with a fixed virtual cursor', () => {
+    const { win, el, rig } = setup(true, 400, 300, { toScreen: () => ({ x: 100, y: 200 }) });
+    fireOn(win, el, 'wheel', { clientX: 200, clientY: 150, deltaX: 20, deltaY: 0, deltaMode: 0 });
+    expect(rig.x).toBeCloseTo(5040);
+  });
+
+  it('supports a client-to-screen mapper that reuses its output object', () => {
+    const scratch = { x: 0, y: 0 };
+    const { win, el, rig } = setup(true, 400, 300, {
+      toScreen: (x, y) => Object.assign(scratch, { x: x * 3, y: y * 3 }),
+    });
+    fireOn(win, el, 'wheel', { clientX: 200, clientY: 150, deltaX: 20, deltaY: 0, deltaMode: 0 });
+    expect(rig.x).toBeCloseTo(5060);
+  });
+
+  it('maps trackpad motion to the same units as a drag without scaling zoom', () => {
+    const { win, el, rig } = setup(true, 400, 300);
+    const move = { clientX: 300, clientY: 200, deltaX: 100, deltaY: 0, deltaMode: 0 };
+    fireOn(win, el, 'wheel', move);
+    expect(rig.x).toBeCloseTo(5200);
+    fireOn(win, el, 'wheel', { ...move, altKey: true });
+    const other = setup(true, 400, 300);
+    fire(other.el, 'pointerdown', { ...mouse, ...move, button: 1, buttons: 4 });
+    fire(other.el, 'pointermove', { ...mouse, ...move, buttons: 4, clientX: 200 });
+    expect(rig.yaw).toBeCloseTo(other.rig.yaw!);
+    const normal = setup();
+    for (const view of [{ win, el }, normal]) {
+      fireOn(view.win, view.el, 'wheel', { ...move, ctrlKey: true, deltaY: -10 });
+    }
+    expect(rig.zoom).toBeCloseTo(normal.rig.zoom);
+  });
+
+  it('ends hover and Safari pinch on detach', () => {
+    const { win, el, rig, cam, detach } = setup();
+    fire(win, 'pointermove', { ...mouse, clientX: 899, clientY: 350 });
+    fireOn(win, el, 'gesturestart');
+    detach();
+    cam.update(1);
+    expect(rig.x).toBe(5000);
+    expect(cam.wheel({ deltaX: 0, deltaY: 1, deltaMode: 0, ctrlKey: true }, 0, 0, 0)).toBe('pinch');
+  });
+
   it('zooms at the pointer for wheels over the view and keeps Ctrl+wheel from zooming the page elsewhere', () => {
     const { win, el, rig } = setup();
     const g = rig.toWorld(300, 100);

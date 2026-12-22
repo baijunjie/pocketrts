@@ -1,0 +1,18 @@
+# Package release notes
+
+## December 2026 reliability fixes
+
+Upgrade all peers of a match together. Pin the same simulation dependencies for replay playback and recheck saved games and reference runs before upgrading. This release keeps the existing entry points and wire formats. Simulation results can change.
+
+| Package | Version | What to check when upgrading |
+|---|---|---|
+| `@pocketrts/determinism` | 0.3.0 | Mulberry32 now wraps its state on every draw. Long runs can diverge from older builds after roughly 4.9 million draws. The default property hook also applies to root fields, DataView is rejected as a typed array and float32 NaN has one encoding. Check custom state checksums and command fixtures. |
+| `@pocketrts/grid` | 0.17.0 | Rebuilt with the new deterministic operations. Off-map goals stay on the requested edge, including individual column goals. Orders ignore missing and duplicate slots. A nearer free cell in a later square ring can win. Formation fitting checks each candidate once while preserving class and distance priorities. |
+| `@pocketrts/units` | 0.3.0 | A zero-width firing arc tolerates roundoff on collinear decimal coordinates. A throwing selection filter preserves the unvisited tail without duplicating units. |
+| `@pocketrts/lockstep` | 0.4.0 | A brief lease gap keeps player input and progress. Recovery requests that require an unavailable host fail explicitly. Supply the same optional `mayReturn(id)` policy on every candidate host to enforce exclusions. Dropping a player alone still allows recovery. |
+| `@pocketrts/net` | 0.8.0 | Failed initial registrations no longer reappear on reconnect. Joins preserve early messages across links and count admitted members immediately in elections. Each link buffers up to 64 messages per direction during admission. |
+| `@pocketrts/input` | 0.7.0 | Trackpad motion follows rig scaling. Detach releases hover and pinch state. Minimap input and drawing use the canvas content box, and fog rejects out-of-world markers and hits. |
+| `@pocketrts/sync` | 0.2.1 | Uncloneable calls reject without blocking stepping. A frame send failure ends the session. Fallback failures settle pending calls. Snapshot values and list entries survive delayed delivery. |
+| `@pocketrts/measure` | 0.2.1 | A synchronous job serialization failure rejects its own run. A worker failure still closes the pool and keeps the cause for diagnostics. Rebuild the worker to receive its error stack. |
+| `@pocketrts/audio` | 0.2.1 | Loop and music fades start at the current level even after long periods of steady playback. |
+| `@pocketrts/three` | 0.3.1 | Scene raycasts skip the batch mesh. Pick units using game positions. Previous levels are truncated toward zero and clamped to the available range. NaN counts as zero. |

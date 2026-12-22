@@ -38,8 +38,8 @@ export function lineReach(ax: number, ay: number, bx: number, by: number, cellSi
 export function nearestCell(w: number, h: number, cell: number, maxR: number, ok: (c: number) => boolean): number {
   if (ok(cell)) return cell;
   const cx = cell % w, cy = (cell / w) | 0;
-  for (let r = 1; r <= maxR; r++) {
-    let best = -1, bestD = 1e9;
+  let best = cell, bestD = Infinity;
+  for (let r = 1; r <= maxR && r * r < bestD; r++) {
     for (let dy = -r; dy <= r; dy++) {
       for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
@@ -54,9 +54,8 @@ export function nearestCell(w: number, h: number, cell: number, maxR: number, ok
         }
       }
     }
-    if (best >= 0) return best;
   }
-  return cell;
+  return best;
 }
 
 /**

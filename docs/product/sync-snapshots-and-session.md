@@ -90,6 +90,7 @@ A `RecordQueue` of fixed-size numeric records (visual effects, …), declared un
 `new SnapshotWriter(schema, state)` is the authority's end; `new SnapshotReplica(schema, state)` is the replica's.
 
 - `writer.write()` returns `{ snapshot, transfer }`: post the snapshot with `transfer` as its transfer list. Each snapshot copies the data it sends into new buffers that the authority keeps none of, so the authority's own arrays stay in place and it keeps writing them while the snapshot is in flight.
+- Values and encoded list items are structured clones captured by `write()`. Subsequent edits to the authority’s nested fields leave a snapshot awaiting delivery unchanged.
 - Deltas are taken against what was last sent, not against what the replica holds: synced fields on the replica are read-only, and a change the game makes to one on the replica stays until the authority sends that element, value or item again. Draining the replica's events and record queues is expected.
 - A snapshot with nothing changed carries no data.
 
@@ -112,9 +113,10 @@ The transfer list is `buf` and the buffers of `arrays` and `queues`.
 
 ### Snapshot sequence
 
-- The first snapshot (`seq` 0) is full and carries the **layout**: field names in declaration order (arrays, values, lists, events, queues), each array's kind and length, each record queue's kind and stride (`layoutOf(schema, state)` returns it). Later snapshots carry no layout.
+- The first snapshot (`seq` 0) is full and carries the **layout**: field names in declaration order (arrays, values, lists, events, queues), each array's kind and length, each record queue's kind and stride (`layoutOf(schema, state)` returns it). Layout entries must match individually, including any newlines in field names. Later snapshots carry no layout.
 - `replica.apply(snapshot)` throws, applying nothing, when a full snapshot has no layout or a layout that differs from the replica's own, when the first snapshot it gets is not full, or when a snapshot does not follow the last one applied (a gap or a repeat).
-- A full snapshot is accepted at any time and restarts the sequence. `writer.reset()` makes the next snapshot full (for a new replica); queued events and records stay queued.
+- A full snapshot is accepted at any time and restarts the sequence. `writer.reset()` makes the next snapshot full. It preserves events and records still queued.
+- If a standalone `writer.write()` throws, call `writer.reset()` before retrying. A failed write can advance the sequence and comparison state. Events and records already taken remain consumed, even after a reset. In a session a failed write ends the session.
 - `writer.seq` is the `seq` the next snapshot will carry; `replica.seq` is the last one applied, -1 before the first.
 - `every` refreshes count on `seq`: a field with `every: n` is compared at `seq` 0, `n`, `2n`, …; after a reset the count starts again.
 
@@ -160,7 +162,7 @@ On the host:
 
 ### SimClient
 
-`new SimClient({ transport, opts, schema, replica, commands, tickTime, fallback? })` posts the setup request first and then calls `replica()` to build the replica state, so both ends build at the same time. If `replica()` throws, the transport is terminated and the constructor throws that error.
+`new SimClient({ transport, opts, schema, replica, commands, tickTime, fallback? })` posts the setup request first and then calls `replica()` to build the replica state, so both ends build at the same time. If posting the setup request or constructing the replica throws, the client terminates the transport and the constructor rethrows that error.
 
 | Member | Behaviour |
 |--------|-----------|
@@ -196,12 +198,15 @@ With `flush(true)` the frames after one that did not advance are dropped: their 
 
 | Case | Outcome |
 |------|---------|
-| The transport reports `onerror` before `ready` (typically a worker script that did not load), with a `fallback` | The client terminates it and switches to `fallback()`, once, sending the setup request and every request posted since again, in order. `fellBack` becomes true, requests stay in flight, and the session goes on. |
-| The same, without a fallback or with the fallback already used | An `init` failure with reason `transport`. |
+| The transport reports `onerror` before `ready` (typically a worker script that did not load), with a `fallback` | The client tries `fallback()` once. On switching, `fellBack` becomes true and the client resends the setup and outstanding requests in order, including the current request if `onerror` fired inside `postMessage`. The requests remain in flight. |
+| Creating the fallback or replaying requests fails | An `init` failure with reason `transport`. |
+| The transport reports `onerror` before `ready` without a fallback or after switching once | An `init` failure with reason `transport`. |
 | `create` throws | An `init` failure with reason `simulation`; the fallback is not tried, since the same code would fail again. |
 | A failure from the host after `ready`: `step` or `checksum` throws, a snapshot write throws, a reply cannot be posted | A `run` failure with reason `simulation`. |
 | The transport reports `onerror` after `ready` | A `run` failure with reason `transport`; the fallback is not tried. |
 | A snapshot the replica cannot apply | A failure with reason `replica`. |
-| A call that throws or returns something that cannot be posted | Only that call rejects; the session goes on. |
+| Posting a frame batch throws | A `transport` failure ends the session because the command source has already handed out those slots. |
+| Posting a named request throws, for example because its argument cannot be cloned | Only that call rejects. It leaves no request in flight and does not block stepping. |
+| A call handler throws or returns something that cannot be posted | Only that call rejects. The session continues. |
 
 When a session fails: the in-flight wait ends (`busy` becomes false), unflushed frames are discarded, pending calls reject with the `SimFailure`, `ready` rejects with it if not ready yet, the transport is terminated, `step` returns false from then on, and `onFailure` is called once. Later messages and transport errors are ignored.

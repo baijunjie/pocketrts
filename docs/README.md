@@ -64,3 +64,4 @@
 ## Publishing
 
 - [publishing.md](publishing.md) — publishing the ten public packages to npm by hand with `pnpm publish:packages` and `BJJ_NPM_TOKEN`: what the script checks, dependency order (`determinism` before `grid`), new versions, and why there is no project `.npmrc`.
+- [release-notes.md](release-notes.md) — package versions, changes to simulation results and upgrade guidance for games and replays.

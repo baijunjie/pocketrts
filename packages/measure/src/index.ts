@@ -38,7 +38,8 @@ export function serveBatches<J, S, T>(scenario: Scenario<J, S, T>): void {
     try {
       process.send!({ requestId, samples: runBatch(scenario, batch) });
     } catch (error) {
-      process.send!({ requestId, error: String(error) });
+      const cause = error instanceof Error ? { name: error.name, message: error.message, stack: error.stack } : undefined;
+      process.send!({ requestId, error: String(error), cause });
     }
   });
 }

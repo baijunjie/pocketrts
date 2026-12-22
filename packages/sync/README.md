@@ -40,8 +40,8 @@ ES module, TypeScript types included.
 | Export | Role |
 |--------|------|
 | `defineSync(spec)`, `SyncSpec`, `SyncSchema` | Declare the synced fields. |
-| `SnapshotWriter(schema, state)` | The authority's end. `write()` returns `{ snapshot, transfer }`: post the snapshot with `transfer` as the transfer list. `seq` is the next snapshot's number; `reset()` makes the next one full (for a new replica). |
-| `SnapshotReplica(schema, state)` | The replica's end. `apply(snapshot)` applies a snapshot in sequence, and throws on a layout mismatch, a first snapshot that is not full, or a gap. `seq` is the last one applied. |
+| `SnapshotWriter(schema, state)` | The authority's end. `write()` captures independent copies of changed values and encoded list items and returns `{ snapshot, transfer }`: post the snapshot with `transfer` as the transfer list. `seq` is the next snapshot's number; `reset()` makes the next snapshot full for a new replica or a retry after a failed write. Events and records already taken remain consumed. |
+| `SnapshotReplica(schema, state)` | The replica's end. `apply(snapshot)` applies a snapshot in sequence, and throws on a layout mismatch, a first snapshot that is not full, or a gap. `seq` is the last number applied, initially −1. |
 | `Snapshot`, `layoutOf(schema, state)` | The snapshot format, and the layout a full snapshot carries. |
 | `RecordQueue(data, stride)` | Fixed-size numeric records: `push(values)` or `add()` (the offset to fill, -1 when full), `records()`, `take()`, `append(src)`, `clear()`, `count`, `capacity`, `full`. |
 | `SimRules` | What the game supplies to a session: `create(opts)`, `state(game)`, `step(game, cmds)` (run the commands, then advance one tick; false when paused), optional `checksum(game)` and named `calls`. |
@@ -66,7 +66,7 @@ ES module, TypeScript types included.
 | `checkpoint(label)` | Take a checksum after the frame the last `step` added (nothing if it added none); it comes back through `onChecksum(label, value)`. |
 | `flush(stopOnPause)` | Post the batch. With `stopOnPause`, frames after one that did not advance are dropped (single player, paused by a command): their commands and checkpoints are lost and their frame numbers are asked for again, so a single-player source should hand out commands only in the first frame of a batch, as a paused game steps with `skipEmpty`. Without it, every frame runs its commands even while paused (a lockstep match, where every peer runs every slot). |
 | `alpha(acc)` | The render interpolation factor for the main loop's leftover time `acc` (in `tickTime` units). Frames stepped but not applied yet count as time ahead, so while a request is in flight the replica is drawn at 1 instead of jumping back. |
-| `call(name, arg?)` | A named request (`SimRules.calls`): resolves with its result once its snapshot is applied, rejects with its error, or when the session ends. |
+| `call(name, arg?)` | A named request (`SimRules.calls`) resolves once its snapshot is applied. Failure to post the request rejects just that call. The call also rejects on a handler error or session termination. |
 | `tick`, `frame`, `simMs` | Ticks the authority advanced and frames it ran as of the last snapshot; average simulation time per tick of the last request that advanced. |
 | `onChecksum`, `onFailure` | Callbacks. `onFailure` is called once when the session fails. |
 | `failure`, `alive`, `fellBack` | The failure, if any; whether the session can still step; whether it switched to the fallback transport. |
@@ -74,9 +74,9 @@ ES module, TypeScript types included.
 
 Failures:
 
-- **Startup failure**: the transport fails (`onerror`) before the game is ready, typically a worker script that did not load. With a `fallback`, the client switches to it once and sends the setup request and every request since again; `fellBack` becomes true and `ready` resolves as usual. Without one, it is an `init` failure.
+- **Startup failure**: the transport fails (`onerror`) before the game is ready, typically a worker script that did not load. The client can switch to a `fallback` once and replay the requests in order. The session ends with an `init` transport failure if the fallback is unavailable, fails to start or fails to replay the requests.
 - **The game cannot be built**: `create` throws. An `init` failure with reason `simulation`; the fallback is not tried, since the same code would fail again.
-- **Failure mid-match**: `step` or a checksum throws, a reply cannot be posted, or the transport fails after ready. A `run` failure: the in-flight wait ends (`busy` becomes false), pending calls reject, `onFailure` is called, stepping stops and the transport is terminated.
+- **Failure mid-match**: `step` or a checksum throws, a batch of frames or a reply cannot be posted, or the transport fails after ready. A `run` failure: the in-flight wait ends (`busy` becomes false), pending calls reject, `onFailure` is called, stepping stops and the transport is terminated.
 - **A snapshot the replica cannot apply** (different schemas on the two ends): a failure with reason `replica`.
 
 `phase` is `init` for any failure before `ready` resolved and `run` after.

@@ -7,7 +7,7 @@ import * as THREE from 'three';
  * do not flicker between levels.
  */
 export function lodLevel(px: number, prev: number, thresholds: readonly number[], hysteresis = 0.12): number {
-  let level = Math.max(0, Math.min(prev, thresholds.length));
+  let level = Math.max(0, Math.min(Math.trunc(prev) || 0, thresholds.length));
   while (level < thresholds.length && px < thresholds[level] * (1 - hysteresis)) level++;
   while (level > 0 && px > thresholds[level - 1] * (1 + hysteresis)) level--;
   return level;

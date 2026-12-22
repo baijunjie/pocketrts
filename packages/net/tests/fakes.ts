@@ -126,7 +126,8 @@ class FakeLink implements Link {
           if (this.closed || p.closed) return;
           this.open = p.open = true;
           this.onopen?.();
-          p.onopen?.();
+          if (this.net.openDelay) setTimeout(() => !p.closed && p.onopen?.(), this.net.openDelay);
+          else p.onopen?.();
         });
       }
     });
@@ -134,9 +135,9 @@ class FakeLink implements Link {
   send(text: string): void {
     const p = this.peer;
     if (!this.open || !p || this.net.isCut(this.node) || this.net.isCut(p.node)) return;
-    later(() => {
+    setTimeout(() => {
       if (!p.closed) p.onmessage?.(text);
-    });
+    }, this.net.delay(this.node, p.node, text));
   }
   close(): void {
     if (this.closed) return;
@@ -158,6 +159,8 @@ class FakeLink implements Link {
 
 /** Fake direct-link network: block(a, b) keeps two devices from linking, cut(a) silently drops everything a device sends over its links (without closing them) */
 export class FakeNet {
+  openDelay = 0;
+  delay: (from: string, to: string, text: string) => number = () => 1;
   readonly links = new Map<number, FakeLink>();
   private readonly blocked = new Set<string>();
   private readonly cuts = new Set<string>();

@@ -103,6 +103,8 @@ language selection when the attribute is empty or absent.
 | `RoomDeps` | `{ signal: SignalClient, links: LinkFactory, version }`. The session owns `signal` and closes it when the room is left or an ordinary match starts. A resumable match retains the client until it ends. It sets the client's callbacks it uses; `onGameRefused` only once `createRoom` has registered the room or `joinRoom` has joined, so a lobby's own handler stays while either can still fail. |
 | `browserRoomDeps(config)` | `RoomDeps` for browsers: a new `SignalClient` over WebSocket, WebRTC links with `config.iceServers`, `config.version`. |
 | `RoomSession` | `self`, `host`, `members` (id → `{ name, rtt }`, ordered by id), `code` (`null` while the room has none), `max` (the room's member limit from `HostOptions.max`, the same on every member and after host changes); `send(to, msg)`; callbacks `onMessage`, `onMember`, `onHost`, `onClosed`, `onCode(code: string \| null)`, `onRegisterFailed`; `enterMatch()`, `backToRoom(signal)`, `setOccupancy(players, capacity)`, `drop(id)`, `setLinkTimeout(ms)`, `leave()`. |
+| `RoomSession.onMessage` | Deliver peer messages in link order. A link can hold up to 64 incoming application messages that arrive before the host's admission notice on another link. |
+| `RoomSession.onMember`, `RoomSession.send` | The host's admission notice counts the new member in elections immediately, even before the local link opens. Until `onopen`, the link queues up to 64 outgoing messages in order. Overflow in either direction counts as failure of that link alone. |
 | `JoinError` | `reason: JoinReason`; `member` names the unreachable member for `link`. |
 | `MAX_MSG_BYTES`, `HANDSHAKE_MS`, `JOIN_MS`, `PING_MS`, `PING_MISSES`, `PLAY_PING_MISSES`, `REGISTER_RETRY_MS` | Session limits and timings. |
 
@@ -191,7 +193,8 @@ The signaling client lives in `src/signalClient.ts`. The browser ticket provider
 
 | Name | Purpose |
 |------|---------|
-| `SignalClient(config, { socket, reconnect? })` | Connection to the game's lobby, with reconnects (1 s doubling to 10 s) and heartbeat. `watch()` / `unwatch()` with `onRooms` and `rooms`; `onStatus`, `connected`, `ready()`; `onRehostRefused` when its own re-registration after a reconnect is refused, and `rehostPending` while that re-registration awaits its answer; the game's `limits` and `onLimits`; `gameRefused` and `onGameRefused` when the service does not serve the game. `host()`, `join()`, `update()` and `signal()` are used by the room session. |
+| `SignalClient(config, { socket, reconnect? })` | Connection to the game's lobby, with reconnects (1 s doubling to 10 s) and heartbeat. `watch()` / `unwatch()` with `onRooms` and `rooms`; `onStatus`, `connected`, `ready()`; `onRehostRefused` when its own re-registration after a reconnect is refused, and `rehostPending` while that re-registration awaits its answer; the game's `limits` and `onLimits`; `gameRefused` and `onGameRefused` when the service does not serve the game. `join()`, `update()` and `signal()` are used by the room session. |
+| `SignalClient.host(opts, retryOnDisconnect?)` | Register a room. By default a disconnected or timed-out request is remembered for the next connection. `createRoom` disables this retry for the initial registration. |
 | `RefusedError` | `reason: SignalReason`, from `host()` or `join()`. |
 | `SignalClient.onTicketError` | Reports verification failure before opening a socket. |
 | `REQUEST_MS` | Base time limit for a host or join request. |

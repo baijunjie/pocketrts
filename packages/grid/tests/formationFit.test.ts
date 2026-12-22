@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { fitFormation, formationShape, lineFormation, type FormationUnit } from '../src/index.js';
 
 const GAP = 3;
+
+it('checks walk distance at most once per candidate when no spot fits', () => {
+  let calls = 0;
+  const at = { sx: Float32Array.of(0), sy: Float32Array.of(0) };
+  const fit = fitFormation(at, [pike], 0, 0, 1, 0, () => false, {
+    walk: () => { calls++; return Infinity; }, reach: 10, ring: 100, gather: 1,
+  });
+  expect(fit.left).toBe(1);
+  expect(calls).toBeLessThanOrEqual(21 * 21);
+});
 const cavalry: FormationUnit = { row: 0, radius: 9, speed: 3.2, kind: 0 };
 const pike: FormationUnit = { row: 1, radius: 6, speed: 1.6, kind: 1 };
 const sword: FormationUnit = { row: 1, radius: 6, speed: 1.6, kind: 2 };
@@ -280,4 +290,14 @@ describe('fitFormation', () => {
     expect(Array.from(a.sx)).toEqual(Array.from(b.sx));
     expect(Array.from(a.sy)).toEqual(Array.from(b.sy));
   });
+});
+
+it('avoids body queries for points that cannot beat a known fallback', () => {
+  let bodies = 0;
+  const at = { sx: Float32Array.of(0), sy: Float32Array.of(0) };
+  const fit = fitFormation(at, [pike], 0, 0, 1, 0, x => x !== 0, {
+    gap: GAP, body: () => { bodies++; return true; },
+  });
+  expect(fit.sx[0]).toBe(-15);
+  expect(bodies).toBe(1);
 });

@@ -40,15 +40,22 @@ export class ByteWriter {
 
   /** `v` rounded to float32, little-endian (4 bytes). */
   float(v: number): void {
-    this.f32.setFloat32(0, v, true);
+    if (Number.isNaN(v)) this.f32.setUint32(0, 0x7fc00000, true);
+    else this.f32.setFloat32(0, v, true);
     for (let k = 0; k < 4; k++) this.byte(this.f32.getUint8(k));
   }
 
   /** A length, then each element as `uint`. Throws when the list is longer than `max`. */
   list(v: readonly number[], max: number): void {
     if (v.length > max) throw new RangeError(`ByteWriter: list of ${v.length} exceeds the limit of ${max}`);
-    this.uint(v.length);
-    for (const x of v) this.uint(x);
+    const start = this.n;
+    try {
+      this.uint(v.length);
+      for (const x of v) this.uint(x);
+    } catch (error) {
+      this.n = start;
+      throw error;
+    }
   }
 
   /** Raw bytes, without a length. */
@@ -115,6 +122,7 @@ export class ByteReader {
 
   /** The next `n` raw bytes, as a view into the input (not a copy). */
   bytes(n: number): Uint8Array {
+    if (!Number.isSafeInteger(n) || n < 0) throw new RangeError('ByteReader.bytes: n must be a nonnegative safe integer');
     if (this.p + n > this.buf.length) throw new RangeError('ByteReader: unexpected end of data');
     const out = this.buf.subarray(this.p, this.p + n);
     this.p += n;

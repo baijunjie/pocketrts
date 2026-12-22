@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/audio",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Spatial mixing, cue coalescing and voice allocation for games, independent of the audio backend",
   "license": "MIT",
   "author": "BaiJunjie <bjj19851010@gmail.com>",
