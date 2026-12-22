@@ -20,6 +20,16 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./core": {
+      "@pocketrts/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./kit": {
+      "@pocketrts/source": "./src/kit.ts",
+      "types": "./dist/kit.d.ts",
+      "import": "./dist/kit.js"
+    },
     "./package.json": "./package.json"
   },
   "files": ["dist", "LICENSE"],

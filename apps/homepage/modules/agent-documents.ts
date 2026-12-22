@@ -62,7 +62,12 @@ export default defineNuxtModule({
             links.push(`[${copy.tryDemo}](${site.origin}${pkg.path})`, `[${copy.runLocally}](${pkg.local})`)
             if (hint) links.push(hint)
           } else links.push(copy.demoPending)
-          return ['## ' + pkg.name, description, ...links]
+          const levels = pkg.levels.map(({ path, label }) => {
+            const text = copy[label as keyof Copy]
+            if (!text?.trim()) throw new Error(`Missing catalog translation for ${locale.code}: ${path}`)
+            return '`' + path + '` — ' + text
+          })
+          return ['## ' + pkg.name, description, ...levels, ...links]
         }),
       ].join('\n\n')
       const packagePart = ['## ' + copy.packagesTitle, '**Source:** ' + packageUrl, packageBody].join('\n\n')

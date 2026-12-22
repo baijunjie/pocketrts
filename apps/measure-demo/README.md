@@ -6,7 +6,7 @@ Compare two couriers on identical seeded routes with [`@pocketrts/measure`](../.
 2. Raise the speed, change **Routes** and compare the mean arrival times and the standard error of the paired differences.
 3. Expand **Inspect paired arrival times in ticks** to see the results for each seed.
 
-[`apps/measure-demo/measure.ts`](measure.ts) defines the scenario and runs both batches with `runBatch`. [`sample.ts`](sample.ts) generates the reports in Node.js. [`vite.config.ts`](vite.config.ts) runs that script at development server startup and during the static build. The [browser page](src/main.ts) reads only the resulting table, so it can run on a static host.
+[`apps/measure-demo/measure.ts`](measure.ts) defines the scenario and a synchronous baseline with `runBatch` from `@pocketrts/measure/core`. [`sample.ts`](sample.ts) uses `createPool` from `@pocketrts/measure/kit` to reuse two Node.js workers across four report sizes. [`vite.config.ts`](vite.config.ts) runs that script at development server startup and during the static build. The [browser page](src/main.ts) reads only the resulting table, so it can run on a static host.
 
 ## Run
 

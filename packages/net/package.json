@@ -17,6 +17,8 @@
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
+      "lobby/core": ["./dist/lobby.d.ts"],
+      "lobby/kit": ["./dist/lobbyKit.d.ts"],
       "lobby": ["./dist/lobby.d.ts"],
       "protocol": ["./dist/protocol.d.ts"]
     }
@@ -36,6 +38,16 @@
       "@pocketrts/source": "./src/lobby.ts",
       "types": "./dist/lobby.d.ts",
       "import": "./dist/lobby.js"
+    },
+    "./lobby/core": {
+      "@pocketrts/source": "./src/lobby.ts",
+      "types": "./dist/lobby.d.ts",
+      "import": "./dist/lobby.js"
+    },
+    "./lobby/kit": {
+      "@pocketrts/source": "./src/lobbyKit.ts",
+      "types": "./dist/lobbyKit.d.ts",
+      "import": "./dist/lobbyKit.js"
     },
     "./package.json": "./package.json"
   },

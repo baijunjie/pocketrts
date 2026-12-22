@@ -9,6 +9,7 @@ function manifest(directory: string) {
   return JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8')) as {
     name: string
     private?: boolean
+    exports?: Record<string, unknown>
     dependencies?: Record<string, string>
   }
 }
@@ -39,8 +40,17 @@ export function discover(apps = fileURLToPath(new URL('../../', import.meta.url)
   return Array.from(ids, ([name, id]) => {
     const demo = demos.get(name)
     if (!demo) throw new Error('Missing demo for ' + name)
+    const paths = Object.keys(manifest(resolve(library, id)).exports ?? {})
+    const levels = paths.filter(path => path.endsWith('/kit')).flatMap(path => {
+      const core = path.slice(0, -3) + 'core'
+      if (!paths.includes(core)) throw new Error('Missing Core entry for ' + name + path.slice(1))
+      return [
+        { path: name + core.slice(1), label: id + 'Core' },
+        { path: name + path.slice(1), label: id + 'Kit' },
+      ]
+    })
     return {
-      name, id, demo, description: id + 'Description', hint: hints.get(id) ?? null,
+      levels, name, id, demo, description: id + 'Description', hint: hints.get(id) ?? null,
       path: '/demos/' + demo + '/',
       source: repository + '/tree/main/packages/' + id,
       local: repository + '/tree/main/apps/' + demo + '-demo',

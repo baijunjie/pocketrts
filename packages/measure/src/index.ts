@@ -1,4 +1,6 @@
-import { fork, type ChildProcess } from 'node:child_process';
+import { poolFor, type PoolOptions } from './pool.ts';
+import { validate } from './validate.ts';
+export type { PoolOptions } from './pool.ts';
 
 export interface Scenario<Job, State, Sample> {
   create(job: Job, seed: number): State;
@@ -11,11 +13,6 @@ export interface Batch<Job> {
   job: Job;
   seeds: readonly number[];
   maxSteps: number;
-}
-
-function validate<Job>(batch: Batch<Job>): void {
-  if (!Number.isSafeInteger(batch.maxSteps) || batch.maxSteps < 0) throw new RangeError('maxSteps must be a nonnegative integer');
-  for (const seed of batch.seeds) if (!Number.isSafeInteger(seed)) throw new RangeError('seeds must be safe integers');
 }
 
 /** Check the initial state and every completed step, including the last permitted one. */
@@ -36,79 +33,23 @@ export function runBatch<J, S, T>(scenario: Scenario<J, S, T>, batch: Batch<J>):
 /** Call once in the game's Node worker entry. Use plain data supported by advanced Node IPC. */
 export function serveBatches<J, S, T>(scenario: Scenario<J, S, T>): void {
   if (!process.send) throw new Error('serveBatches requires a forked process with IPC');
-  process.on('message', (batch: Batch<J>) => {
+  process.on('message', (batch: Batch<J> & { requestId?: number }) => {
+    const { requestId } = batch;
     try {
-      process.send!({ samples: runBatch(scenario, batch) });
+      process.send!({ requestId, samples: runBatch(scenario, batch) });
     } catch (error) {
-      process.send!({ error: String(error) });
+      process.send!({ requestId, error: String(error) });
     }
   });
 }
 
-export interface PoolOptions {
-  workers: number;
-  batchSize: number;
-  /** Optional per-chunk deadline including worker startup. Default no deadline. */
-  timeoutMs?: number;
-}
-
-/** One outstanding request per child. Output positions belong to the inputs, independent of completion order. */
+/** One-shot runner also accepts workers built with the original untagged IPC protocol. */
 export async function runBatches<J, T>(worker: URL, jobs: readonly Batch<J>[], options: PoolOptions): Promise<T[][]> {
-  const { workers, batchSize, timeoutMs } = options;
-  if (![workers, batchSize].every(v => Number.isSafeInteger(v) && v > 0)) {
-    throw new RangeError('workers and batchSize must be positive integers');
-  }
-  if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647)) {
-    throw new RangeError('timeoutMs must be an integer in 1..2147483647');
-  }
-  const results = jobs.map(j => new Array<T>(j.seeds.length));
-  const chunks: { job: number; start: number }[] = [];
-  jobs.forEach((batch, job) => {
-    validate(batch);
-    for (let start = 0; start < batch.seeds.length; start += batchSize) chunks.push({ job, start });
-  });
-  const children: ChildProcess[] = [];
-  let next = 0;
-  function runChild(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const child = fork(worker, [], { serialization: 'advanced', execArgv: [] });
-      children.push(child);
-      let timer: NodeJS.Timeout | undefined;
-      let index: number, count: number;
-      function fail(error: Error): void {
-        clearTimeout(timer);
-        reject(error);
-      }
-      function send(): void {
-        index = next++;
-        if (index >= chunks.length) return resolve();
-        const { job, start } = chunks[index], batch = jobs[job];
-        const seeds = batch.seeds.slice(start, start + batchSize);
-        count = seeds.length;
-        if (timeoutMs !== undefined) timer = setTimeout(() => fail(new Error('measurement worker timed out')), timeoutMs);
-        try {
-          child.send({ ...batch, seeds }, error => { if (error) fail(error); });
-        } catch (error) { fail(error as Error); }
-      }
-      child.on('error', fail);
-      child.on('exit', code => fail(new Error(`measurement worker exited (${code})`)));
-      child.on('message', (reply: { samples?: T[]; error?: string }) => {
-        clearTimeout(timer);
-        if (!Array.isArray(reply?.samples) || reply.samples.length !== count) {
-          return fail(new Error(reply?.error ?? 'invalid measurement worker reply'));
-        }
-        const { job, start } = chunks[index];
-        reply.samples.forEach((value, i) => { results[job][start + i] = value; });
-        send();
-      });
-      send();
-    });
-  }
+  const pool = poolFor<J, T>(worker, options, false);
   try {
-    await Promise.all(Array.from({ length: Math.min(workers, chunks.length) }, runChild));
-    return results;
+    return await pool.run(jobs);
   } finally {
-    for (const child of children) child.kill();
+    await pool.close();
   }
 }
 

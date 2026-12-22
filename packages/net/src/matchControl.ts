@@ -6,16 +6,19 @@ export type ControlEvent =
 
 /** Pass the first three functions to the turn scheduler and returned to its verified-return hook.
  * decodeSeat must reject malformed data and every system command by returning null. */
-export function matchHooks<S>(setup: Lobby<S>, encode: (event: ControlEvent) => string,
-  decodeSeat: (command: string) => number | null, confirmReturn: (member: number) => void) {
+export function matchHooks<S, D = never>(setup: Lobby<S, D>, encode: (event: ControlEvent) => string,
+  decodeSeat: (command: string) => number | null, confirmReturn: (member: number) => void,
+  numbering: 'seat' | 'occupied' = 'seat') {
   if (setup.phase !== 'playing') throw new Error('matchHooks requires a playing lobby');
+  const roster = numbering === 'seat' ? setup
+    : { ...setup, seats: setup.seats.filter(s => s.kind === 'human' || s.kind === 'ai') };
   function commands(member: number, type: 'takeover' | 'handback'): string[] {
-    const seat = seatOf(setup, member);
+    const seat = seatOf(roster, member);
     return seat < 0 ? [] : [encode({ type, seat })];
   }
   return {
     authorize(from: number, data: string): boolean {
-      const seat = seatOf(setup, from);
+      const seat = seatOf(roster, from);
       return seat >= 0 && decodeSeat(data) === seat;
     },
     dropCommands: (member: number) => commands(member, 'takeover'),
@@ -50,6 +53,7 @@ export function applyControl(control: MatchControl, event: ControlEvent,
 /** One instance per room or match. Use the receiver's monotonic clock in milliseconds. */
 export class ChatGate {
   private readonly times = new Map<number, number[]>();
+  private readonly sequence = new Map<number, number>();
   private readonly muted = new Set<number>();
 
   constructor(readonly limit: number, readonly windowMs: number, readonly maxLength: number) {
@@ -63,7 +67,13 @@ export class ChatGate {
     else this.muted.delete(member);
   }
 
-  accept(member: number, text: string, nowMs: number): boolean {
+  /** Supply a per-sender increasing sequence on ordered channels to reject replays. */
+  accept(member: number, text: string, nowMs: number, sequence?: number): boolean {
+    if (!Number.isSafeInteger(member) || member < 0) return false;
+    if (sequence !== undefined) {
+      if (!Number.isSafeInteger(sequence) || sequence <= (this.sequence.get(member) ?? -1)) return false;
+      this.sequence.set(member, sequence);
+    }
     if (!Number.isFinite(nowMs) || this.muted.has(member) || typeof text !== 'string' ||
         text.length > this.maxLength || !text.trim()) return false;
     const recent = (this.times.get(member) ?? []).filter(t => nowMs - t < this.windowMs);

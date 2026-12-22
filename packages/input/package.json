@@ -30,6 +30,16 @@
       "types": "./dist/minimap.d.ts",
       "import": "./dist/minimap.js"
     },
+    "./minimap/core": {
+      "@pocketrts/source": "./src/minimap.ts",
+      "types": "./dist/minimap.d.ts",
+      "import": "./dist/minimap.js"
+    },
+    "./minimap/kit": {
+      "@pocketrts/source": "./src/minimapKit.ts",
+      "types": "./dist/minimapKit.d.ts",
+      "import": "./dist/minimapKit.js"
+    },
     "./hud": {
       "@pocketrts/source": "./src/hud.ts",
       "types": "./dist/hud.d.ts",
@@ -39,6 +49,8 @@
   },
   "typesVersions": {
     "*": {
+      "minimap/core": ["./dist/minimap.d.ts"],
+      "minimap/kit": ["./dist/minimapKit.d.ts"],
       "hud": ["./dist/hud.d.ts"],
       "minimap": ["./dist/minimap.d.ts"],
       "browser": ["./dist/browser.d.ts"]

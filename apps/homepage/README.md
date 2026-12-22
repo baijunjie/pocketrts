@@ -46,7 +46,7 @@ Shell variables override the file for a single build. When switching to a differ
 | Path | Role |
 |------|------|
 | `app/pages/index.vue` | The homepage: composes the hero (with the `BattleMap` illustration), `GameShowcase`, and the vision and FAQ sections written inline. |
-| `app/pages/packages.vue` | Renders localized package cards and icons with links to source, npm listings, hosted demos and local run instructions. |
+| `app/pages/packages.vue` | Renders localized package cards with available Core and Kit imports and links to source, npm listings, hosted demos and local run instructions. |
 | `app/pages/404.vue` | English-only static 404 page, pre-rendered to `/404/` (outside the i18n routes) |
 | `app/error.vue` | Runtime error page; picks the language from the first path segment |
 | `app/layouts/default.vue` | Shared page frame: skip link, header, footer |
@@ -62,9 +62,9 @@ Shell variables override the file for a single build. When switching to a differ
 | `modules/agent-documents.ts` | Nuxt module that builds the Markdown pages, `llms.txt`, `llms-full*.txt` and `sitemap.md` from the translations and shared site and package data, and publishes them as static assets |
 | `nuxt.config.ts` | Modules (`@nuxtjs/i18n`; `@nuxtjs/robots` for the crawler policy in `/robots.txt`; `@nuxtjs/sitemap` for the XML sitemap), the static prerender route list, the Nitro mounts for staged demos, the public runtime config (`packages`, `packageDemos`; `analyticsEnabled`, true only when `NUXT_PUBLIC_GTAG_ID` is set, otherwise the consent UI is hidden; `analyticsCookieDomain`), the hook that derives `404.html` from the pre-rendered `/404/` page, and the `nitro:build:public-assets` hook that writes redirect pages for the legacy `/pt-BR/` URLs and copies the Portuguese Markdown, `llms-full` and share-card files under their `pt-BR` names |
 | `public/` | Static assets including icons, `CNAME`, battle artwork, and one share card per language (`og-image-<code>.png`) |
-| `scripts/catalog.ts` | Discovers package and demo pairs and derives their routes, links and translation keys. |
+| `scripts/catalog.ts` | Matches packages with demos and pairs Kit exports with their Core paths and translation keys for the HTML and Markdown catalogs. |
 | `scripts/build-demos.mjs` | Builds each discovered Vite app into `.demo-build/<demo>/` before `dev`, `generate` and `build`, then writes `.demo-build/catalog.json` for the release check. Nitro serves each build at `/demos/<demo>/`. |
-| `scripts/catalog.test.mjs` | Tests demo discovery with temporary package and app directories. |
+| `scripts/catalog.test.mjs` | Checks demo discovery and Core and Kit pairs against temporary manifests and the workspace exports. |
 | `scripts/check-demos.mjs` | Checks demo layout and interactions in Chromium against individual dev servers or a running site preview. |
 | `scripts/check-seo.py` | Checks `.output/public/` against the locales and `.demo-build/catalog.json` and verifies that every public package has a distinct demo that depends on it. |
 | `scripts/generate-share-cards.mjs` | Renders the per-language share cards into `public/` with a local Chromium and the wordmark from `shared/site.ts` |

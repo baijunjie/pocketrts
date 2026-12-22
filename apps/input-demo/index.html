@@ -10,6 +10,7 @@
       <div class="heading">
         <p class="packages">@pocketrts/input</p>
         <h1>Navigate by touch</h1>
+        <p class="intro">Core · <code>Minimap</code> &nbsp; Kit · <code>mountMinimap</code></p>
         <p class="intro">Turn pointer events into taps, drags and pinches. Try placing a waypoint, moving the map and zooming in without losing your target.</p>
       </div>
     </header>
@@ -48,6 +49,8 @@
             <button id="in" aria-label="Zoom in">+</button>
             <button id="reset">Reset view</button>
           </div>
+          <canvas id="radar" tabindex="0" aria-label="Supply route and camera view. Arrow keys move the flag. Enter centers the camera on it."></canvas>
+          <p>Click the radar to recenter. Right-click or tap to order. Hold to pan.</p>
           <p id="status" role="status">Flag at 240, 150. Focus the map to use the arrow keys and Enter.</p>
         </section>
       </div>

@@ -20,6 +20,12 @@ const icons: Record<string, Component> = { net: PhUsersThree, lockstep: PhGitBra
         <component :is="icons[pkg.id] ?? PhCube" :size="28" weight="duotone" aria-hidden="true" />
         <h2 dir="ltr">{{ pkg.name }}</h2>
         <p>{{ t(pkg.description) }}</p>
+        <dl v-if="pkg.levels.length" class="package-levels">
+          <div v-for="level in pkg.levels" :key="level.path">
+            <dt>{{ t(level.label) }}</dt>
+            <dd><code dir="ltr">{{ level.path }}</code></dd>
+          </div>
+        </dl>
         <div class="package-links">
           <a :href="pkg.npm">npm <PhArrowSquareOut aria-hidden="true" /></a>
           <a :href="pkg.source">{{ t('sourceCode') }} <PhArrowSquareOut aria-hidden="true" /></a>
@@ -48,6 +54,10 @@ const icons: Record<string, Component> = { net: PhUsersThree, lockstep: PhGitBra
 .package-card > svg { color: #476647 }
 .package-card h2 { text-align: match-parent; font: 650 clamp(17px, 2.2vw, 25px)/1.3 var(--mono); margin-block: 15px 10px; overflow-wrap: anywhere }
 .package-card p { line-height: 1.6 }
+.package-levels { display: grid; gap: 10px; margin-block-start: 16px; line-height: 1.45 }
+.package-levels dt { font-weight: 600 }
+.package-levels dd { margin: 0; overflow-wrap: anywhere }
+.package-levels code { font: 14px var(--mono); color: #476647; unicode-bidi: isolate }
 .package-links, .package-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 18px; margin-block-start: 16px }
 .package-links:empty { display: none }
 .package-card a { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 14px }

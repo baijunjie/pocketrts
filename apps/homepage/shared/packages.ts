@@ -11,4 +11,5 @@ export interface PackageEntry {
   npm: string
   description: string
   hint: string | null
+  levels: { path: string, label: string }[]
 }

@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "rewriteRelativeImportExtensions": true,
     "lib": ["ES2022"],
     "types": ["node"],
     "customConditions": [],

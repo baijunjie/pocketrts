@@ -87,6 +87,9 @@ window.addEventListener('blur', () => gestures.cancel());
 
 ## Minimap (`@pocketrts/input/minimap`)
 
+- **Core** — `@pocketrts/input/minimap/core` and `@pocketrts/input/minimap` expose the same geometry, overlays and gestures for a custom renderer.
+- **Kit** — `@pocketrts/input/minimap/kit` manages a Canvas minimap and its pointer listeners using information the game has filtered for the current viewer.
+
 | Name | Purpose |
 | --- | --- |
 | `Minimap` | Map between world and rotated panel coordinates and project camera outlines, routes and markers. |
@@ -94,6 +97,9 @@ window.addEventListener('blur', () => gestures.cancel());
 | `fogLayer` | Combine visibility and exploration into a fog mask. |
 | `CombatPings`, `CombatPing` | Filter, space and expire combat alerts per side. |
 | `minimapGestures` | Turn taps and drags into locate or order events in world coordinates. |
+| `mountMinimap`, `MinimapOptions` (Kit) | Mount the panel and expose its projection, frame updates, gesture cancellation and disposal. |
+| `MinimapFrame`, `MinimapFog` (Kit) | Supply terrain, visibility, markers, routes, alerts and the camera outline. |
+| `MapPainter` (Kit) | Draw custom layers inside the projected world boundary. |
 
 ## Touch controls (`@pocketrts/input/hud`)
 
@@ -171,7 +177,7 @@ Rules:
 
 ### Browser adapter
 
-`attachCamera(element, camera, options)` from `@pocketrts/input/browser` wires the browser events the controller can take directly, and returns a function that removes every listener. Its parameter types name only the members it uses, so the package builds without the DOM library; pass the real canvas and `window`.
+`attachCamera(element, camera, options)` from `@pocketrts/input/browser` wires the browser events the controller can take directly, and returns a function that removes every listener. Its parameter types name only the members it uses, so the camera adapter can be used without DOM types. In browsers pass the real canvas and `window`.
 
 | It handles | As |
 |------------|----|

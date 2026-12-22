@@ -1,6 +1,6 @@
 # @pocketrts/audio-demo
 
-Hear how [`@pocketrts/audio`](../../packages/audio) groups nearby sounds and chooses which voices to play. [`apps/audio-demo/src/main.ts`](src/main.ts) sends four cues to `VoiceMixer` and plays the selected notes with Web Audio.
+Hear how [`@pocketrts/audio`](../../packages/audio) groups nearby sounds and chooses which voices to play. [`apps/audio-demo/src/main.ts`](src/main.ts) uses `BrowserAudio` from `@pocketrts/audio/kit` to schedule and play four synthesized cues. For scheduling alone, use `VoiceMixer` from `@pocketrts/audio/core`.
 
 1. Leave the listener in the middle and press **Play burst**. Under **Last burst**, three drums share one voice and the signal gets the other.
 2. Set **Voice limit** to **1** and play again. The higher-priority signal wins.

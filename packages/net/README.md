@@ -169,16 +169,21 @@ Keep the state well below `MAX_MSG_BYTES`: it travels whole in one message.
 
 ### Lobby and match control (`@pocketrts/net/lobby`)
 
+- **Core** — `@pocketrts/net/lobby/core` and `@pocketrts/net/lobby` expose the same roster rules, channel store and match hooks for games that coordinate session phases themselves.
+- **Kit** — `@pocketrts/net/lobby/kit` binds requests to the current host and setup revision and can coordinate match entry and return with the room session.
+
 | Name | Purpose |
 | --- | --- |
-| `Lobby`, `LobbySeat`, `LobbyRules`, `LobbyRequest` | Describe seats, spectators, game settings, validation rules and requests to the host. |
+| `Lobby`, `LobbySeat`, `LobbyRequest` | Describe the roster, game-defined seat data, room settings and requests to the host. |
+| `LobbyRules`, `isLobby` | Define validation and readiness policies and check a setup against the room rules. |
 | `createLobby`, `reconcileLobby`, `seatOf` | Set up the room, reconcile its roster with membership changes and locate a member's seat. |
 | `startBlocker`, `StartBlocker` | Check readiness and game-specific conditions for starting a match. |
 | `reduceLobby` | Enforce permissions on changes to seats, AI players, alliances, colors, settings, readiness and the transition from room to match to results and back. |
 | `lobbyStore` | Connect the lobby to a channel through `HostState`. |
 | `matchHooks` | Authorize seat commands, encode pauses, takeovers and handbacks for the turn scheduler, and confirm verified returns. |
 | `applyControl`, `ControlEvent`, `MatchControl` | Apply ordered pause and seat delegation events to the simulation with a game-supplied controller. |
-| `ChatGate` | Filter incoming messages by mute state, length and sending rate. |
+| `ChatGate` | Filter chat by mute state, length, sending rate and optional per-sender sequence numbers. |
+| `connectLobby`, `LobbyAction`, `LobbyLifecycle` (Kit) | Manage a channel's authoritative lobby, requests, change notifications and optional match transitions. |
 
 ### Signaling client
 

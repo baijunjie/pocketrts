@@ -5,6 +5,47 @@ The grid build includes the deterministic operations it uses. The three.js rende
 `three` peer. The measurement package runs in Node. These examples use application-selected
 numbers and leave the world model, game rules, assets and storage to the caller.
 
+## Choose the level of control
+
+Use **Core** to combine operations in your own loop. Choose **Kit** when the library should
+own the corresponding resources and lifecycle. Install the same package for either level.
+The existing unsuffixed imports for these features still expose Core.
+
+| Task | Core | Kit |
+| --- | --- | --- |
+| [Measure in Node](#headless-measurements) | `runBatch` from `@pocketrts/measure/core` | `createPool` from `@pocketrts/measure/kit` |
+| [Play sound](#spatial-sound-and-voice-limits) | `VoiceMixer` from `@pocketrts/audio/core` | `BrowserAudio` from `@pocketrts/audio/kit` |
+| [Show a minimap](#minimap-and-gestures) | `Minimap` from `@pocketrts/input/minimap/core` | `mountMinimap` from `@pocketrts/input/minimap/kit` |
+| [Run a lobby](#seats-match-control-and-chat) | `reduceLobby` from `@pocketrts/net/lobby/core` | `connectLobby` from `@pocketrts/net/lobby/kit` |
+
+### Verify a local build before release
+
+From the workspace root, install the archives in a temporary consumer. This uses the
+published JavaScript entry points without workspace aliases or source conditions.
+
+```sh
+out=$(mktemp -d)
+for pkg in measure audio input net; do
+  pnpm --dir "packages/$pkg" pack --pack-destination "$out"
+done
+(
+  cd "$out" || exit 1
+  npm init -y
+  npm install --ignore-scripts --no-audit ./*.tgz
+  node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+for (const [feature, entry] of Object.entries({
+  measure: 'createPool', audio: 'BrowserAudio',
+  'input/minimap': 'mountMinimap', 'net/lobby': 'connectLobby',
+})) {
+  const path = '@pocketrts/' + feature
+  assert.equal(await import(path), await import(path + '/core'))
+  assert.equal(typeof (await import(path + '/kit'))[entry], 'function')
+}
+JS
+)
+```
+
 ## Complete saves and recovery
 
 Replace a graph serializer in the authoritative simulation with `@pocketrts/sync/save`.
@@ -129,7 +170,7 @@ authorized to show live data. Reset local history on a new match.
 ## Seats, match control and chat
 
 ```ts
-import { createLobby, reduceLobby, matchHooks, applyControl, ChatGate } from '@pocketrts/net/lobby';
+import { createLobby, reduceLobby, matchHooks, applyControl, ChatGate } from '@pocketrts/net/lobby/core';
 
 const rules = {
   capacity: 3, settings: 123,
@@ -176,10 +217,54 @@ determines victory, finishes the scheduler and requests `finish` on the host. Co
 `backToRoom` on the session and request `back` on the host to reconcile membership and clear
 readiness. Lobby transitions do not open sockets or decide victory.
 
+### Kit — one state for the room and match
+
+Open the lobby channel on each peer. Render `lobby.state` once if available, then subscribe.
+This example uses a minimum map size and a per-seat role. The application provides the
+session, fresh signaling client and scheduler setup.
+
+```ts
+import { channels } from '@pocketrts/net';
+import { type LobbyRules } from '@pocketrts/net/lobby/core';
+import { connectLobby } from '@pocketrts/net/lobby/kit';
+
+const setupRules: LobbyRules<number, 'scout' | 'armor'> = {
+  capacity: 6, settings: 2,
+  isSettings: (n): n is number => typeof n === 'number' && [2, 4, 6].includes(n),
+  fitSettings: (size, count) => Math.max(size, Math.ceil(count / 2) * 2),
+  invalidate: (a, b) => a.settings === b.settings ? 'changed' : 'all',
+  seatData: {
+    initial: () => 'scout',
+    valid: (v): v is 'scout' | 'armor' => v === 'scout' || v === 'armor',
+  },
+};
+const lobby = connectLobby(channels(session).channel('seats'), setupRules, {
+  match: { enter: setup => startScheduler(setup), signal: newSignalClient },
+});
+if (lobby.state) renderRoom(lobby.state);
+lobby.onChange = renderRoom;
+// In the ready button handler, after synchronization
+lobby.request({ type: 'ready', ready: true });
+```
+
+Remove parallel owner and ready arrays, seat conversion, request stamping, setup broadcasts,
+membership reconciliation and phase listeners. Use the same Kit protocol on all peers.
+The host requests `start`, then `finish` and `back` when appropriate. Kit calls the session
+phase methods for you when `match` is supplied. Call `lobby.dispose()` when leaving the channel.
+Keep room discovery, UI, start restrictions, chat audience rules and command codecs in the game.
+For compact player numbers pass `'occupied'` as the fifth argument to `matchHooks` to skip
+open and closed seats. Use the authenticated sender and a per-sender sequence as the fourth
+argument of `chat.accept(sender, text, nowMs, sequence)` on an ordered channel.
+
+For recovery set `match.resumable`, open match channels synchronously in `enter` and handle
+its second argument, the ticket promise. Retain the original playing setup for the replacement
+connection's `resume` option. Restore the scheduler separately and wait for its verified
+return event before handing control back.
+
 ## Minimap and gestures
 
 ```ts
-import { Minimap, CombatPings, fogLayer, minimapGestures } from '@pocketrts/input/minimap';
+import { Minimap, CombatPings, fogLayer, minimapGestures } from '@pocketrts/input/minimap/core';
 
 const map = new Minimap(800, 600, 200, 200, Math.PI / 2);
 const at = { x: 200, y: 300 };
@@ -201,6 +286,41 @@ Use `path` for routes and the camera polygon. The caller paints the mask in map 
 chooses icons, receives positioning drags and turns taps into game commands. Cancel gestures
 on mode changes. Feed visible hits and an increasing clock to one ping tracker per match.
 
+### Kit — mount a Canvas minimap
+
+Size both canvas dimensions in CSS. Keep one controller per canvas and call `update` on
+presentation frames, including frames without hits. A custom radar ring can share the
+projection, clipping and input handling with the standard layers.
+
+```ts
+import { mountMinimap } from '@pocketrts/input/minimap/kit';
+
+const radar = mountMinimap(canvas, {
+  worldWidth: 800, worldHeight: 400,
+  enabled: () => !menuOpen,
+  action: (kind, at) => kind === 'locate' ? centerCamera(at) : issueOrder(at),
+});
+radar.update({
+  nowMs: performance.now(), observer: 0, radians: Math.PI / 4, layout: 'landscape',
+  terrain, fog, markers: knownContacts, hits: visibleHits, camera: corners,
+  routes: [{ points: friendlySupplyLine, color: '#afa', dash: [4, 2] }],
+  layers: { markers(ctx, map) {
+    const p = map.project(friendlyRadar);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 60 * map.scale, 0, Math.PI * 2);
+    ctx.strokeStyle = '#9ff';
+    ctx.stroke();
+  } },
+});
+```
+
+Remove separate DPR resizing, terrain canvases, gesture listeners, capture and hold timers,
+and ping lists. Replace the terrain ImageData when it changes. Change `observer` with the
+view and call `radar.cancel()` when entering a conflicting mode. Use `accept` to intercept
+a press before capture. Call `radar.dispose()` on teardown. Filter every input for this
+observer, including custom layers and routes. Mark last-known positions with `remembered`
+and never send hidden live positions. The game owns symbols, visibility and order meaning.
+
 ## Headless measurements
 
 Install `@pocketrts/measure` as a development dependency. Export a scenario to share between
@@ -208,7 +328,7 @@ tests and a Node worker. Compile TypeScript worker entries to runnable JavaScrip
 
 ```js
 // worker.mjs
-import { serveBatches } from '@pocketrts/measure';
+import { serveBatches } from '@pocketrts/measure/core';
 serveBatches({
   create: (cost, seed) => ({ fuel: seed, cost }),
   advance: state => { state.fuel -= state.cost; },
@@ -219,7 +339,7 @@ serveBatches({
 
 ```js
 // run.mjs
-import { runBatches, pairedDifference } from '@pocketrts/measure';
+import { runBatches, pairedDifference } from '@pocketrts/measure/core';
 const jobs = [2, 3].map(job => ({ job, seeds: [40, 15, 22, 40], maxSteps: 100 }));
 const [a, b] = await runBatches(new URL('./worker.mjs', import.meta.url), jobs,
   { workers: 2, batchSize: 2, timeoutMs: 30000 });
@@ -231,6 +351,43 @@ serializable and each seed independent of earlier runs. Seed order and repetitio
 preserved. Choose a finite step bound and distinguish truncation from completion in the sample.
 Pair only matching seed sequences. Keep faction choices, scoring, balance thresholds and
 output formats in the application.
+
+### Kit — reuse Node workers
+
+Use the same worker as above, built with the current `serveBatches` so each reply echoes a
+request id. The one-shot Core runner also accepts older workers.
+
+```js
+import { createPool } from '@pocketrts/measure/kit';
+
+const pool = createPool(new URL('./worker.mjs', import.meta.url), {
+  workers: 2, batchSize: 4, timeoutMs: 30000,
+});
+try {
+  for (let wave = 0; wave < 8; wave++) {
+    const seeds = Array.from({ length: 8 }, (_, i) => wave * 8 + i);
+    const [samples] = await pool.run([{ job: 3, seeds, maxSteps: 3 }]);
+    console.log(samples);
+  }
+} finally {
+  await pool.close();
+}
+```
+
+Concurrent calls share the worker limit and queue. Remove pending lists, microtask drains
+and fork management. Keep worker bundling, scenarios, scoring and sampling in the game.
+The optional deadline starts at dispatch for each chunk, including worker startup.
+A timeout, worker error, unexpected exit or malformed reply closes the pool and rejects
+all outstanding work. Recreate the pool to retry. Await all wanted results before closing.
+Repeated close calls share the exit wait, cancel in-flight and queued work, and prevent reuse.
+
+To compare startup costs, run the eight waves as one `runBatches` call, as eight awaited
+calls and as the loop above. Compare samples by position and count forks separately from
+elapsed time. For a startup-only comparison, use the fuel scenario in
+[`worker.mjs`](../packages/measure/tests/worker.mjs) with its import changed to
+`@pocketrts/measure/core`. Each seed then takes exactly three steps in this example.
+The [pool tests](../packages/measure/tests/pool.test.ts) check reuse and
+child exit without assuming a particular machine speed.
 
 ## Target selection, timing and impacts
 
@@ -337,7 +494,7 @@ gesture recognizer. Cancel all presses on blur or relayout. Poll for holds even 
 ## Spatial sound and voice limits
 
 ```ts
-import { VoiceMixer } from '@pocketrts/audio';
+import { VoiceMixer } from '@pocketrts/audio/core';
 
 const mixer = new VoiceMixer<string>(12);
 const listener = { x: 1, y: 0, radius: 20 };
@@ -350,7 +507,33 @@ mixer.ended(start[0].id);
 Submit only information the listener may hear. Process stops before starts and wire
 `ended` to completion or failure. Scheduling consumes the cooldown. Use separate keys for
 sounds that should remain distinct, and stop the ids returned by `clear()` when leaving a match.
-The game owns assets, loops, audio context and playback.
+With Core the game owns assets, loops, audio context and playback.
+
+### Kit — play through Web Audio
+
+```ts
+import { BrowserAudio } from '@pocketrts/audio/kit';
+
+const player = new BrowserAudio({
+  capacity: 20, cacheBytes: 48 * 1024 * 1024, maxDelayMs: 350, grouping: 'nearest',
+});
+playButton.onclick = () => { void player.unlock(); };
+// During play, submit audible events and update each persistent engine by key.
+player.mix(simulationMs, listener, audibleArrows);
+player.loop('engine-7', engineUrl, throttle, pan);
+player.music(scoreUrl, 0.5);
+```
+
+Unlock from a user gesture. Use simulation milliseconds for cooldowns. The playback clock
+limits late starts independently. Supply a camera-relative `listener.right` or your own
+`spatial` callback. Set loop gain to zero to fade it out. Use `setPaused` to suspend or
+resume and `setEnabled` for music and effects separately. Resubmit desired tracks after
+enabling a channel. Use `clear()` between matches and await `dispose()` on teardown.
+
+Remove manual `ended` calls, the second voice limit, fetch and decode maps, PCM eviction,
+retry timers and gain-node cleanup. One player accounts for pending one-shots, playing
+sounds, loops, fades and music. Failed loads retry on a later submission after backoff.
+Keep asset selection, audibility, weather, score transitions and saved preferences in the game.
 
 ## Static scenery, outlines, portraits and effects
 

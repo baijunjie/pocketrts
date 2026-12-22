@@ -53,6 +53,13 @@ async function exercise(page, demo) {
       assert.equal(await text('#scale'), '125%')
       await page.click('#reset')
       assert.equal(await text('#scale'), '100%')
+      const radar = page.locator('#radar')
+      await radar.click({ button: 'right' })
+      assert.equal(await text('#status'), 'Flag at 240, 150.')
+      await radar.press('ArrowRight')
+      assert.equal(await text('#status'), 'Flag at 250, 150.')
+      await radar.click()
+      assert.equal(await text('#gesture'), 'Pan')
       break
     }
     case 'audio':
@@ -64,6 +71,7 @@ async function exercise(page, demo) {
       await page.click('#play')
       await page.waitForFunction(() => document.querySelector('#mix').children.length === 1)
       assert.match(await text('#mix'), /Signal/)
+      await page.waitForFunction(() => document.querySelector('#voices').textContent === '0 / 1 active')
       break
     case 'measure':
       await page.locator('#speed').press('Home')

@@ -6,61 +6,30 @@
  * 'room' (HostState) and 'chat' (plain messages, also used for the session events the page shows).
  */
 import {
-  HostState, JoinError, LIMITS, SignalClient, browserRoomDeps, channels, createRoom, joinRoom, webSocketFactory,
+  JoinError, LIMITS, SignalClient, browserRoomDeps, channels, createRoom, joinRoom, webSocketFactory,
   type Channel, type GameLimits, type RoomDeps, type RoomInfo, type RoomSession,
 } from '@pocketrts/net';
+import { connectLobby } from '@pocketrts/net/lobby/kit';
+import { ChatGate, type Lobby } from '@pocketrts/net/lobby/core';
 import { config } from './config.js';
 import { closeText, joinText, registerText } from './text.js';
 import './style.css';
 
 // ---- Room state, held by the host -------------------------------------------------------------------------
 
-interface RoomData {
-  title: string;
-  /** Member id → ready. */
-  ready: Record<string, boolean>;
-}
-
-type RoomRequest = { title: string } | { ready: boolean };
-
 const TITLE_MAX = 40;
 const CHAT_MAX = 200;
 
-function isRoomData(v: unknown): v is RoomData {
-  if (typeof v !== 'object' || v === null) return false;
-  const d = v as RoomData;
-  if (typeof d.title !== 'string' || typeof d.ready !== 'object' || d.ready === null) return false;
-  return Object.values(d.ready).every(r => typeof r === 'boolean');
+function roomState(session: RoomSession, ch: Channel, title: string) {
+  return connectLobby(ch, {
+    capacity: session.max, settings: title || 'Room',
+    isSettings: (v): v is string => typeof v === 'string' && !!v.trim() && v.length <= TITLE_MAX,
+    invalidate: () => 'changed',
+  });
 }
 
-function roomState(session: RoomSession, ch: Channel, title: string): HostState<RoomData, RoomRequest> {
-  return new HostState<RoomData, RoomRequest>(ch, {
-    initial: () => ({ title, ready: Object.fromEntries([...session.members.keys()].map(id => [id, false])) }),
-    // Requests come from other peers: validate everything
-    reduce: (s, from, r) => {
-      if (typeof r !== 'object' || r === null) return null;
-      if ('title' in r) {
-        if (from !== session.host || typeof r.title !== 'string') return null;
-        const t = r.title.trim().slice(0, TITLE_MAX);
-        return t && t !== s.title ? { ...s, title: t } : s;
-      }
-      if ('ready' in r) {
-        if (typeof r.ready !== 'boolean') return null;
-        return { ...s, ready: { ...s.ready, [from]: r.ready } };
-      }
-      return null;
-    },
-    memberJoined: (s, id) => ({ ...s, ready: { ...s.ready, [id]: false } }),
-    memberLeft: (s, id) => {
-      const { [id]: _gone, ...ready } = s.ready;
-      return { ...s, ready };
-    },
-    reconcile: (s, members) => ({
-      ...s,
-      ready: Object.fromEntries([...members.keys()].map(id => [id, s.ready[id] ?? false])),
-    }),
-    isState: isRoomData,
-  });
+function ready(state: Lobby<string> | null, member: number): boolean {
+  return !!state?.seats.some(s => s.kind === 'human' && s.member === member && s.ready);
 }
 
 // ---- DOM helpers ------------------------------------------------------------------------------------------
@@ -275,7 +244,7 @@ function enterRoom(session: RoomSession, title: string): void {
   const render = (): void => {
     const s = state.state;
     const isHost = session.self === session.host;
-    $('title').textContent = s?.title ?? '…';
+    $('title').textContent = s?.settings ?? '…';
     $('room-code').textContent = !isHost ? 'only the host sees the code'
       : session.code ?? (unlisted ? 'none, the room is not listed (see chat)' : 'registering…');
     $('role').textContent = isHost ? 'You are the host.' : `Host: ${nameOf(session.host)}`;
@@ -288,13 +257,13 @@ function enterRoom(session: RoomSession, title: string): void {
       li.append(el('span', `${m.name} #${id}`));
       if (id === session.host) li.append(el('span', 'host', 'badge host'));
       if (id === session.self) li.append(el('span', 'you', 'badge'));
-      if (s?.ready[id]) li.append(el('span', 'ready', 'badge ready'));
+      if (ready(s, id)) li.append(el('span', 'ready', 'badge ready'));
       if (id !== session.self && m.rtt) li.append(el('span', ` ${Math.round(m.rtt)} ms`, 'muted'));
       ul.append(li);
     }
     $<HTMLInputElement>('title-input').disabled = !isHost;
     $<HTMLButtonElement>('set-title').disabled = !isHost;
-    $<HTMLButtonElement>('ready').textContent = s?.ready[session.self] ? 'Not ready' : 'Ready';
+    $<HTMLButtonElement>('ready').textContent = ready(s, session.self) ? 'Not ready' : 'Ready';
     $<HTMLButtonElement>('ready').disabled = !s;
   };
 
@@ -306,9 +275,14 @@ function enterRoom(session: RoomSession, title: string): void {
 
   state.onChange = render;
 
+  const gate = new ChatGate(8, 4000, CHAT_MAX);
+  let sequence = 0;
   chat.onMessage = (from, msg) => {
     const text = (msg as { text?: unknown } | null)?.text;
-    if (typeof text === 'string' && text.length <= CHAT_MAX) log(nameOf(from), text);
+    const seq = (msg as { seq?: unknown } | null)?.seq;
+    if (typeof text === 'string' && typeof seq === 'number' && gate.accept(from, text, performance.now(), seq)) {
+      log(nameOf(from), text);
+    }
   };
   chat.onMember = (id, joined) => {
     if (joined) log('', `${nameOf(id)} joined.`, 'system');
@@ -338,15 +312,21 @@ function enterRoom(session: RoomSession, title: string): void {
     const input = $<HTMLInputElement>('chat-input');
     const text = input.value.trim().slice(0, CHAT_MAX);
     if (!text) return;
-    chat.send('all', { text });
+    if (!gate.accept(session.self, text, performance.now(), sequence)) {
+      log('', 'Too many messages. Try again in a few seconds.', 'system');
+      sequence++;
+      return;
+    }
+    chat.send('all', { text, seq: sequence++ });
     log(nameOf(session.self), text, 'own');
     input.value = '';
   };
   $('title-form').onsubmit = e => {
     e.preventDefault();
-    state.request({ title: $<HTMLInputElement>('title-input').value });
+    const settings = $<HTMLInputElement>('title-input').value.trim().slice(0, TITLE_MAX);
+    if (settings && settings !== state.state?.settings) state.request({ type: 'settings', settings });
   };
-  $('ready').onclick = () => state.request({ ready: !state.state?.ready[session.self] });
+  $('ready').onclick = () => state.request({ type: 'ready', ready: !ready(state.state, session.self) });
   $('leave').onclick = () => session.leave();
 
   $('chat').replaceChildren();

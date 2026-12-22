@@ -1,0 +1,158 @@
+import { expect, it, vi } from 'vitest';
+import { BrowserAudio, type PlaybackOptions } from '../src/browser.js';
+
+const listener = { x: 0, y: 0, radius: 10 };
+const cue = (sound: string, priority = 0) => ({ key: sound, sound, priority });
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const buffer = { length: 8, numberOfChannels: 1 } as AudioBuffer;
+function setup(options: Partial<PlaybackOptions<string>> = {}) {
+  const param = () => ({ value: 0, cancelScheduledValues: vi.fn(), linearRampToValueAtTime: vi.fn() });
+  const node = () => ({ connect: (n: unknown) => n, disconnect: vi.fn() });
+  const source = () => ({ ...node(), loop: false, start: vi.fn(), stop: vi.fn(), onended: null as (() => void) | null });
+  const sources: ReturnType<typeof source>[] = [];
+  const gains: ReturnType<typeof param>[] = [];
+  const ctx = {
+    state: 'suspended', currentTime: 10, destination: node(),
+    async resume() { this.state = 'running'; },
+    async suspend() { this.state = 'suspended'; },
+    close: vi.fn(), decodeAudioData: vi.fn(async () => buffer),
+    createGain() { const gain = param(); gains.push(gain); return { ...node(), gain }; },
+    createStereoPanner: () => ({ ...node(), pan: param() }),
+    createBufferSource() { const s = source(); sources.push(s); return s; },
+  };
+  const load = vi.fn(async () => new ArrayBuffer(8));
+  const audio = new BrowserAudio<string>({ capacity: 2, context: () => ctx as unknown as AudioContext, load, ...options });
+  return { audio, sources, gains, load, ctx };
+}
+
+it('groups arrows at the nearest audible point, keeps cooldown in simulation time and steals the actual source', async () => {
+  const { audio, sources } = setup({ capacity: 1, grouping: 'nearest',
+    spatial: (l, p) => ({ gain: (1 - Math.abs(p.y) / l.radius) ** 1.5, pan: p.y / l.radius }) });
+  const arrows = [-5, 2].map(y => ({ ...cue('bow'), at: { x: 0, y }, cooldownMs: 100 }));
+  expect(audio.mix(1, listener, arrows)).toEqual([]);
+  await audio.unlock();
+  expect(audio.mix(1, listener, arrows)[0]).toMatchObject({ count: 2, pan: 0.2, gain: 0.8 ** 1.5 });
+  await settle();
+  const late = sources[0].onended!;
+  audio.mix(2, listener, [cue('alarm', 2)]);
+  await settle();
+  expect(sources[0].stop).toHaveBeenCalledOnce();
+  late();
+  expect(audio.active).toBe(1);
+  sources[1].onended!();
+  expect(audio.mix(100, listener, arrows)).toEqual([]);
+  expect(audio.mix(101, listener, arrows)).toHaveLength(1);
+  await audio.dispose();
+});
+
+it('shares downloads and decoding, bounds PCM by bytes and releases on failed load and retry', async () => {
+  let clock = 0;
+  const { audio, load, ctx } = setup({ cacheBytes: 32, nowMs: () => clock, retryMs: 5 });
+  await audio.unlock();
+  audio.mix(1, listener, [cue('arrow'), { ...cue('arrow'), key: 'other' }]);
+  await settle();
+  expect(load).toHaveBeenCalledOnce();
+  expect(ctx.decodeAudioData).toHaveBeenCalledOnce();
+  audio.clear();
+  ctx.decodeAudioData.mockRejectedValueOnce(new Error('decode'));
+  for (const t of [0, 4, 5]) {
+    clock = t;
+    audio.mix(10, listener, [cue('engine')]);
+    await settle();
+    expect(audio.active).toBe(Number(t === 5));
+  }
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(audio.cachedBytes).toBe(32);
+  audio.mix(11, listener, [cue('arrow')]);
+  await settle();
+  expect(load).toHaveBeenCalledTimes(4);
+  await audio.dispose();
+  expect(audio.cachedBytes).toBe(0);
+});
+
+it.each(['mute', 'pause', 'expired', 'dispose', 'steal'])('drops a pending shot after %s', async reason => {
+  let clock = 0, release!: (b: AudioBuffer) => void;
+  const pending = new Promise<AudioBuffer>(resolve => { release = resolve; });
+  const { audio, sources, ctx } = setup({ capacity: 1, maxDelayMs: 350, nowMs: () => clock,
+    load: async sound => sound === 'arrow' ? pending : buffer });
+  await audio.unlock();
+  audio.mix(0, listener, [cue('arrow')]);
+  await Promise.resolve();
+  if (reason === 'mute') { audio.setEnabled('effects', false); audio.setEnabled('effects', true); }
+  if (reason === 'pause') { await audio.setPaused(true); await audio.setPaused(false); }
+  if (reason === 'expired') clock = 350;
+  if (reason === 'dispose') await audio.dispose();
+  if (reason === 'steal') audio.mix(1, listener, [cue('horn', 2)]);
+  release(buffer);
+  await settle();
+  expect(sources).toHaveLength(Number(reason === 'steal'));
+  expect(audio.active).toBe(sources.length);
+  await audio.dispose();
+  expect(ctx.close).toHaveBeenCalledOnce();
+  expect(await audio.unlock()).toBe(false);
+});
+
+it('moves a single tank engine, fades it out and keeps the score when a pending switch reverses', async () => {
+  let release!: (b: AudioBuffer) => void;
+  const pending = new Promise<AudioBuffer>(resolve => { release = resolve; });
+  const { audio, sources, gains } = setup({ load: async sound => sound === 'battle' ? pending : buffer });
+  audio.music('calm', 1);
+  expect(sources).toHaveLength(0);
+  await audio.unlock();
+  audio.loop('tank-2', 'engine', 0.3);
+  await settle();
+  audio.music('battle', 1);
+  audio.loop('tank-2', 'engine', 0.8, -0.5);
+  audio.music('calm', 1);
+  release(buffer);
+  await settle();
+  expect(sources).toHaveLength(2);
+  expect(gains[1].linearRampToValueAtTime).toHaveBeenLastCalledWith(0.8, 10.2);
+  audio.loop('tank-2', 'engine', 0);
+  expect(sources[1].stop).toHaveBeenCalledWith(10.2);
+  expect(sources[0].stop).not.toHaveBeenCalled();
+  audio.setEnabled('effects', false);
+  expect(audio.active).toBe(1);
+  audio.music('battle', 1, false);
+  await settle();
+  expect(sources[0].stop).toHaveBeenCalledWith(10.2);
+  expect(sources[2].loop).toBe(false);
+  audio.setEnabled('music', false);
+  expect(audio.active).toBe(0);
+  await audio.dispose();
+});
+
+it.each([1, 2])('refreshes a pending arrow without stealing a second slot at capacity %i', async capacity => {
+  let now = 0, release!: (b: AudioBuffer) => void;
+  const pending = new Promise<AudioBuffer>(resolve => { release = resolve; });
+  const { audio, sources } = setup({ capacity, maxDelayMs: 350, nowMs: () => now,
+    load: async sound => sound === 'arrow' ? pending : buffer });
+  await audio.unlock();
+  if (capacity === 2) audio.loop('tank', 'engine', 1);
+  await settle();
+  audio.mix(0, listener, [cue('arrow', 1)]);
+  now = 200;
+  audio.mix(5, listener, [cue('arrow', 1)]);
+  now = 400;
+  release(buffer);
+  await settle();
+  expect(sources).toHaveLength(capacity);
+  expect(sources[0].stop).not.toHaveBeenCalled();
+  expect(audio.active).toBe(capacity);
+  await audio.dispose();
+});
+
+it('does not steal music for a sound still in retry backoff', async () => {
+  const { audio, sources } = setup({ capacity: 1, load: async sound => {
+    if (sound === 'missing') throw new Error();
+    return buffer;
+  } });
+  await audio.unlock();
+  audio.mix(0, listener, [cue('missing', 2)]);
+  await settle();
+  audio.music('score', 1);
+  await settle();
+  expect(audio.mix(1, listener, [cue('missing', 2)])).toEqual([]);
+  expect(sources[0].stop).not.toHaveBeenCalled();
+  await audio.dispose();
+});

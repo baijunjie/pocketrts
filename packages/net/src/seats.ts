@@ -1,85 +1,117 @@
 import type { Channel } from './channels.js';
 import { HostState } from './hostState.js';
 
-export type LobbySeat =
+export type LobbySeat<D = never> =
   | { kind: 'open' | 'closed' }
-  | { kind: 'human'; member: number; color: number; alliance: number; ready: boolean }
-  | { kind: 'ai'; color: number; alliance: number; profile: string };
+  | { kind: 'human'; data?: D; member: number; color: number; alliance: number; ready: boolean }
+  | { kind: 'ai'; data?: D; color: number; alliance: number; profile: string };
 
-export interface Lobby<S> {
-  seats: LobbySeat[];
+export interface Lobby<S, D = never> {
+  seats: LobbySeat<D>[];
   spectators: number[];
   revision: number;
   settings: S;
   phase: 'room' | 'playing' | 'results';
 }
 
-export interface LobbyRules<S> {
+export interface LobbyRules<S, D = never> {
   capacity: number;
   settings: S;
   isSettings(value: unknown): value is S;
   /** Default accepts any nonempty profile. */
   isProfile?(profile: string): boolean;
+  /** Optional game data for occupied seats. Omit to forbid data on requests and broadcasts. */
+  seatData?: {
+    initial(index: number, member: number | null): D;
+    valid(value: unknown, index: number, member: number | null): value is D;
+  };
+  /** Adapt settings when occupants change. Default leaves settings untouched. */
+  fitSettings?(settings: S, occupied: number): S;
+  /** Default clears everyone. Changed clears new, moved or edited seats only. */
+  invalidate?(before: Lobby<S, D>, after: Lobby<S, D>, reason: 'members' | LobbyRequest<unknown, unknown>['type']): 'all' | 'changed';
+  /** Additional cross-field validation. Defaults to accepting every structurally valid setup. */
+  validate?(state: Lobby<S, D>): boolean;
   /** Extra game restrictions, default none. */
-  canStart?(state: Lobby<S>): boolean;
+  canStart?(state: Lobby<S, D>): boolean;
 }
 
-export type LobbyRequest<S> =
+export type LobbyRequest<S, D = never> =
   | { type: 'seat'; index: number }
   | { type: 'spectate' | 'start' | 'finish' | 'back' }
   | { type: 'ready'; ready: boolean; host: number; revision: number }
+  | ([D] extends [never] ? never : { type: 'data'; index: number; data: D })
   | { type: 'team'; index: number; color: number; alliance: number }
   | { type: 'ai'; index: number; profile: string }
   | { type: 'open' | 'close'; index: number }
   | { type: 'settings'; settings: S };
 
-function occupied(seat: LobbySeat): seat is Extract<LobbySeat, { color: number }> {
+function occupied<D>(seat: LobbySeat<D>): seat is Extract<LobbySeat<D>, { color: number }> {
   return seat.kind === 'human' || seat.kind === 'ai';
 }
 
 const id = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 
-function valid<S>(state: Lobby<S>, rules: LobbyRules<S>): boolean {
+export function isLobby<S, D = never>(value: unknown, rules: LobbyRules<S, D>): value is Lobby<S, D> {
+  const state = value as Lobby<S, D>;
   if (!state || !id(state.revision) || !Array.isArray(state.seats) || state.seats.length !== rules.capacity ||
       !Array.isArray(state.spectators) || !state.spectators.every(id) ||
       !['room', 'playing', 'results'].includes(state.phase) || !rules.isSettings(state.settings)) return false;
   const members = new Set(state.spectators), colors = new Set<number>();
   if (members.size !== state.spectators.length) return false;
-  for (const seat of state.seats) {
-    if (!seat) return false;
+  for (const [i, seat] of state.seats.entries()) {
+    if (!seat || typeof seat !== 'object' || (seat.kind !== 'human' && 'member' in seat)) return false;
+    if (!occupied(seat) && 'data' in seat) return false;
     if (seat.kind === 'open' || seat.kind === 'closed') continue;
     if (!occupied(seat) || !id(seat.color) || seat.color >= rules.capacity || colors.has(seat.color) || !id(seat.alliance)) return false;
     colors.add(seat.color);
+    if (seat.kind === 'human' && !id(seat.member)) return false;
+    if (rules.seatData ? !rules.seatData.valid(seat.data, i, seat.kind === 'human' ? seat.member : null)
+      : 'data' in seat) return false;
     if (seat.kind === 'ai') {
       if (typeof seat.profile !== 'string' || !seat.profile || (rules.isProfile && !rules.isProfile(seat.profile))) return false;
     } else {
-      if (!id(seat.member) || members.has(seat.member) || typeof seat.ready !== 'boolean') return false;
+      if (members.has(seat.member) || typeof seat.ready !== 'boolean') return false;
       members.add(seat.member);
     }
   }
-  return true;
+  return rules.validate?.(state) ?? true;
 }
 
-function clearReady<S>(state: Lobby<S>): Lobby<S> {
+function initialData<S, D>(rules: LobbyRules<S, D> | undefined, index: number, member: number | null) {
+  return rules?.seatData ? { data: rules.seatData.initial(index, member) } : {};
+}
+
+function revise<S, D>(before: Lobby<S, D>, next: Lobby<S, D>, reason: 'members' | LobbyRequest<unknown, unknown>['type'],
+  rules?: LobbyRules<S, D>): Lobby<S, D> {
+  if (rules?.fitSettings && next.seats.filter(occupied).length !== before.seats.filter(occupied).length) {
+    next.settings = rules.fitSettings(next.settings, next.seats.filter(occupied).length);
+  }
+  if (rules?.invalidate?.(before, next, reason) !== 'changed') return clearReady(next);
+  return { ...next, revision: next.revision + 1, seats: next.seats.map((s, i) =>
+    s.kind === 'human' && before.seats[i] !== s ? { ...s, ready: false } : s) };
+}
+
+function clearReady<S, D = never>(state: Lobby<S, D>): Lobby<S, D> {
   return { ...state, revision: state.revision + 1, seats: state.seats.map(s => s.kind === 'human' ? { ...s, ready: false } : s) };
 }
 
-function freeColor(seats: LobbySeat[]): number {
+function freeColor<D>(seats: LobbySeat<D>[]): number {
   const used = new Set(seats.filter(occupied).map(s => s.color));
   let color = 0;
   while (used.has(color)) color++;
   return color;
 }
 
-export function seatOf<S>(state: Lobby<S>, member: number): number {
+export function seatOf<S, D = never>(state: Lobby<S, D>, member: number): number {
   return state.seats.findIndex(s => s.kind === 'human' && s.member === member);
 }
 
 /** Reconcile only in the room. A match keeps its original roster through disconnections. */
-export function reconcileLobby<S>(state: Lobby<S>, members: Iterable<number>): Lobby<S> {
+export function reconcileLobby<S, D = never>(state: Lobby<S, D>, members: Iterable<number>, rules?: LobbyRules<S, D>): Lobby<S, D> {
   if (state.phase !== 'room') return state;
   const present = new Set(members);
-  const seats = state.seats.map((s): LobbySeat =>
+  for (const member of present) if (!id(member)) throw new TypeError('members must be nonnegative safe integers');
+  const seats = state.seats.map((s): LobbySeat<D> =>
     s.kind === 'human' && !present.has(s.member) ? { kind: 'open' } : s);
   const spectators = state.spectators.filter(m => present.has(m));
   const known = new Set(spectators);
@@ -88,26 +120,29 @@ export function reconcileLobby<S>(state: Lobby<S>, members: Iterable<number>): L
     if (known.has(member)) continue;
     const i = seats.findIndex(s => s.kind === 'open');
     if (i < 0) spectators.push(member);
-    else seats[i] = { kind: 'human', member, color: freeColor(seats), alliance: i, ready: false };
+    else seats[i] = { ...initialData(rules, i, member), kind: 'human', member, color: freeColor(seats), alliance: i, ready: false };
   }
   const changed = seats.some((s, i) => s !== state.seats[i]) || spectators.length !== state.spectators.length
     || spectators.some((m, i) => m !== state.spectators[i]);
-  return changed ? clearReady({ ...state, seats, spectators }) : state;
+  if (!changed) return state;
+  const next = revise(state, { ...state, seats, spectators }, 'members', rules);
+  if (rules && !isLobby(next, rules)) throw new TypeError('membership changes must produce a valid lobby');
+  return next;
 }
 
-export function createLobby<S>(rules: LobbyRules<S>, members: Iterable<number>): Lobby<S> {
+export function createLobby<S, D = never>(rules: LobbyRules<S, D>, members: Iterable<number>): Lobby<S, D> {
   if (!Number.isSafeInteger(rules.capacity) || rules.capacity < 1) throw new RangeError('capacity must be a positive integer');
-  const state = reconcileLobby<S>({
+  const state = reconcileLobby<S, D>({
     seats: Array.from({ length: rules.capacity }, () => ({ kind: 'open' })),
     phase: 'room', revision: 0, settings: rules.settings, spectators: [],
-  }, members);
-  if (!valid(state, rules)) throw new TypeError('initial settings and member ids must be valid');
+  }, members, rules);
+  if (!isLobby(state, rules)) throw new TypeError('initial settings and member ids must be valid');
   return state;
 }
 
 export type StartBlocker = 'in-match' | 'no-player' | 'not-ready' | 'game-rules';
 
-export function startBlocker<S>(state: Lobby<S>, host: number, rules: LobbyRules<S>): StartBlocker | null {
+export function startBlocker<S, D = never>(state: Lobby<S, D>, host: number, rules: LobbyRules<S, D>): StartBlocker | null {
   if (state.phase !== 'room') return 'in-match';
   if (!state.seats.some(occupied)) return 'no-player';
   if (state.seats.some(s => s.kind === 'human' && s.member !== host && !s.ready)) return 'not-ready';
@@ -115,13 +150,14 @@ export function startBlocker<S>(state: Lobby<S>, host: number, rules: LobbyRules
 }
 
 /** Host and sender come from the channel. Never take either from the request. */
-export function reduceLobby<S>(state: Lobby<S>, host: number, from: number,
-  req: LobbyRequest<S>, rules: LobbyRules<S>): Lobby<S> | null {
-  if (!req || typeof req !== 'object') return null;
+export function reduceLobby<S, D = never>(state: Lobby<S, D>, host: number, from: number,
+  req: LobbyRequest<S, NoInfer<D>>, rules: LobbyRules<S, D>): Lobby<S, D> | null {
+  if (!req || typeof req !== 'object' || !id(host) || !id(from)) return null;
   const own = seatOf(state, from), admin = from === host;
   if (own < 0 && !state.spectators.includes(from)) return null;
-  if (state.phase === 'playing') return admin && req.type === 'finish' ? { ...state, phase: 'results' } : null;
-  if (state.phase === 'results') return admin && req.type === 'back' ? clearReady({ ...state, phase: 'room' }) : null;
+  const checked = (candidate: Lobby<S, D>) => isLobby(candidate, rules) ? candidate : null;
+  if (state.phase === 'playing') return admin && req.type === 'finish' ? checked({ ...state, phase: 'results' }) : null;
+  if (state.phase === 'results') return admin && req.type === 'back' ? checked(clearReady({ ...state, phase: 'room' })) : null;
   const seats = state.seats.slice(), next = { ...state, seats };
   const index = 'index' in req && id(req.index) && req.index < seats.length ? req.index : -1;
   const target = seats[index], current = seats[own];
@@ -129,11 +165,11 @@ export function reduceLobby<S>(state: Lobby<S>, host: number, from: number,
     case 'ready':
       if (current?.kind !== 'human' || typeof req.ready !== 'boolean' || req.host !== host || req.revision !== state.revision) return null;
       seats[own] = { ...current, ready: req.ready };
-      return next;
+      return checked(next);
     case 'seat':
       if (target?.kind !== 'open') return null;
       seats[index] = current?.kind === 'human' ? current
-        : { kind: 'human', member: from, color: freeColor(seats), alliance: index, ready: false };
+        : { ...initialData(rules, index, from), kind: 'human', member: from, color: freeColor(seats), alliance: index, ready: false };
       if (own >= 0) seats[own] = { kind: 'open' };
       next.spectators = state.spectators.filter(m => m !== from);
       break;
@@ -142,6 +178,10 @@ export function reduceLobby<S>(state: Lobby<S>, host: number, from: number,
       seats[own] = { kind: 'open' };
       next.spectators = [...state.spectators, from];
       break;
+    case 'data':
+      if (!rules.seatData || !target || !occupied(target) || (target.kind === 'ai' ? !admin : own !== index)) return null;
+      seats[index] = { ...target, data: req.data };
+      break;
     case 'team':
       if (!target || !occupied(target) || (target.kind === 'ai' ? !admin : own !== index)) return null;
       if (req.color === target.color && req.alliance === target.alliance) return null;
@@ -149,7 +189,7 @@ export function reduceLobby<S>(state: Lobby<S>, host: number, from: number,
       break;
     case 'ai':
       if (!admin || !target || (target.kind !== 'open' && target.kind !== 'ai')) return null;
-      seats[index] = { kind: 'ai', profile: req.profile, color: target.kind === 'ai' ? target.color : freeColor(seats),
+      seats[index] = { ...(target.kind === 'ai' ? target : initialData(rules, index, null)), kind: 'ai', profile: req.profile, color: target.kind === 'ai' ? target.color : freeColor(seats),
         alliance: target.kind === 'ai' ? target.alliance : index };
       break;
     case 'open': case 'close':
@@ -157,29 +197,37 @@ export function reduceLobby<S>(state: Lobby<S>, host: number, from: number,
       seats[index] = { kind: req.type === 'open' ? 'open' : 'closed' };
       break;
     case 'settings':
-      if (!admin) return null;
+      if (!admin || !rules.isSettings(req.settings)) return null;
       next.settings = req.settings;
       break;
     case 'start':
-      return admin && !startBlocker(state, host, rules) ? { ...state, phase: 'playing' } : null;
+      return admin && !startBlocker(state, host, rules) ? checked(structuredClone({ ...state, phase: 'playing' as const })) : null;
     default: return null;
   }
-  return valid(next, rules) ? clearReady(next) : null;
+  if (req.type === 'data' && !rules.seatData!.valid(req.data, index, target.kind === 'human' ? target.member : null)) return null;
+  const revised = revise(state, next, req.type, rules);
+  return isLobby(revised, rules) ? revised : null;
 }
 
 /** Keep one store for the channel's lifetime. On a fresh recovery session supply the original playing lobby. */
-export function lobbyStore<S>(channel: Channel, rules: LobbyRules<S>, resume?: Lobby<S>): HostState<Lobby<S>, LobbyRequest<S>> {
+export function lobbyStore<S, D = never>(channel: Channel, rules: LobbyRules<S, D>, resume?: Lobby<S, D>): HostState<Lobby<S, D>, LobbyRequest<S, D>> {
+  return store(channel, rules, resume, false);
+}
+
+export function store<S, D>(channel: Channel, rules: LobbyRules<S, D>, resume: Lobby<S, D> | undefined, strict: boolean) {
   const session = channel.session;
-  if (resume && (resume.phase !== 'playing' || !valid(resume, rules))) throw new TypeError('resume must be a valid playing lobby');
-  const align = (s: Lobby<S>) => reconcileLobby(s, session.members.keys());
-  return new HostState<Lobby<S>, LobbyRequest<S>>(channel, {
+  if (resume && (resume.phase !== 'playing' || !isLobby(resume, rules))) throw new TypeError('resume must be a valid playing lobby');
+  const align = (s: Lobby<S, D>) => reconcileLobby(s, session.members.keys(), rules);
+  return new HostState<Lobby<S, D>, LobbyRequest<S, D>>(channel, {
     initial: () => resume ?? createLobby(rules, session.members.keys()),
     memberJoined: align, memberLeft: align,
-    reconcile: (s, members) => reconcileLobby(s, members.keys()),
+    reconcile: (s, members) => reconcileLobby(s, members.keys(), rules),
     reduce(s, from, req) {
+      if (strict && (!session.members.has(from) || !req || typeof req !== 'object' ||
+          !('host' in req) || req.host !== session.host || !('revision' in req) || req.revision !== s.revision)) return null;
       const next = reduceLobby(s, session.host, from, req, rules);
       return next?.phase === 'room' && s.phase === 'results' ? align(next) : next;
     },
-    isState: (value): value is Lobby<S> => valid(value as Lobby<S>, rules),
+    isState: (value): value is Lobby<S, D> => isLobby(value, rules),
   });
 }

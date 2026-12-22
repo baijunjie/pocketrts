@@ -8,6 +8,8 @@ Try the [`@pocketrts/input`](../../packages/input) gesture recognizer on a tacti
 
 For keyboard control, focus the map, pan with the arrow keys and press Enter to place the flag at the center.
 
+The Canvas radar uses `mountMinimap` from `@pocketrts/input/minimap/kit`. Click to recenter, right-click or tap to order, or hold to pan. With the radar focused, move the flag with the arrow keys and press Enter to center on it. For projection alone, use `Minimap` from `@pocketrts/input/minimap/core`.
+
 ## Run
 
 After `pnpm install` at the repository root, run `pnpm --filter @pocketrts/input-demo dev` there and open the URL Vite prints (default `http://localhost:5186/`).

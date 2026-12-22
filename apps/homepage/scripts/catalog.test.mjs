@@ -22,6 +22,15 @@ test('finds each public library once, including legacy names and demos with help
   assert.throws(() => discover(apps), /Missing demo for @pocketrts\/b/)
   manifest('apps/b-demo', { dependencies: { '@pocketrts/a': 'workspace:*', '@pocketrts/b': 'workspace:*' } })
   assert.deepEqual(discover(apps).map(pkg => [pkg.id, pkg.path]), [['a', '/demos/legacy/'], ['b', '/demos/b/']])
+  manifest('packages/b', { name: '@pocketrts/b', exports: { './kit': './kit.js' } })
+  assert.throws(() => discover(apps), /Missing Core entry for @pocketrts\/b\/kit/)
   manifest('apps/another-demo', { dependencies: { '@pocketrts/a': 'workspace:*' } })
   assert.throws(() => discover(apps), /duplicate demo/)
+})
+
+test('pairs Core and Kit imports discovered from published entry points', () => {
+  const paired = discover().flatMap(pkg => pkg.levels.map(level => level.path))
+  for (const feature of ['audio', 'input/minimap', 'measure', 'net/lobby']) {
+    for (const layer of ['core', 'kit']) assert.ok(paired.includes('@pocketrts/' + feature + '/' + layer))
+  }
 })

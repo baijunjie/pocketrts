@@ -80,7 +80,7 @@ The homepage Markdown contains these sections in order, separated by blank lines
 5. `## <vision heading>`, then `### <principle>` and its paragraph for each of the three principles.
 6. `## <FAQ heading>`, then `### <question>` and its answer for each of the two portal questions.
 
-The catalog Markdown includes the localized heading, canonical URL and introduction, followed by one section per package in display order. Each section contains the package name, localized description, npm link, source link, hosted demo and local run instructions. Each demo hint matches the corresponding card (see `docs/product/homepage.md` "Open-source packages").
+The catalog Markdown includes the localized heading, canonical URL and introduction, followed by one section per package in display order. Each section contains the package name, localized description, npm link, source link, hosted demo and local run instructions. Where a card lists Core and Kit, the Markdown places each import path in inline code followed by its localized description, Core first, between the package description and links. A missing or blank description for either level stops generation. The paths and demo hints match the corresponding cards in `docs/product/homepage.md` "Open-source packages".
 
 ### Full-text format
 

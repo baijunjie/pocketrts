@@ -19,6 +19,19 @@ Looking for a game to play? [Browse the Pocket RTS games](https://pocketrts.com/
 | Combine nearby sounds, pan them relative to a listener and limit simultaneous voices. | [@pocketrts/audio](packages/audio/README.md) | [Mix drums and a signal](https://pocketrts.com/demos/audio/) |
 | Run headless simulation batches across Node processes and compare paired samples. | [@pocketrts/measure](packages/measure/README.md) | [Compare two couriers on the same routes](https://pocketrts.com/demos/measure/) |
 
+## Choose Core or Kit
+
+Install the package once. **Core** gives you operations to combine in your own loop.
+**Kit** manages the common lifecycle. Both use the same underlying implementation.
+Previously published import paths remain available.
+
+| Task | Core | Kit |
+| --- | --- | --- |
+| Measure in Node.js | `@pocketrts/measure/core` · run a batch | `@pocketrts/measure/kit` · reuse a process pool |
+| Play audio | `@pocketrts/audio/core` · schedule voices | `@pocketrts/audio/kit` · manage Web Audio playback |
+| Show a minimap | `@pocketrts/input/minimap/core` · project coordinates | `@pocketrts/input/minimap/kit` · mount an interactive canvas |
+| Run a lobby | `@pocketrts/net/lobby/core` · reduce a request | `@pocketrts/net/lobby/kit` · synchronize a room and enter matches |
+
 See the [RTS integration examples](docs/rts-integration.md) for independent imports, game-owned rules and recovery.
 
 To add multiplayer to an existing game, start with the [netplay integration guide](docs/netplay/integration-guide.md). It walks through joining a room, exchanging game messages, and choosing whether your game needs lockstep.

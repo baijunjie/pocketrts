@@ -6,8 +6,8 @@ What it shows:
 
 - Hosting a room (optional password, the room sizes the service allows for the game; until it tells, the page offers 2, 3, 4, 6 or 8), the list of rooms on the same network, joining by room code or from the list.
 - The member list with the host marked; the host migrates when the host leaves or the host's page closes.
-- Chat over a `channels()` sub-channel.
-- Host-authoritative room state with `HostState`: a room title only the host may change, and a ready flag per member.
+- Chat over a `channels()` sub-channel with `ChatGate` from `@pocketrts/net/lobby/core`.
+- The host changes the title and members toggle readiness through `connectLobby` from `@pocketrts/net/lobby/kit`.
 - The demo's own English text for every reason code, including a system chat line when the host's room cannot be listed (`onRegisterFailed`).
 
 ## Run
@@ -48,7 +48,7 @@ The default game id `demo` is registered by default on the Node signaling servic
 | `src/playground.ts`, `src/playground.css` | Fit each iframe to its client content and lay out the panels side by side on wide screens or stacked on narrow screens |
 | `client.html` | Single-client entry point and verification widget mount for both player panels and standalone windows. |
 | `src/config.ts` | Builds the `NetConfig` and wires up the optional browser ticket provider. |
-| `src/main.ts` | Lobby and room pages, including verification feedback, room discovery, room actions and the `room` and `chat` channels. |
+| `src/main.ts` | Handles verification and room discovery, connects the `room` channel through `connectLobby` and filters the `chat` channel with `ChatGate`. |
 | `src/text.ts` | English text for `JoinReason` and `CloseReason` codes, and for a failed room registration |
 | `vite.config.ts` | Vite build entries for the playground and standalone client, source-condition resolution of the workspace packages, and the build version hash |
 | `scripts/e2e.mjs` | End-to-end check in a real Chrome (below) |
