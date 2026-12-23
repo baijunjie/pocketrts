@@ -136,7 +136,7 @@ function mainAction(c: Client): [string, (() => void) | null] {
     case 'out': return ['Join the room', sim.code ? () => void c.join() : null];
     case 'joining': return ['Connecting…', null];
     case 'room': return ['Get ready and start', room.length > 1 && sim.host ? () => sim.start() : null];
-    case 'offline': return ['Reconnect', () => void c.resume()];
+    case 'offline': return ['Reconnect', () => c.resume()];
     case 'results': return ['Back to the room', sim.host ? () => sim.finish() : null];
     case 'match':
       if (c.refused) return ['Verify again', () => {
@@ -148,6 +148,14 @@ function mainAction(c: Client): [string, (() => void) | null] {
   }
 }
 
+/** Kept out of the summary, a live region that would announce every second. */
+function attempts(c: Client): string {
+  const { stage, failures, retryInMs } = c.recovery;
+  if (stage === 'connecting') return `Attempt ${failures + 1} is under way.`;
+  if (stage === 'waiting') return `Attempt ${failures + 1} starts in ${Math.ceil(retryInMs / 1000)} s.`;
+  return '';
+}
+
 let act: (() => void) | null = null;
 let shown: Simulation['log'][number] | undefined;
 
@@ -156,6 +164,7 @@ function render(): void {
   const c = sim.clients[selected];
   setText($('#target'), name(selected));
   setText($('#summary'), summary(c));
+  setText($('#attempts'), attempts(c));
   const [label, action] = mainAction(c);
   act = action;
   setText($('#main'), label);
@@ -170,6 +179,7 @@ function render(): void {
   message.disabled = $<HTMLButtonElement>('#say button').disabled = !c.session;
   message.placeholder = c.session ? 'Message' : 'Connect to chat';
   available($('#leave'), c.stage === 'room');
+  available($('#give-up'), !c.session && c.canReturn);
   available($('#finish'), sim.host?.stage === 'match');
   $<HTMLSelectElement>('#latency').value = String(sim.net.latency[selected]);
   $<HTMLInputElement>('#spoil').checked = c.spoiled;
@@ -205,6 +215,7 @@ on('#leave', () => {
   sim.note('action', `${name(selected)} leaves the room.`);
   sim.clients[selected].leave();
 });
+on('#give-up', () => sim.clients[selected].giveUp());
 on('#finish', () => sim.finish());
 on('#reset', start);
 $('#say').onsubmit = e => {
@@ -243,3 +254,4 @@ function start(): void {
   void sim.open();
 }
 start();
+setInterval(() => setText($('#attempts'), attempts(sim.clients[selected])), 250);

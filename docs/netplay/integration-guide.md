@@ -128,6 +128,15 @@ ls.resume(retainedSlot); // undefined on refresh, instead of ready()
 5. Continue normal steps, including asynchronous checkpoints, while `ls.recovering`. Block local input until the host has checked a live checksum and the ordered return arrives. The system commands in the turn transfer control in simulation time. The `returned` notification is for membership, so never change simulation state directly in it. A reconnected transport alone does not authorize commands or host succession. Keep the combined system commands small enough to fit a single turn including JSON overhead.
 6. On `ResumeError`, stop for `expired`, `version`, `game` or `cancelled`. A previous socket may briefly occupy the seat (`duplicate`), or an election may be in progress (`unavailable`). Retry transient failures with bounded backoff and fresh dependencies. A permanent direct-link failure may require TURN. On `resumeFailed`, tear down the attempt. After `history` or `desync` try an explicit snapshot if supported. Discard a partially restored world before retrying. Abort any pending operations from an older attempt before starting a new one.
 
+### Retry across sessions
+
+For a single local recovery lifecycle, [wire `MatchRecovery`](../rts-integration.md#coordinate-match-recovery)
+from net 0.11.0 around step 4. It owns retry timing, cancellation and disposal of
+late connections. Keep the same ticket across attempts. Recreate the channels
+for each session and retire the old callbacks. The application still owns the
+worker state, the roster and the decision to allow a return in step 5. Use
+`finish()` for a session that will continue in the room and `cancel()` for exit.
+
 ### Full simulation snapshots
 
 Implement `snapshot.save()` on every possible host. Return `{ slot, data: Uint8Array }` from the same simulation boundary, synchronously or via a promise. Capture the bytes before handing control back to the simulation. Implement `snapshot.restore(data, slot)` so it resolves only when the world can execute that exact next slot. Check the build, schema, match identity, lengths and allocation limits before loading untrusted bytes, including a bound on decompressed size. The transfer accepts 1 byte through 32 MiB and has a 60-second deadline. Keep enough turns for capture, transmission and restore. A slow transfer can outlive the history window.

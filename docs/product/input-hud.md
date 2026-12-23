@@ -21,9 +21,15 @@
 
 `placeTooltip(anchor, label, bounds, gap = 8)` takes a point with optional width and height, a label size and a bounding size in the same local units. It prefers the right side and falls back to the left. It prefers below and flips above when the label does not fit below and there is more space above. The result gives clamped `x` and `y` and the `availableHeight` on the chosen side.
 
+## Action menu placement
+
+`placeActionMenu(anchor, menu, bounds, options?)` takes an anchor rectangle, a menu size and a bounding rectangle in the same units. It centres the menu horizontally and clamps its position to the bounds. The default `side` of `auto` prefers above unless the menu cannot fit there and more space is available below. Choose `above` or `below` to fix the side.
+
+The result gives `x`, `y` and a nullable `maxHeight`. By default `limitHeight` is true and a menu too tall for its side gets a height cap. A minimum height can make it overlap the anchor, up to the height of the bounds. With no cap, `maxHeight` is null. `gapPx` (8) and `minHeightPx` (0) must be finite and nonnegative or placement throws `RangeError`.
+
 ## DOM controls
 
-`@pocketrts/input/hud/kit` offers three independent controllers. Each has a repeatable `dispose()` that ends its interactions and removes its listeners and scheduled work. Pointer positions and travel thresholds use viewport client CSS pixels. The same controls accept the virtual mouse described in `docs/product/input-pointer-lock.md` "Virtual mouse events".
+`@pocketrts/input/hud/kit` offers four independent controllers. Each has a repeatable `dispose()` that ends its interactions and removes its listeners and scheduled work. Pointer positions and travel thresholds use viewport client CSS pixels. The same controls accept the virtual mouse described in `docs/product/input-pointer-lock.md` "Virtual mouse events".
 
 ### Tooltips
 
@@ -37,9 +43,22 @@
 
 A successful hold can stay visible after release. The Kit prevents the held release's default action and suppresses a matching pointer click within the travel limit for less than 800 ms. Use `blocked(source)` when another interaction, such as a card drag, owns the source and its release. Escape, Tab, an outside wheel or resize hides the tip. Focus loss at the window, hiding the document, fullscreen changes and pointer lock changes reset tooltip input. `hide()` also cancels a pending tip.
 
-Visible tips refresh every `refreshMs` (150 ms) and on `refresh()`. Identity defaults to the source element. A stable `key(source)` lets a replacement at the same point retain a hover or hold. A held source can move while it remains visible and unobscured. Focus tips require the focused element itself. Cancelling a held pointer or losing capture before release dismisses its tip.
+Scrolling a new control under a stationary pointer leaves a keyboard focus tip in place. Visible tips refresh every `refreshMs` (150 ms) and on `refresh()`. Identity defaults to the source element. A stable `key(source)` lets a replacement at the same point retain a hover or hold. A held source can move while it remains visible and unobscured. Focus tips require the focused element itself. Cancelling a held pointer or losing capture before release dismisses its tip.
 
 Text defaults to the attribute value. `render(box, source, mode)` may supply custom content and return an optional `anchor` or a `host` sharing the root's origin. Placement accounts for CSS scaling, root scrolling and the visible viewport. Hover uses the pointer by default and focus and hold use the control. `gapPx` (8) and optional `maxWidthPx` use unscaled root units. Overflowing tips accept scrolling and can take a `scrollableClass`. Disposal removes the box.
+
+### Dynamic action menus
+
+`mountActionMenu(root, panel, options)` binds a labelled group of native buttons. Supply a positioned root and an absolutely positioned, vertically scrollable panel at its top left. `open(anchor, focus = false)` replaces the previous menu. It returns false while held, after disposal or if the menu closes during opening. Request focus to select the first enabled button or focus the panel if none is enabled. `visible` and `held` report the current interaction.
+
+`render(anchor)` updates the panel and returns its ordered `{ key, button, value }` items. Give each button a unique stable string or number key and supply a fresh value when the action changes. Values are held by reference. Return an empty list for status text alone or `null` to close. `refresh()` preserves scroll and follows focus by key, moving focus to the panel if needed. A held pointer freezes content and placement. A held key freezes content. After the last cancellation, pending content updates run once.
+
+`invalidate()` closes immediately unless a confirmation is pending. Only confirmations already in progress can still succeed, with `stale` set to true. The first valid confirmation closes the menu, drops competing presses and calls `activate(value, stale)` once. The game decides whether to honour the snapshot. `closed()` runs on every close, including before activation, on replacement and on disposal. Explicit `close()` cancels pending confirmations.
+
+- One pointer and one key can be held together. A primary-button press must end over the same enabled item. Leaving the panel cancels that press even on re-entry. A changed button combination, pointer cancellation or lost capture also cancels it. The subsequent pointer click cannot activate twice.
+- Enter uses native activation and Space confirms on release. Repeats are ignored. An obscured item first scrolls into view. The panel accepts zero-detail clicks from assistive controls. Tab cancels the held key. Escape closes and returns focus to a connected trigger. Other closes restore focus when it was inside the panel.
+- Window blur, a hidden document or a pointer-lock change cancels held input. Outside presses dismiss by default and are ignored while held. The `outside(event)` option can return `ignore`, `dismiss` or `consume`. The last also blocks the press. Forward intercepted presses through the controller's `outside(event)`.
+- `layout(anchor)` receives the trigger rectangle in unscaled logical pixels from the root's border box. It may override the rectangle, placement options, `insets` (8 per side) and `maxWidthPx`. Placement accounts for the visible viewport and root scaling. Up and down arrows scroll a height-limited panel by `scrollStepPx` (40). `focusPaddingPx` defaults to 3. Disposal restores the original hidden state, tab index and managed inline styles.
 
 ### Card gestures
 
@@ -62,4 +81,4 @@ Each intent includes the resolved `card`, `pointer` ID and client point `at`. Op
 
 `left` exposes the current scroll offset. `pan(from, deltaX)` converts a drag from its initial offset using the row's CSS scale. `moved(left, previous)` reports changes from wheel or pan. `edges({ overflow, atStart, atEnd })` reports initial state and changes, with `tolerancePx` (1 px) at either end. Use `refresh()` to recheck after layout changes.
 
-All numeric Kit options must be finite and nonnegative. `refreshMs`, `maxWidthPx` and `linePx` must be positive when supplied. Invalid values throw `RangeError`.
+All numeric Kit options must be finite and nonnegative. `refreshMs`, `maxWidthPx`, `scrollStepPx` and `linePx` must be positive when supplied. Invalid values throw `RangeError`.

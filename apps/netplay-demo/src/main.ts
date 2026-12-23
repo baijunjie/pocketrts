@@ -4,14 +4,18 @@
  *
  * Every session gets two channels, opened synchronously right after createRoom / joinRoom resolves:
  * 'room' (HostState) and 'chat' (plain messages, also used for the session events the page shows).
+ * A match adds 'seats' (`match.ts`) and can move to another session, which opens the same channels again.
  */
 import {
-  JoinError, LIMITS, SignalClient, browserRoomDeps, channels, createRoom, joinRoom, webSocketFactory,
-  type Channel, type GameLimits, type RoomDeps, type RoomInfo, type RoomSession,
+  JoinError, LIMITS, channels, createRoom, joinRoom,
+  type Channel, type GameLimits, type RoomDeps, type RoomInfo, type RoomSession, type SignalClient,
 } from '@pocketrts/net';
 import { connectLobby } from '@pocketrts/net/lobby/kit';
-import { ChatGate, type Lobby } from '@pocketrts/net/lobby/core';
+import { ChatGate, startBlocker, type Lobby, type LobbyRules } from '@pocketrts/net/lobby/core';
 import { config } from './config.js';
+import { CuttableNetwork } from './cuttableNetwork.js';
+import { ClientMatch } from './match.js';
+import { GOAL } from './race.js';
 import { closeText, joinText, registerText } from './text.js';
 import './style.css';
 
@@ -20,11 +24,25 @@ import './style.css';
 const TITLE_MAX = 40;
 const CHAT_MAX = 200;
 
-function roomState(session: RoomSession, ch: Channel, title: string) {
-  return connectLobby(ch, {
-    capacity: session.max, settings: title || 'Room',
+function roomRules(capacity: number, title: string): LobbyRules<string> {
+  return {
+    capacity, settings: title || 'Room',
     isSettings: (v): v is string => typeof v === 'string' && !!v.trim() && v.length <= TITLE_MAX,
+    canStart: s => s.seats.filter(seat => seat.kind === 'human').length > 1,
     invalidate: () => 'changed',
+  };
+}
+
+/** `resume`: the setup of the match this session returns to. */
+function roomState(ch: Channel, rules: LobbyRules<string>, resume?: Lobby<string>) {
+  const { session } = ch;
+  return connectLobby(ch, rules, {
+    resume,
+    match: {
+      resumable: true,
+      signal: () => network.signal(),
+      enter: (setup, ticket) => match.start(session as RoomSession, setup, ticket),
+    },
   });
 }
 
@@ -54,6 +72,18 @@ const panel = new URLSearchParams(location.search).get('player');
 if (panel === 'A' || panel === 'B') document.body.dataset.panel = panel;
 if (panel === 'B') $('lobby').append($('create-form'));
 nameInput.value = document.body.dataset.panel ? `Player ${panel}` : `Player-${Math.floor(Math.random() * 9000 + 1000)}`;
+
+const network = new CuttableNetwork(config);
+const match = new ClientMatch(network, `netplay-demo.match.${panel ?? ''}`, {
+  attach: (session, setup) => enterRoom(session, setup.settings, setup),
+  left: (text, error) => {
+    enterLobby();
+    setError(error ? text : '');
+    setNotice(error ? '' : text);
+  },
+  log: text => logLine('', text, 'system'),
+  changed: () => renderMatch(),
+});
 const playerName = (): string => nameInput.value.trim().slice(0, LIMITS.textLen) || 'Player';
 
 /** A failure shown in the lobby (`#error`, an alert). */
@@ -88,7 +118,7 @@ function enterLobby(): void {
   showView('lobby');
   nameInput.disabled = false;
   lobbyClient?.close();
-  const client = new SignalClient(config, { socket: webSocketFactory });
+  const client = network.signal();
   lobbyClient = client;
   const status = $('status');
   const showStatus = (): void => {
@@ -166,7 +196,7 @@ async function attempt(start: (deps: RoomDeps) => Promise<RoomSession>, title: s
   let deps: RoomDeps | undefined;
   let verificationFailed = false;
   try {
-    deps = browserRoomDeps(config);
+    deps = network.deps();
     const { signal } = deps;
     signal.onStatus = connected => {
       if (connected) setNotice('');
@@ -213,10 +243,24 @@ $('join-form').onsubmit = e => {
 
 // ---- Room -------------------------------------------------------------------------------------------------
 
-function enterRoom(session: RoomSession, title: string): void {
+/** Redraws the match card of the current room. */
+let renderMatch = (): void => {};
+
+function logLine(who: string, text: string, cls?: string): void {
+  const li = el('li', undefined, cls);
+  if (who) li.append(el('b', `${who}: `));
+  li.append(text);
+  const ul = $('chat');
+  ul.append(li);
+  // Scroll the chat list only, not the page
+  ul.scrollTop = ul.scrollHeight;
+}
+
+function enterRoom(session: RoomSession, title: string, resume?: Lobby<string>): void {
   // Open every channel right away, before awaiting anything else
   const mux = channels(session);
-  const state = roomState(session, mux.channel('room'), title);
+  const rules = roomRules(resume?.seats.length ?? session.max, title);
+  const state = roomState(mux.channel('room'), rules, resume);
   const chat = mux.channel('chat');
 
   /** Why this peer left, shown in the lobby: an error (dropped, link lost) or a plain notice (left on purpose). */
@@ -231,15 +275,7 @@ function enterRoom(session: RoomSession, title: string): void {
     if (n !== undefined) names.set(id, n);
     return n ?? names.get(id) ?? `member #${id}`;
   };
-  const log = (who: string, text: string, cls?: string): void => {
-    const li = el('li', undefined, cls);
-    if (who) li.append(el('b', `${who}: `));
-    li.append(text);
-    const ul = $('chat');
-    ul.append(li);
-    // Scroll the chat list only, not the page
-    ul.scrollTop = ul.scrollHeight;
-  };
+  const log = logLine;
 
   const render = (): void => {
     const s = state.state;
@@ -258,14 +294,19 @@ function enterRoom(session: RoomSession, title: string): void {
       if (id === session.host) li.append(el('span', 'host', 'badge host'));
       if (id === session.self) li.append(el('span', 'you', 'badge'));
       if (ready(s, id)) li.append(el('span', 'ready', 'badge ready'));
-      if (id !== session.self && m.rtt) li.append(el('span', ` ${Math.round(m.rtt)} ms`, 'muted'));
+      if (id !== session.self && m.rtt > 0) li.append(el('span', ` ${Math.round(m.rtt)} ms`, 'muted'));
       ul.append(li);
     }
     $<HTMLInputElement>('title-input').disabled = !isHost;
     $<HTMLButtonElement>('set-title').disabled = !isHost;
     $<HTMLButtonElement>('ready').textContent = ready(s, session.self) ? 'Not ready' : 'Ready';
-    $<HTMLButtonElement>('ready').disabled = !s;
+    const inRoom = s?.phase === 'room';
+    $<HTMLButtonElement>('ready').disabled = !inRoom;
+    $<HTMLButtonElement>('start').disabled = !inRoom || !isHost || startBlocker(s, session.self, rules) !== null;
+    $<HTMLButtonElement>('finish').disabled = !isHost || !match.active;
+    drawMatch(session, id => nameOf(id));
   };
+  renderMatch = render;
 
   const leaveRoom = (): void => {
     enterLobby();
@@ -273,7 +314,10 @@ function enterRoom(session: RoomSession, title: string): void {
     setNotice(notice && !notice.error ? notice.text : '');
   };
 
-  state.onChange = render;
+  state.onChange = s => {
+    if (s.phase === 'room' && match.active) match.end();
+    render();
+  };
 
   const gate = new ChatGate(8, 4000, CHAT_MAX);
   let sequence = 0;
@@ -285,8 +329,8 @@ function enterRoom(session: RoomSession, title: string): void {
     }
   };
   chat.onMember = (id, joined) => {
-    if (joined) log('', `${nameOf(id)} joined.`, 'system');
-    else log('', `${nameOf(id)} left.`, 'system');
+    if (joined) gate.restartSequence(id);
+    log('', `${nameOf(id)} ${joined ? 'joined' : 'left'}.`, 'system');
     render();
   };
   chat.onHost = id => {
@@ -303,6 +347,10 @@ function enterRoom(session: RoomSession, title: string): void {
     render();
   };
   chat.onClosed = reason => {
+    if (match.closed(session)) {
+      renderMatch = () => drawMatch(null, nameOf);
+      return renderMatch();
+    }
     notice ??= { text: closeText(reason), error: reason !== 'left' };
     leaveRoom();
   };
@@ -327,14 +375,90 @@ function enterRoom(session: RoomSession, title: string): void {
     if (settings && settings !== state.state?.settings) state.request({ type: 'settings', settings });
   };
   $('ready').onclick = () => state.request({ type: 'ready', ready: !ready(state.state, session.self) });
-  $('leave').onclick = () => session.leave();
+  $('leave').onclick = () => {
+    if (match.active) match.leave();
+    session.leave();
+  };
+  $('start').onclick = () => state.request({ type: 'start' });
+  $('finish').onclick = () => {
+    state.request({ type: 'finish' });
+    state.request({ type: 'back' });
+  };
 
-  $('chat').replaceChildren();
+  if (resume) match.play(session, resume);
+  else $('chat').replaceChildren();
   // The name was sent when joining; changing it now would not reach anyone
   nameInput.disabled = true;
   showView('room');
   render();
 }
 
+// ---- Match ------------------------------------------------------------------------------------------------
+
+/** The match whose members the host's checkboxes list. */
+let returnsOf: Lobby<string> | null = null;
+
+/** `session` is null while the connection is lost: the room is out of reach, the match card is not. */
+function drawMatch(session: RoomSession | null, nameOf: (id: number) => string): void {
+  const { setup, race, recovery } = match;
+  $('match').hidden = !setup;
+  $<HTMLInputElement>('chat-input').disabled = $<HTMLButtonElement>('send').disabled = !session;
+  $<HTMLButtonElement>('leave').hidden = !session;
+  if (!setup) return;
+  const isHost = session !== null && session.self === session.host;
+  if (!session) for (const id of ['ready', 'start', 'set-title', 'title-input', 'finish']) $<HTMLButtonElement>(id).disabled = true;
+  // A live region: write it only when it says something new
+  const status = match.statusText();
+  if ($('match-status').textContent !== status) $('match-status').textContent = status;
+  $('match-attempt').textContent = recovery.stage === 'waiting'
+    ? `Attempt ${recovery.failures + 1} in ${Math.ceil(recovery.retryInMs / 1000)} s` : '';
+  const humans = setup.seats.flatMap((seat, lane) => (seat.kind === 'human' ? [{ lane, member: seat.member }] : []));
+  const covered = match.covered();
+  $('lanes').replaceChildren(...humans.map(({ lane, member }) => {
+    const computer = covered.includes(lane);
+    const li = el('li', undefined, computer ? 'computer' : undefined);
+    li.dataset.member = String(member);
+    const bar = el('progress');
+    bar.max = GOAL;
+    bar.value = race?.lanes[lane] ?? 0;
+    const label = `${lane + 1}. ${nameOf(member)}${computer ? ' (computer)' : ''}`;
+    bar.setAttribute('aria-label', label);
+    li.append(el('span', label), bar);
+    return li;
+  }));
+  $('frame').textContent = race ? String(race.frame) : '—';
+  $('sum').textContent = race ? (match.sum >>> 0).toString(16).padStart(8, '0') : '—';
+  $<HTMLButtonElement>('advance').disabled = !match.canAct;
+  $<HTMLButtonElement>('cut').disabled = !session || recovery.stage !== 'active';
+  $<HTMLButtonElement>('damage').disabled = !match.canDamage;
+  $<HTMLButtonElement>('retry').disabled = recovery.stage !== 'waiting' && !match.refused;
+  $<HTMLButtonElement>('give-up').disabled = !match.recoverable || match.inControl;
+  $('returns').hidden = !isHost;
+  if (isHost && returnsOf !== setup) {
+    returnsOf = setup;
+    $('returns').replaceChildren($('returns').firstElementChild!, ...humans.filter(h => h.member !== session.self).map(({ member }) => {
+      const input = el('input');
+      input.type = 'checkbox';
+      input.value = String(member);
+      input.checked = !match.barred.has(member);
+      input.onchange = () => { if (input.checked) match.barred.delete(member); else match.barred.add(member); };
+      const label = el('label');
+      label.append(input, nameOf(member));
+      return label;
+    }));
+  }
+}
+$('advance').onclick = () => match.request();
+$('cut').onclick = () => match.cut();
+$('damage').onclick = () => match.damage();
+$('retry').onclick = () => match.retry();
+$('give-up').onclick = () => match.leave();
+
 $('version').textContent = `game ${config.game} · version ${config.version}`;
-enterLobby();
+if (match.resumeSaved(roomRules)) {
+  $('title').textContent = match.setup!.settings;
+  renderMatch = () => drawMatch(null, id => `member #${id}`);
+  nameInput.disabled = true;
+  showView('room');
+  renderMatch();
+} else enterLobby();

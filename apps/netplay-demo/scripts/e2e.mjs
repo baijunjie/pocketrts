@@ -10,7 +10,9 @@
  * isolated browser contexts: hosting with a password, the room list, joining by code and from the list (wrong
  * password first), chat both ways, HostState changes seen alike, host migration after the host's page closes, room
  * sizes following the service limits, the name field locked in a room, leaving shown as a notice, a long default room
- * name cut to fit, and (from a second dev server built with VITE_GAME) a page whose game the service does not serve.
+ * name cut to fit. A match over WebRTC follows: returning with the kept copy, a damaged copy replaced, a refusal by
+ * the host, a page refresh, a lost host, back to the room and another match, giving up, and a match that is gone.
+ * Last, (from a second dev server built with VITE_GAME) a page whose game the service does not serve.
  * Everything it starts is stopped before it exits. Screenshots go to E2E_OUT (default: a temp directory).
  *
  * Environment: CHROME_PATH (required), E2E_OUT, HEADED=1 to watch.
@@ -182,8 +184,19 @@ async function simulated() {
   assertEqual(await client(0).locator('.host').isVisible(), false, 'the old host is a guest');
   ok('simulated: a lost host is replaced through the signaling lease and returns as a guest');
 
+  await main('Cut the network');
+  await page.locator('#attempts', { hasText: /^Attempt [3-9] starts in/ }).waitFor();
+  await page.click('#give-up');
+  await summary('Client A is in no room');
+  await client(1).locator('.lane.computer').waitFor();
+  ok('simulated: a client retries with growing waits until it gives up, and the computer keeps its seat');
+
   await page.click('#finish');
+  await pick(1);
   await main('Back to the room');
+  await summary('Client B is in room');
+  await pick(0);
+  await main('Join the room');
   await summary('Client A is in room');
   const hosting = (await client(1).locator('.host').isVisible()) ? 1 : 2;
   await pick(hosting);
@@ -193,7 +206,17 @@ async function simulated() {
   await summary('is in room');
   await main('Get ready and start');
   for (const i of [0, 1, 2]) await fact(i, 'Client', 'Playing');
-  ok('simulated: back in the room, the host leaves and rejoins, and another match starts');
+  for (const i of [0, 1, 2]) {
+    await pick(i);
+    await main('Cut the network');
+  }
+  await main('Reconnect');
+  await log('Client C cannot return: the match no longer exists');
+  await page.click('#reset');
+  await fact(2, 'Client', 'In the room');
+  await main('Get ready and start');
+  for (const i of [0, 1, 2]) await fact(i, 'Client', 'Playing');
+  ok('simulated: back in the room, the host leaves and rejoins, and a match that everybody left cannot be resumed');
 
   for (const [dir, width] of [['rtl', 1280], ['ltr', 390], ['rtl', 320]]) {
     await page.setViewportSize({ width, height: 844 });
@@ -210,6 +233,150 @@ async function simulated() {
   assertEqual(problems.join('; '), '', 'no errors and no connection outside the page');
   await context.close();
   ok('simulated: narrow and right-to-left layouts fit, reset opens a fresh room, and nothing left the page');
+}
+
+/** A match between three isolated browsers, and every way back into it. */
+async function recovery() {
+  const pages = await Promise.all(['Ann', 'Ben', 'Cyd'].map(name => openPage(browser, name)));
+  const [ann, ben, cyd] = pages.map(p => p.page);
+  const all = [ann, ben, cyd];
+  const status = (p, value) => p.locator('#match-status', { hasText: value }).waitFor();
+  const inControl = p => status(p, 'You control your seat.');
+  const log = (p, value) => p.locator('#chat li', { hasText: value }).last().waitFor();
+  const count = (p, value) => p.locator('#chat li', { hasText: value }).count();
+  const covered = (p, member) => p.locator(`#lanes li.computer[data-member="${member}"]`).waitFor();
+  const away = async (p, onlooker, member) => {
+    await p.click('#cut');
+    await covered(onlooker, member);
+  };
+  const shot = (p, name) => p.screenshot({ path: join(outDir, `match-${name}.png`), fullPage: true });
+  mkdirSync(outDir, { recursive: true });
+
+  await ann.click('#create');
+  await ann.locator('#room-code').filter({ hasText: /^[A-Z0-9]{6}$/ }).waitFor();
+  const code = await text(ann, '#room-code');
+  for (const [i, p] of [ben, cyd].entries()) {
+    await p.fill('#code', code);
+    await p.click('#join-code');
+    await p.locator('#members li').nth(i + 1).waitFor();
+    await p.locator('#ready:enabled').click();
+  }
+  await ann.locator('#start:enabled').click();
+  for (const p of all) await inControl(p);
+  await cyd.click('#advance');
+  await ann.waitForFunction(() => document.querySelector('#lanes li[data-member="2"] progress').value === 1);
+  ok('match: three browsers start a match over WebRTC');
+
+  await cyd.fill('#chat-input', 'before the cut');
+  await cyd.click('#send');
+  await log(ann, 'Cyd: before the cut');
+  await cyd.locator('#cut:enabled').click();
+  await covered(ann, 2);
+  await cyd.locator('#match-attempt', { hasText: /^Attempt [2-9] in/ }).waitFor();
+  await status(cyd, 'Your network is cut');
+  await shot(cyd, 'waiting');
+  await cyd.click('#retry');
+  await inControl(cyd);
+  await log(cyd, 'with the copy kept here');
+  assertEqual(await count(cyd, 'You control your seat again'), 1, 'one return');
+  assertEqual(await count(cyd, 'rebuilt from the match'), 0, 'no rebuild');
+  await cyd.fill('#chat-input', 'back online');
+  await cyd.click('#send');
+  await log(ann, 'Cyd: back online');
+  await log(ben, 'Cyd: back online');
+  ok('match: a cut client retries, returns once with the copy it kept and can chat immediately');
+
+  await away(cyd, ann, 2);
+  await cyd.click('#damage');
+  await cyd.click('#retry');
+  await log(cyd, 'does not match the host. It is discarded');
+  await log(cyd, 'rebuilt from the match');
+  await inControl(cyd);
+  await log(ann, 'Checksum of Cyd: does not match');
+  assertEqual(await count(cyd, 'You control your seat again'), 2, 'one more return');
+  await sameSum(all);
+  ok('match: a damaged copy is refused, rebuilt on the next connection and then accepted');
+
+  await ann.locator('#returns input[value="2"]').uncheck();
+  await away(cyd, ann, 2);
+  await cyd.click('#retry');
+  await status(cyd, 'the host does not let you back');
+  await covered(ann, 2);
+  assertEqual(await cyd.locator('#advance').isDisabled(), true, 'no control while refused');
+  await shot(cyd, 'refused');
+  await ann.locator('#returns input[value="2"]').check();
+  await cyd.click('#retry');
+  await inControl(cyd);
+  ok('match: the host refuses a return until it changes its mind');
+
+  await ben.reload();
+  await inControl(ben);
+  await log(ben, 'rebuilt from the match');
+  await sameSum(all);
+  ok('match: a refreshed page returns to its seat with a rebuilt copy');
+
+  await ann.click('#cut');
+  await status(ben, 'The host is gone');
+  await Promise.race([ben, cyd].map(p => p.locator('#role', { hasText: 'You are the host.' }).waitFor()));
+  await ann.click('#retry');
+  await inControl(ann);
+  const [host, guest] = (await text(ben, '#role')) === 'You are the host.' ? [ben, cyd] : [cyd, ben];
+  assertEqual(await ann.locator('#role').innerText() === 'You are the host.', false, 'the old host is a guest');
+  await sameSum(all);
+  await shot(ann, 'new-host');
+  ok('match: the service names a new host, and the old one returns as a guest');
+
+  await host.locator('#finish:enabled').click();
+  for (const p of all) await p.locator('#match').waitFor({ state: 'hidden' });
+  for (const p of all) await p.locator('#members li').nth(2).waitFor();
+  await guest.locator('#ready:enabled').click();
+  await ann.locator('#ready:enabled').click();
+  await host.locator('#start:enabled').click();
+  for (const p of all) await inControl(p);
+  ok('match: everybody returns to the room, and another match starts there');
+
+  // Reuse the metadata only. A partial record must never reach the race renderer.
+  const metadata = await guest.evaluate(() => {
+    const { url, version, game } = JSON.parse(sessionStorage.getItem('netplay-demo.match.'));
+    return { url, version, game };
+  });
+  await guest.locator('#cut:enabled').click();
+  await covered(host, guest === ben ? 1 : 2);
+  await guest.click('#give-up');
+  await guest.locator('#notice', { hasText: 'You gave up your seat.' }).waitFor();
+  assertEqual(await guest.evaluate(() => sessionStorage.length), 0, 'the ticket is gone');
+  await inControl(host);
+  ok('match: giving up leads to the lobby, and the match goes on');
+
+  await ann.locator('#cut:enabled').click();
+  await covered(host, 0);
+  await host.click('#leave');
+  await host.locator('#lobby').waitFor();
+  await ann.click('#retry');
+  await ann.locator('#error', { hasText: 'The match no longer exists.' }).waitFor();
+  assertEqual(await ann.evaluate(() => sessionStorage.length), 0, 'the ticket is gone');
+  await shot(ann, 'expired');
+  ok('match: nobody is left, so the last client stops trying and says why');
+  await guest.evaluate(meta => sessionStorage.setItem('netplay-demo.match.', JSON.stringify({
+    ...meta, ticket: { self: 1, match: 'absent', token: 'absent' }, setup: { phase: 'playing' },
+  })), metadata);
+  await guest.reload();
+  await guest.locator('#create:enabled').waitFor();
+  assertEqual(await guest.evaluate(() => sessionStorage.length), 0, 'malformed setup discarded');
+  ok('match: a partial saved setup is cleared and the lobby remains usable');
+  for (const p of pages) await p.context.close();
+}
+
+/** Every client shows the same checksum for the same frame. */
+async function sameSum(pages) {
+  const deadline = Date.now() + TIMEOUT;
+  while (Date.now() < deadline) {
+    const seen = await Promise.all(pages.map(p => p.evaluate(() =>
+      ['frame', 'sum'].map(id => document.getElementById(id).textContent).join())));
+    const frames = new Set(seen.map(s => s.split(',')[0]));
+    if (frames.size === 1 && !frames.has('—')) return assertEqual(new Set(seen).size, 1, `checksums ${seen}`);
+  }
+  throw new Error('the clients never showed the same frame');
 }
 
 let baseUrl = '';
@@ -256,6 +423,8 @@ try {
   await page.getByRole('link', { name: 'Real WebRTC' }).click();
   const players = ['#player-a', '#player-b'].map(id => page.frameLocator(id + ' iframe'));
   const [host, guest] = players;
+  // Until its script runs, the form would submit natively and reload the frame
+  for (const p of players) await p.locator('#status[data-connected="true"]').waitFor();
   await host.locator('#create').click();
   await host.locator('#room-code').filter({ hasText: /^[A-Z0-9]{6}$/ }).waitFor();
   await guest.locator('#code').fill(await text(host, '#room-code'));
@@ -393,6 +562,8 @@ try {
   await c.page.locator('#room').waitFor();
   assertEqual(await text(c.page, '#title'), `${'C'.repeat(32)}'s room`.slice(0, 32), 'default room name');
   ok('a default room name from a 32-character player name is cut to 32 characters and accepted');
+
+  await recovery();
 
   // A game id the service does not serve: a second dev server built with VITE_GAME, same signaling service
   const unregisteredPort = await freePort();

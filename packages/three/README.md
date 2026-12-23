@@ -2,6 +2,8 @@
 
 Batch drawing for armies in [three.js](https://threejs.org/): skeletal animation baked into a bone texture, so thousands of animated units draw in one instanced call per model and level of detail, each unit with its own clip, transition, team color, scale and custom values. The batches draw with your own materials, so each scene keeps its own lighting, fog and effects.
 
+See [Screen-space outlines](../../docs/rts-integration.md#screen-space-outlines) for an integration example.
+
 ## Install
 
 ```sh
@@ -178,6 +180,7 @@ model.dispose();
 - `pick(ray)` returns the nearest submitted body's ID along a normalized world ray,
   or `undefined` for a miss, during a frame or after disposal. This approximates units
   with spheres and ignores scenery and pixel occlusion. Use IDs distinct from `undefined`.
+- [`setOutline` and `render`](src/sceneKit.ts) configure and draw the optional screen-space outline pass with the scene.
 - `dispose()` detaches the group and frees static instance resources and unit batches
   once. Create another kit to rebuild. The renderer, models, static geometries, static
   materials and their textures remain yours. Invalid dimensions throw `RangeError`,
@@ -192,6 +195,8 @@ The existing `@pocketrts/three/scene` import exposes these same helpers. Combine
 |--------|------|
 | `staticBatches`, `StaticInstance` | Group repeated scenery into instanced meshes by shared geometry and material. |
 | `outlineMaterial` | Draw an expanded back-face shell around a closed mesh with smooth normals. |
+| [`ScreenOutline`, `ScreenOutlineOptions`](src/screenOutline.ts) | Draw outlines in screen space using application-supplied object IDs and scene depth. |
+| [`checkOutlineSupport`, `OutlineIssue`](src/screenOutline.ts) | Probe whether the renderer supports the screen-space pass. |
 | `portraitCamera` | Frame a subject's bounding sphere in an orthographic portrait view. |
 | `EffectPool` | Limit and reuse short-lived scene objects and drive their animation by age. |
 
@@ -205,10 +210,11 @@ The existing `@pocketrts/three/scene` import exposes these same helpers. Combine
 
 ## three.js versions
 
-Two things depend on three.js internals, verified for 0.170 through 0.187:
+These paths use three.js internals in the supported 0.170 to 0.187 range.
 
 - The shader chunks the patch replaces (`#include <common>`, `void main() {`, `#include <beginnormal_vertex>`, `#include <begin_vertex>`, `#include <color_vertex>`). A missing chunk throws.
 - Growing a batch: three.js caches an instanced geometry's capacity in the private field `_maxInstanceCount` on its first draw and clamps later draws to it. The batch clears the field when it grows; were the field renamed, instances past the first capacity would silently not draw. The demo's "A grown batch draws every unit" check catches that.
+- Screen-space outlines mark the RGBA8 offscreen target with `isXRRenderTarget` to use canvas tone mapping and sRGB encoding. `checkOutlineSupport` verifies the result by reading a probe pixel. Compositing needs standard depth, so the check also rejects logarithmic and reversed depth.
 
 ## License
 

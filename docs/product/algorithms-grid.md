@@ -1,6 +1,6 @@
 # Algorithms: grid algorithms (@pocketrts/grid)
 
-`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, A* over per-cell float costs within an area, 4-connected regions, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view and fog of war per side, polygons, 8-connected wall chains, formations in ranks (line, column, wedge, loose) and a column march system. The published ES module includes TypeScript types and has no DOM access or runtime dependencies. It bundles the math, noise and random number helpers it uses from `@pocketrts/determinism` at build time.
+`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, A* over per-cell float costs within an area, 4-connected regions, directed reachability, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view and fog of war per side, polygons, 8-connected wall chains, formations in ranks (line, column, wedge, loose) and a column march system. The published ES module includes TypeScript types and has no DOM access or runtime dependencies. It bundles the math, noise and random number helpers it uses from `@pocketrts/determinism` at build time.
 
 ## Grid conventions
 
@@ -15,7 +15,7 @@
 - **The game owns the grid.** Pathfinding reads the arrays and callbacks it is given (costs, blocks, step rules) and never stores game objects.
 - **Corner rule.** `cornerFree(block, w, a, b)` allows a diagonal step from `a` to `b` only when neither cell nor either of the two corner cells it brushes past is blocked (non-zero in `block`); it is symmetric in `a` and `b`. With this rule units never squeeze between two diagonal obstacles, so a one-cell-wide 8-connected wall closes.
 - **Determinism.** Every result is deterministic for identical inputs and identical call sequences, including budgeted flow-field progress, so the package is safe in lockstep simulations. Results may change between versions, and every peer of a match runs the same version: see `docs/product/algorithms-determinism.md` "Versions and results".
-- **Reused buffers.** `FlowFields`, `LocalPathfinder`, `CostPathfinder` and `BucketGrid` own and reuse their buffers and are not re-entrant: one instance per world, or one shared instance when calls never interleave.
+- **Reused buffers.** `FlowFields`, `GridReach`, `LocalPathfinder`, `CostPathfinder` and `BucketGrid` own and reuse their buffers and are not re-entrant: one instance per world, or one shared instance when calls never interleave.
 
 ## Flow fields
 
@@ -53,6 +53,8 @@ A `FlowField` exposes `key`, `layer`, `cell` (the first goal cell), `seeds`, `di
 - `fields` (the cache by key, in creation order), `version`, `computed` (searches started so far) and `options` are readable.
 
 ### Saving and restoring flow fields
+
+`FlowFields.revision` starts at 1 and increases on every `invalidate()` and successful `restore()`. It stays outside snapshots, so restoring an old `version` still invalidates results cached by revision.
 
 `FlowFields.save()` returns an independent `FlowFieldsSnapshot` for the same grid package version. It preserves the dimensions, grid version, search count, cached fields in creation order and queued searches in execution order, including progress within each search. A job with `dirs: null` writes directly into the field’s visible directions. A refresh has its own directions until it finishes.
 
@@ -103,13 +105,15 @@ A dimension mismatch, duplicate or dead field, missing layer, inconsistent direc
 | `sizes` | Cells in each region, indexed by region number. |
 | `largest` | The region with the most cells, the lowest-numbered one on a tie; -1 when no cell is passable. |
 
+For movement rules with one-way or diagonal steps, see `docs/product/algorithms-grid-reach.md` "Directed reachability".
+
 ## Straight-line reach
 
 `lineReach(ax, ay, bx, by, cellSize, w, stuck, sample = 16)` returns the fraction (0 to 1) of the straight move from (ax, ay) to (bx, by), in world units, that is clear. The line is sampled every `sample` world units (⌈length / `sample`⌉ samples); at each new cell, `stuck(fromCell, toCell)` decides whether the move is blocked. When the line crosses a corner diagonally, it is also blocked when both ways around the corner (via either orthogonal neighbour) are blocked. On a block the result is the fraction at the last clear sample, so a unit stops less than one sample short of the obstacle. A zero-length move returns 1.
 
 ## Nearest acceptable cell
 
-`nearestCell(w, h, cell, maxR, ok)` returns `cell` when `ok` accepts it. Otherwise it returns the closest accepted cell by Euclidean distance across all square rings of radius 1 to `maxR` within the grid. Equal distances favour the smaller ring, then the first cell in row order. When nothing within `maxR` is accepted it returns `cell` itself.
+`nearestCell(w, h, cell, maxR, ok)` returns `cell` when `ok` accepts it. Otherwise it returns the closest accepted cell by Euclidean distance across all square rings of radius 1 to `maxR` within the grid. Equal distances favour the smaller ring, then the first cell in row order. `Infinity` covers the entire grid. When nothing within `maxR` is accepted it returns `cell` itself.
 
 ## Distance field
 

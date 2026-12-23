@@ -3,9 +3,9 @@ export const GOAL = 24;
 
 /** The whole match: one lane per seat, raced by pressing Advance. */
 export interface Race { frame: number; lanes: number[] }
-export const isRace = (v: unknown): v is Race => {
+export const isRace = (v: unknown, lanes = 3): v is Race => {
   const r = v as Race | null;
-  return !!r && typeof r === 'object' && Number.isSafeInteger(r.frame) && Array.isArray(r.lanes) && r.lanes.length === 3 &&
+  return !!r && typeof r === 'object' && Number.isSafeInteger(r.frame) && Array.isArray(r.lanes) && r.lanes.length === lanes &&
     r.lanes.every(n => Number.isSafeInteger(n) && n >= 0 && n <= GOAL);
 };
 

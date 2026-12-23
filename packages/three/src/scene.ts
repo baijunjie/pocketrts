@@ -146,3 +146,5 @@ export class EffectPool<T extends THREE.Object3D> {
     this.free.length = 0;
   }
 }
+
+export { ScreenOutline, checkOutlineSupport, type ScreenOutlineOptions, type OutlineIssue } from './screenOutline.js';

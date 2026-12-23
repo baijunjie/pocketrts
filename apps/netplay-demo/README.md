@@ -12,7 +12,7 @@ The page has two views:
 1. Pick a client, send a message, press **Ready** on a panel, or let the host leave the room to see the next client take over.
 2. Press **Get ready and start**. **Advance** moves a client's own piece.
 3. Press **Cut the network**. The computer plays the seat.
-4. Press **Reconnect**. The client returns with its private ticket and gets control only after the host has compared its checksum. With **Rebuild its game wrongly**, or without **May return to its seat**, it is connected but refused.
+4. Watch the countdown between attempts. **Reconnect** restores the network immediately. **Give up the seat** stops recovery. The host checks the client's state before returning control. Try **Rebuild its game wrongly** or clear **May return to its seat** to see a refusal.
 5. Cut off the host to see an election. The signaling service names a new host only when the old lease ends, after up to about 15 seconds.
 
 The real clients also show hosting with a password, the room list, room sizes offered by the service, chat through `ChatGate`, a shared title and ready flags through `connectLobby`, host migration, and the demo's own English text for every reason code.
@@ -31,7 +31,12 @@ The real clients also need the signaling service, in a second terminal:
 pnpm --filter @pocketrts/signal dev          # ws://localhost:8787/<game>, game "demo" registered
 ```
 
-Then open `http://localhost:5180/#webrtc`. Create a room in Player A and enter its code in Player B; press **Leave** in Player A to see the host move to Player B. To play across windows or devices, use **open a single client** or go directly to `/client.html` on each device. For LAN access, start Vite with `pnpm --filter @pocketrts/netplay-demo dev --host 0.0.0.0` and use the computer’s LAN address in the URL. By default each client connects to port 8787 on that host.
+Then open `http://localhost:5180/#webrtc`. Create a room in Player A and enter its code in Player B. Choose one of these paths.
+
+- To transfer hosting, press **Leave** in Player A. Player B takes over.
+- To test recovery, keep both clients in the room. Press **Ready** as B and start the match as A. As B, press **Cut the network** and then **Reconnect now** or **Give up**. Use **Damage this copy** while offline to force a snapshot after a failed check. To refuse a return, clear the player's checkbox under **May return after a lost connection** on the host. A new host uses its own settings.
+
+To play across windows or devices, use **open a single client** or go directly to `/client.html` on each device. For LAN access, start Vite with `pnpm --filter @pocketrts/netplay-demo dev --host 0.0.0.0` and use the computer’s LAN address in the URL. By default each client connects to port 8787 on that host.
 
 Other commands:
 
@@ -59,23 +64,25 @@ The default game id `demo` is registered by default on the Node signaling servic
 |------|------|
 | `index.html` | Playground entry point with both views and a link to the standalone client |
 | `src/memoryNetwork.ts` | The simulated sockets and direct links, with latency and cuts, around the signaling core |
-| `src/simulation.ts` | The three simulated clients, from room to match and back, without DOM: `connectLobby`, `connectSeats`, `resumeMatch` |
-| `src/race.ts` | The race rules, simulation step, validation and checksum shared by the three clients |
+| `src/simulation.ts` | The three simulated clients and their `connectLobby`, `connectSeats` and `MatchRecovery` wiring. |
+| `src/race.ts` | The race rules, simulation step, validation and checksum shared by the simulated and WebRTC clients. |
 | `src/simulated.ts` | Panels, controls and event log of the simulated view |
 | `src/playground.ts`, `src/playground.css` | Switch views, load each iframe on demand and fit it to its client content, and lay out the page |
 | `client.html` | Single-client entry point and verification widget mount for both player panels and standalone windows. |
 | `src/config.ts` | Builds the `NetConfig` and wires up the optional browser ticket provider. |
 | `src/main.ts` | Handles verification and room discovery, connects the `room` channel through `connectLobby` and filters the `chat` channel with `ChatGate`. |
-| `src/text.ts` | English text for `JoinReason` and `CloseReason` codes, and for a failed room registration |
+| [`src/match.ts`](src/match.ts) | `ClientMatch` connects the real client's race and seat control to `MatchRecovery` and the saved ticket. |
+| [`src/cuttableNetwork.ts`](src/cuttableNetwork.ts) | `CuttableNetwork` lets the real client interrupt and restore its browser transports. |
+| `src/text.ts` | English messages for connection failures, recovery and room registration. |
 | `vite.config.ts` | Vite build entries for the playground and standalone client, source-condition resolution of the workspace packages, and the build version hash |
 | `tests/simulation.test.ts` | Checks signaling cleanup after failed or cancelled connections and guards the race against nondeterministic operations |
-| `scripts/e2e.mjs` | End-to-end check in a real Chrome (below) |
+| [`scripts/e2e.mjs`](scripts/e2e.mjs) | Drives room and match recovery scenarios in Chromium using both simulated and live WebRTC clients. |
 
 ## End-to-end check
 
 `scripts/e2e.mjs` drives a real Chrome through `playwright-core`. It starts the Node signaling service and a Vite dev server on free ports. In the simulated view it checks chat, readiness and start, a cut client covered, refused and returned, a replaced host, a host leaving the room, reset, narrow and right-to-left layouts, and that nothing connects outside the page. In the WebRTC view it creates and joins a room across the two panels, sends a chat message, toggles a ready flag, and has Player A leave so Player B becomes the host. It checks desktop and mobile panel layout and captures screenshots at both widths.
 
-Using the standalone client in three isolated browser contexts, it checks: hosting with a password, the room list, joining by code, a wrong password refused, joining from the list, chat both ways, `HostState` changes seen alike, host migration after the host's page closes, room sizes following the service limits, the name field locked in a room, leaving shown as a notice rather than an error, a long default room name cut to fit, and (on a second dev server built with `VITE_GAME`) a page whose game the service does not serve. It stops everything it started before exiting.
+Using the standalone client in three isolated browser contexts, it checks: hosting with a password, the room list, joining by code, a wrong password refused, joining from the list, chat both ways, `HostState` changes seen alike, host migration after the host's page closes, room sizes following the service limits, the name field locked in a room, leaving shown as a notice rather than an error, a long default room name cut to fit, and (on a second dev server built with `VITE_GAME`) a page whose game the service does not serve. The match checks cover a verified return with immediate chat, snapshot recovery after a mismatch, refusal and retry, tab refresh, a new host during play, a second match in the same room, cancellation, expiration and a partial saved record. The script stops the servers it started before exiting.
 
 - `CHROME_PATH` (required): a Chrome or Chromium executable. A separate browser instance is launched; open windows are not touched.
 - `E2E_OUT`: where screenshots go (default: a `pocketrts-netplay-e2e` folder in the system temp directory).

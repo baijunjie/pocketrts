@@ -56,7 +56,25 @@
           </form>
           <ul id="members" class="list"></ul>
           <button id="ready" type="button">Ready</button>
+          <button id="start" type="button">Start match</button>
           <button id="leave" type="button">Leave</button>
+        </div>
+
+        <div id="match" class="card" hidden>
+          <h2>Match</h2>
+          <p id="match-status" role="status"></p>
+          <p id="match-attempt" class="muted"></p>
+          <ol id="lanes" class="lanes"></ol>
+          <p class="muted">Frame <span id="frame"></span> · checksum <code id="sum"></code></p>
+          <div class="actions">
+            <button id="advance" type="button">Advance</button>
+            <button id="cut" type="button">Cut the network</button>
+            <button id="damage" type="button">Damage this copy</button>
+            <button id="retry" type="button">Reconnect now</button>
+            <button id="give-up" type="button">Give up</button>
+            <button id="finish" type="button">Finish the match</button>
+          </div>
+          <fieldset id="returns" class="returns"><legend>May return after a lost connection</legend></fieldset>
         </div>
 
         <div class="card">

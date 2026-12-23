@@ -157,7 +157,10 @@ for code, canonical in urls.items():
             assert path in package_page.chunks and f"`{path}`" in package_md, (code, path)
         npm = "https://www.npmjs.com/package/@pocketrts/" + pkg["id"]
         assert package_page.select("a", href=npm) and npm in package_md
-        assert len(package_page.select("a", href=f"/demos/{pkg['demo']}/", target="_blank")) == 1
+        launch, = package_page.select("a", href=f"/demos/{pkg['demo']}/", target="_blank")
+        if pkg["hint"]:
+            hint_id = pkg["id"] + "-hint"
+            assert launch.get("aria-describedby") == hint_id and package_page.select("p", id=hint_id), (code, pkg["id"])
         assert package_page.select("a", href=f"{REPOSITORY}/tree/main/apps/{pkg['demo']}-demo")
     for link in package_page.select("a"):
         href = link.get("href", "")

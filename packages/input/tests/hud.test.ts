@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { HudButtons, HudLayout } from '../src/hud.js';
+import { HudButtons, HudLayout, placeActionMenu } from '../src/hud.js';
 import { GestureRecognizer } from '../src/gestures.js';
 
 const at = { x: 20, y: 15 };
@@ -41,4 +41,15 @@ it('captures disabled buttons and slide-outs without triggering battlefield pinc
   hud.down(3, at, 60, [button]);
   hud.cancel();
   expect(hud.up(3, at, 80)).toBeUndefined();
+});
+
+it('centres action menus, flips near the top and allows a minimum height without escaping the bounds', () => {
+  const bounds = { x: 12, y: 18, width: 180, height: 100 };
+  const trigger = { x: 160, y: 30, width: 40, height: 10 };
+  const menu = { width: 120, height: 80 };
+  expect(placeActionMenu(trigger, menu, bounds)).toEqual({ x: 72, y: 48, maxHeight: 70 });
+  expect(placeActionMenu(trigger, menu, bounds, { side: 'above', minHeightPx: 64 }))
+    .toEqual({ x: 72, y: 18, maxHeight: 64 });
+  expect(placeActionMenu({ ...trigger, x: 42, y: 115 }, menu, bounds)).toEqual({ x: 12, y: 27, maxHeight: null });
+  expect(() => placeActionMenu(trigger, menu, bounds, { gapPx: -1 })).toThrow(RangeError);
 });

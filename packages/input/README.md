@@ -9,6 +9,8 @@ with a custom input loop or mount the optional Kits for browser event handling.
 
 Try the [flight map](../../apps/input-demo) to select drones, give movement orders and track their routes on the radar.
 
+See [Dynamic action menus](../../docs/rts-integration.md#dynamic-action-menus) for an integration example.
+
 ## Install
 
 ```sh
@@ -26,7 +28,7 @@ ES module, TypeScript types included.
 | [`src/camera.ts`](src/camera.ts) and [`src/browser.ts`](src/browser.ts) | `CameraController` acts on a caller-supplied `CameraRig` and `attachCamera` adds optional browser wiring through `@pocketrts/input/browser`. |
 | [`src/wheel.ts`](src/wheel.ts), [`src/edge.ts`](src/edge.ts), [`src/focus.ts`](src/focus.ts), [`src/controls.ts`](src/controls.ts) and [`src/devices.ts`](src/devices.ts) | Camera and input helpers cover wheel classification, edge scrolling, unit focus, slider and joystick mapping, and device and layout routing. |
 | [`src/minimap.ts`](src/minimap.ts) and [`src/minimapKit.ts`](src/minimapKit.ts) | Core projects minimap geometry and the Kit mounts a Canvas panel. |
-| [`src/hud.ts`](src/hud.ts) and [`src/hudKit.ts`](src/hudKit.ts) | Core handles layout, button state and tooltip placement, and the Kit exports the DOM controllers. |
+| [`src/hud.ts`](src/hud.ts) and [`src/hudKit.ts`](src/hudKit.ts) | Core handles layout, button state and placement, and the Kit exports the DOM controllers, including [`src/hudActionMenu.ts`](src/hudActionMenu.ts). |
 | [`src/pointerLock.ts`](src/pointerLock.ts) and [`src/pointerLockKit.ts`](src/pointerLockKit.ts) | Core handles cursor and click calculations, and the Kit binds the browser's pointer lock. |
 
 ## Battlefield input
@@ -276,7 +278,8 @@ Open [the sector map](http://127.0.0.1:8000/examples/convoy.html) to move a tank
 | `HudButtons`, `HudButton`, `HudAction` | Track each pointer captured by a button and report taps and holds separately from battlefield gestures. |
 
 `@pocketrts/input/hud/core` exports the same Core as `@pocketrts/input/hud`, including
-`placeTooltip` for arranging a floating label within given bounds.
+`placeTooltip` for arranging a floating label within given bounds and
+[`placeActionMenu`](src/hud.ts) for positioning a menu within the HUD.
 
 ## DOM HUD (`@pocketrts/input/hud/kit`)
 
@@ -285,6 +288,7 @@ Open [the sector map](http://127.0.0.1:8000/examples/convoy.html) to move a tank
 | [`mountTooltips`](src/hudTooltips.ts) | Attaches hover, keyboard focus and touch or pen hold descriptions to DOM controls. |
 | [`mountCards`](src/hudCards.ts) | Owns card presses and pointer capture and reports taps, holds, drag previews and drops. |
 | [`mountHorizontalScroll`](src/hudScroll.ts) | Maps wheel and drag movement onto an overflowing row. |
+| [`mountActionMenu`](src/hudActionMenu.ts) | Binds a dynamic button menu and holds the displayed choice while it is being confirmed. |
 
 The controllers are independently mountable. The application owns the controls, their content and the actions
 that follow each gesture. See the [flight deck](../../apps/input-demo/src/deck.ts) for their public imports and wiring.

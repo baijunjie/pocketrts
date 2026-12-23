@@ -23,6 +23,11 @@ The [`./map`](src/map.ts) export supplies `GridMap` and the `MAPS` presets. `Gri
 
 [`apps/grid-demo/src/timeline.ts`](src/timeline.ts) manages playback for the current destination. `Timeline` stores previews for scrubbing and restores the simulation by replaying orders and formation changes at their original steps. `trails` supplies route overlays for live and preview frames.
 
+In **Who can get there?**, infantry start outside a closed gate. Compare the highlighted area and the fallback square with the route a sapper can take. Open the gate to restore direct access. Send a wagon to **West bank** with the bridge closed, then reopen it. Send a unit into the quarry to test a one-way drop.
+
+The [passages map](src/passages.ts) supplies the movement layers, destinations and order logic for **Who can get there?**.
+[`apps/grid-demo/src/passagesView.ts`](src/passagesView.ts) binds the controls and draws enclosed areas and alternate routes.
+
 The regression tests in [`apps/grid-demo/tests/`](tests/) cover the following parts of the demo.
 
 - [`presets.test.ts`](tests/presets.test.ts) checks starting formations, first orders and fitting goal spots among rocks.
@@ -31,6 +36,7 @@ The regression tests in [`apps/grid-demo/tests/`](tests/) cover the following pa
 - [`assembly.test.ts`](tests/assembly.test.ts) checks how far slow and fast units walk to form up and when a new order keeps or resets their chosen places.
 - [`redirect.test.ts`](tests/redirect.test.ts) checks new destinations and reversals while the army is split or passing obstacles, including whether the rear stays with the group.
 - [`bends.test.ts`](tests/bends.test.ts) checks movement through successive hairpins and orders to continue or turn back mid-bend.
+- [`passages.test.ts`](tests/passages.test.ts) checks gate and bridge access, one-way terrain and alternate destinations.
 - [`timeline.test.ts`](tests/timeline.test.ts) checks replay and reset, restoration of earlier orders and formations, and new orders issued while seeking. It also covers backward steps and slider rounding near the end of a march.
 
 The map is small on phone screens; it is easiest to use on a tablet or desktop.

@@ -67,6 +67,11 @@ export class ChatGate {
     else this.muted.delete(member);
   }
 
+  /** A replacement ordered channel starts at zero. Keep the sender's rate limit and mute across connections. */
+  restartSequence(member: number): void {
+    this.sequence.delete(member);
+  }
+
   /** Supply a per-sender increasing sequence on ordered channels to reject replays. */
   accept(member: number, text: string, nowMs: number, sequence?: number): boolean {
     if (!Number.isSafeInteger(member) || member < 0) return false;

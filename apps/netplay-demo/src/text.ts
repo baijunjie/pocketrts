@@ -2,7 +2,8 @@
  * The demo's own words for the reason codes of the shared layer. The packages carry no user-facing text; every
  * game keeps a table like this one in its own language.
  */
-import { LIMITS, type CloseReason, type JoinReason, type SignalReason } from '@pocketrts/net';
+import { LIMITS, type CloseReason, type JoinReason, type RecoveryFailure, type SignalReason } from '@pocketrts/net';
+import type { ResumeReason } from '@pocketrts/net/protocol';
 import { config } from './config.js';
 
 const JOIN_TEXT: Record<JoinReason, string> = {
@@ -42,4 +43,34 @@ const CLOSE_TEXT: Record<CloseReason, string> = {
 
 export function closeText(reason: CloseReason): string {
   return CLOSE_TEXT[reason];
+}
+
+const RESUME_TEXT: Record<ResumeReason, string> = {
+  expired: 'The match no longer exists.',
+  duplicate: 'Your old connection has not closed yet.',
+  version: 'The match runs a different version of the demo.',
+  unavailable: 'The match cannot take you back right now.',
+  link: 'Could not link directly to every player.',
+  timeout: 'Nobody answered in time.',
+  game: JOIN_TEXT.game,
+  cancelled: 'The attempt was cancelled.',
+};
+
+/** Text for one failed attempt to return, which is followed by another. */
+export function resumeText(reason: ResumeReason): string {
+  return RESUME_TEXT[reason];
+}
+
+const RECOVERY_TEXT: Record<RecoveryFailure, string> = {
+  expired: RESUME_TEXT.expired,
+  version: RESUME_TEXT.version,
+  game: RESUME_TEXT.game,
+  exhausted: 'You could not return to the match. All attempts failed.',
+  unrecoverable: 'You could not return to the match. The host refused your copy.',
+  error: 'You could not return to the match.',
+};
+
+/** Text for `MatchRecovery` giving up. */
+export function recoveryText(reason: RecoveryFailure): string {
+  return RECOVERY_TEXT[reason];
 }

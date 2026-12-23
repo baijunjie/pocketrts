@@ -39,21 +39,28 @@ export function nearestCell(w: number, h: number, cell: number, maxR: number, ok
   if (ok(cell)) return cell;
   const cx = cell % w, cy = (cell / w) | 0;
   let best = cell, bestD = Infinity;
-  for (let r = 1; r <= maxR && r * r < bestD; r++) {
-    for (let dy = -r; dy <= r; dy++) {
-      for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-        const x = cx + dx, y = cy + dy;
-        if (x < 0 || y < 0 || x >= w || y >= h) continue;
-        const c = y * w + x;
-        if (!ok(c)) continue;
-        const d = dx * dx + dy * dy;
-        if (d < bestD) {
-          bestD = d;
-          best = c;
-        }
+  function consider(x: number, y: number): void {
+    const c = y * w + x;
+    if (!ok(c)) return;
+    const d = (x - cx) ** 2 + (y - cy) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  // Visit just the perimeter in row order. Clip each edge separately for long, narrow maps.
+  const last = Math.min(maxR, Math.max(cx, w - 1 - cx, cy, h - 1 - cy));
+  for (let r = 1; r <= last && r * r < bestD; r++) {
+    const left = cx - r, right = cx + r, top = cy - r, bottom = cy + r;
+    const firstX = Math.max(0, left), lastX = Math.min(w - 1, right);
+    if (top >= 0) for (let x = firstX; x <= lastX; x++) consider(x, top);
+    if (left >= 0 || right < w) {
+      for (let y = Math.max(0, top + 1); y < Math.min(h, bottom); y++) {
+        if (left >= 0) consider(left, y);
+        if (right < w) consider(right, y);
       }
     }
+    if (bottom < h) for (let x = firstX; x <= lastX; x++) consider(x, bottom);
   }
   return best;
 }

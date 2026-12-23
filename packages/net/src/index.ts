@@ -11,3 +11,6 @@ export {
 export { channels, type Channel, type Channels } from './channels.js';
 export { HostState, MAX_PENDING_REQUESTS, type HostStateHooks } from './hostState.js';
 export { ResumeError } from './match.js';
+export {
+  MatchRecovery, type Loss, type RecoveryFailure, type RecoveryOptions, type RecoverySource, type RecoveryStage,
+} from './recovery.js';

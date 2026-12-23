@@ -129,3 +129,32 @@ export function placeTooltip(anchor: Point & Partial<Size>, label: Size, bounds:
     availableHeight: Math.max(0, flip ? above : below),
   };
 }
+
+export interface ActionMenuPlacement {
+  /** Prefer above, flipping to the roomier side if needed. Default 'auto'. */
+  side?: 'auto' | 'above' | 'below';
+  /** Separation from the anchor in logical CSS pixels. Default 8. */
+  gapPx?: number;
+  /** Allow covering the anchor to keep this much height, within the bounds. Default 0. */
+  minHeightPx?: number;
+  /** Constrain height for scrolling. Default true. */
+  limitHeight?: boolean;
+}
+
+/** Centre on the anchor within a visible rectangle. All sizes and positions use the same logical units. */
+export function placeActionMenu(anchor: Point & Size, menu: Size, bounds: Point & Size, options: ActionMenuPlacement = {}) {
+  const { side = 'auto', gapPx = 8, minHeightPx = 0, limitHeight = true } = options;
+  if (![gapPx, minHeightPx].every(n => Number.isFinite(n) && n >= 0)) {
+    throw new RangeError('gapPx and minHeightPx must be finite and nonnegative');
+  }
+  const bottom = bounds.y + bounds.height;
+  const above = Math.min(bottom, anchor.y - gapPx) - bounds.y;
+  const below = bottom - Math.max(bounds.y, anchor.y + anchor.height + gapPx);
+  const down = side === 'below' || (side === 'auto' && above < menu.height && below > above);
+  const room = down ? below : above;
+  const maxHeight = limitHeight && menu.height > room ? Math.min(bounds.height, Math.max(minHeightPx, room)) : null;
+  const height = Math.min(menu.height, maxHeight ?? menu.height);
+  const x = Math.min(anchor.x + (anchor.width - menu.width) / 2, bounds.x + bounds.width - menu.width);
+  const y = down ? Math.min(bottom - height, bottom - below) : bounds.y + above - height;
+  return { x: Math.max(bounds.x, x), y: Math.max(bounds.y, y), maxHeight };
+}

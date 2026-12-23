@@ -69,3 +69,23 @@
 .lab { position: relative }
 .lab #cards .pressed { background: var(--signal) }
 .lab .flight-tip { max-inline-size: 22rem }
+
+.lab .stage { position: relative }
+.dispatch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-block-start: 12px; font-variant-numeric: tabular-nums }
+.lab #offers { background: var(--green); border-color: var(--green) }
+#fuel { color: var(--green); font-weight: 650 }
+#wind { font-size: .9rem; color: #d1e7db }
+.lab #receipt { padding: 0; min-height: 0; border: none; color: #d1e7db }
+#routes-menu {
+  position: absolute; left: 0; top: 0; z-index: 1; width: 19rem; padding: 12px;
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+  background: #102b24; border-radius: 12px; border: 1px solid #95baa6; box-shadow: 0 6px 20px #071a1680;
+}
+#routes-menu:not([hidden]) { display: grid; gap: 10px }
+#routes-menu .readout { align-items: center; gap: 6px }
+.lab #cancel-flight { padding: 5px 9px; color: white; background: transparent; font-size: .88rem }
+#routes-menu > button { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px }
+#routes-menu > button:disabled { opacity: .74 }
+#routes-menu b { font-variant-numeric: tabular-nums; font-size: .9rem }
+#routes-menu > button:enabled:active { background: var(--signal) }
+#routes-menu small { color: #d1e7db }

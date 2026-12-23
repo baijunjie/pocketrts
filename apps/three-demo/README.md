@@ -4,6 +4,7 @@ Interactive WebGL 2 demo of [`@pocketrts/three`](../../packages/three) (private 
 
 - Raise **Army size** to draw up to 4,000 spearmen and 500 serpents. Drag horizontally to orbit, change **Camera distance** to zoom and pick a unit to highlight it. With the battlefield focused, use the arrow keys, Enter to highlight a unit near the center and Escape to deselect. Reduced motion starts the animation paused.
 - Compare **Automatic**, **Full** and **Coarsest** detail. **Tint by detail** shows full, mid and low detail in cyan, gold and pink. Serpents have just one level. The readouts show measured frame rate, battlefield draw calls including shadows, frustum-visible units, active unit batches, static batches and renderer geometry and texture counts.
+- Turn on **Overlap** and **Outline units** to inspect the edges behind a pillar. Add **Translucent shield**, lower **Resolution** to 60% and compare **Outline MSAA** on and off. Orbit to see how visibility changes with depth.
 - **Clear scene** stops drawing and disposes the battlefield, portraits and their assets. Renderer-owned caches may remain, including a lighting lookup texture in three.js 0.187. **Rebuild** starts a fresh scene with the current settings on the same renderer. **Reset** restores the defaults.
 - Change the portrait team or redraw both portraits every frame. Expand **Inspect the pixel checks on this GPU** to inspect results or run them again.
 
@@ -14,6 +15,8 @@ Interactive WebGL 2 demo of [`@pocketrts/three`](../../packages/three) (private 
 | `src/scenery.ts` | Static tree instances sharing geometry and materials across the forest. |
 | `src/interact.ts` | Pointer orbit, ray picking and keyboard controls. |
 | `src/portrait.ts` | Portraits drawn offscreen with the same renderer and models, in separate batches with their own lights and materials. |
+| [`src/outline.ts`](src/outline.ts) | Supplies the screen outline settings and object ID encoding used by the demo materials. |
+| [`src/outlineChecks.ts`](src/outlineChecks.ts) | Checks screen-space width, depth occlusion and transparency in pixel reads, and checks disposal of the render targets. |
 | `src/checks.ts` | Pixel checks for animation and fades, team colors, batch growth, level coverage, portrait isolation and two cycles of static and animated batch disposal with pick and memory checks. |
 | `src/main.ts` | Controls, render loop, measurements, scene teardown and reconstruction. Checks run at startup and on demand. `window.threeDemoChecks()` returns results for automated runs, or an empty array while cleared. |
 

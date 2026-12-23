@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { npmRegistry, repository, type PackageEntry } from '../shared/packages.ts'
 
-const hints = new Set(['input', 'three', 'netplay', 'lockstep'])
+const hints = new Set(['grid', 'input', 'three', 'netplay', 'lockstep'])
 
 function manifest(directory: string) {
   return JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8')) as {

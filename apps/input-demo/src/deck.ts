@@ -1,10 +1,12 @@
 import { placeTooltip } from '@pocketrts/input/hud/core';
 import type { Point } from '@pocketrts/input';
-import { mountCards, mountHorizontalScroll, mountTooltips } from '@pocketrts/input/hud/kit';
+import { mountActionMenu, mountCards, mountHorizontalScroll, mountTooltips } from '@pocketrts/input/hud/kit';
 import { mountPointerLock } from '@pocketrts/input/pointer-lock/kit';
 
 interface DeckActions {
   count: number;
+  pads: Point[];
+  firstSelected(): number;
   busy(): boolean;
   begin(): void;
   select(index: number, center: boolean): void;
@@ -83,9 +85,67 @@ export function mountDeck(actions: DeckActions) {
   for (const [id, sign] of [['back', -1], ['next', 1]] as const) {
     button(id).addEventListener('click', () => row.scrollBy(sign * cards[0].offsetWidth, 0), { signal });
   }
+  const panel = document.querySelector<HTMLElement>('#routes-menu')!;
+  const offers = button('offers'), routes = [button('west'), button('east')];
+  const fuel = document.querySelector('#fuel')!, wind = document.querySelector('#wind')!;
+  const receipt = document.querySelector('#receipt')!;
+  const initial = receipt.textContent;
+  let reserve = 12, shift = 0, drone = 0;
+  const fares = () => [5 + shift, 14 - shift];
+  const menu = mountActionMenu<{ index: number; pad: number; cost: number }>(document.querySelector<HTMLElement>('.stage')!, panel, {
+    render() {
+      return fares().map((cost, pad) => {
+        const route = routes[pad];
+        route.disabled = reserve < cost;
+        route.querySelector('b')!.textContent = route.disabled ? `Need ${cost} fuel` : `${cost} fuel`;
+        return { button: route, key: pad, value: { index: drone, pad, cost } };
+      });
+    },
+    activate({ index, pad, cost }) {
+      reserve -= cost;
+      actions.send(index, actions.pads[pad]);
+      receipt.textContent = `Drone ${index + 1} → ${pad ? 'East' : 'West'} pad · ${cost} fuel spent.`;
+      display();
+    },
+    outside: e => offers.contains(e.target as Node) ? 'ignore' : 'dismiss',
+    closed: () => offers.setAttribute('aria-expanded', 'false'),
+  });
+  function display() {
+    fuel.textContent = `Fuel ${reserve}/18`;
+    wind.textContent = `Live fares · W ${fares()[0]} / E ${fares()[1]}`;
+    menu.refresh();
+  }
+  function refuel() {
+    reserve = 12;
+    shift = 0;
+    receipt.textContent = initial;
+    display();
+  }
+  refuel();
+  const timer = window.setInterval(() => {
+    reserve = Math.min(18, reserve + 1);
+    shift = (shift + 1) % 5;
+    display();
+  }, 2000);
+  function show(i: number, anchor: HTMLButtonElement, focus: boolean) {
+    if (actions.busy() || menu.held) return;
+    drone = i;
+    document.querySelector('#routes-title')!.textContent = `Drone ${i + 1} · Flight offers`;
+    if (menu.open(anchor, focus)) offers.setAttribute('aria-expanded', 'true');
+  }
+  offers.addEventListener('keydown', e => {
+    if (e.repeat && e.key === 'Enter') e.preventDefault();
+  }, { signal });
+  offers.addEventListener('click', e => {
+    if (menu.held) return;
+    if (menu.visible) return menu.close();
+    show(Math.max(0, actions.firstSelected()), offers, !e.detail);
+  }, { signal });
+  button('cancel-flight').addEventListener('click', () => menu.close(), { signal });
+
   const gestures = mountCards<number>(row, {
     resolve(event) {
-      if (actions.busy() || event.button !== 0) return null;
+      if (actions.busy() || menu.held) return null;
       const element = (event.target as Element).closest('button');
       if (!element) return null;
       actions.begin();
@@ -97,6 +157,11 @@ export function mountDeck(actions: DeckActions) {
       switch (event.kind) {
         case 'tap': case 'double-tap': actions.select(i, event.kind === 'double-tap'); break;
         case 'hold': document.querySelector('#status')!.textContent = actions.describe(i); break;
+        case 'secondary':
+          tips.hide();
+          show(i, cards[i], false);
+          break;
+        case 'drag-start': menu.close(); break;
         case 'preview': {
           marker.hidden = false;
           marker.textContent = event.drop ? `Fly drone ${i + 1}` : 'Drop on map or radar';
@@ -116,6 +181,8 @@ export function mountDeck(actions: DeckActions) {
 
   return {
     get active() { return gestures.active; },
+    refuel,
+    selectionChanged: menu.invalidate,
     update(selected: boolean[]) {
       cards.forEach((card, i) => {
         const pressed = String(selected[i]), label = actions.describe(i);
@@ -123,8 +190,11 @@ export function mountDeck(actions: DeckActions) {
         if (card.dataset.tooltip !== label) card.dataset.tooltip = label;
       });
     },
-    cancel() { gestures.cancel(); tips.hide(); },
+    cancel() { gestures.cancel(); tips.hide(); menu.close(); },
     dispose() {
+      clearInterval(timer);
+      receipt.textContent = initial;
+      menu.dispose();
       lock.dispose();
       gestures.dispose();
       tips.dispose();

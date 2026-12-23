@@ -10,6 +10,8 @@ It contains no game rules and no user-facing text: failures are string codes you
 - Runs in browsers. The transports are injected, so tests and other runtimes can provide their own.
 - Needs a signaling service that speaks `@pocketrts/net/protocol`. `apps/signal` in the [pocketrts repository](https://github.com/baijunjie/pocketrts) is the reference service, with Node and Cloudflare Workers entries.
 
+See [Coordinate match recovery](../../docs/rts-integration.md#coordinate-match-recovery) for an integration example.
+
 ## Install
 
 ```sh
@@ -129,6 +131,10 @@ Use `session.canAdvance()` to gate simulation progress and `session.confirmRetur
 
 Every member needs its signaling socket for the duration of a resumable match. The host renews a 12-second lease every four seconds and stops after ten seconds without a fresh grant. Only the service can grant the next term. Losing signaling closes that peer's session with `link`. The last socket closing erases the match. The service handles credentials, elections and handshakes. Game traffic, including snapshots, stays on direct links.
 
+| Export | Role |
+|--------|------|
+| [`MatchRecovery`](src/recovery.ts) | Coordinate reconnect attempts, retained or snapshot recovery and cancellation for the local peer until the game reports an ordered return. |
+
 ### Channels
 
 | Name | Purpose |
@@ -184,7 +190,8 @@ Keep the state well below `MAX_MSG_BYTES`: it travels whole in one message.
 | `lobbyStore` | Connect the lobby to a channel through `HostState`. |
 | `matchHooks` | Authorize seat commands, encode pauses, takeovers and handbacks for the turn scheduler, and confirm verified returns. |
 | `applyControl`, `ControlEvent`, `MatchControl` | Apply ordered pause and seat delegation events to the simulation with a game-supplied controller. |
-| `ChatGate` | Filter chat by mute state, length, sending rate and optional per-sender sequence numbers. |
+| [`ChatGate`](src/matchControl.ts) | Filter chat by mute state, length, sending rate and optional per-sender sequence numbers. |
+| [`ChatGate.restartSequence`](src/matchControl.ts) | Restart the sequence for one sender on a replacement channel while preserving chat limits and mute state. |
 | `connectLobby`, `LobbyLifecycle` (Kit) | Synchronize the lobby, filter eligible members and optionally manage match entry and return to the room. |
 | `LobbyAction`, `LobbyEdit` (Kit) | Describe a request or build an edit from the latest confirmed state when its turn comes. |
 | `LobbyReceipt`, `onReceipt` (Kit) | Report acceptance or rejection for each local request. |

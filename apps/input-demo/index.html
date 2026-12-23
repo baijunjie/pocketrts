@@ -101,7 +101,19 @@
               <div id="cards" role="group" aria-label="Drone cards"></div>
               <button id="next" aria-label="Next drone cards" aria-controls="cards">›</button>
             </div>
-            <p>Drag a card onto the map or radar. Double-tap to center. Hold for details.</p>
+            <p>Drag a card onto the map or radar. Double-tap to center. Hold for details. Right-click for flight offers.</p>
+            <div class="dispatch">
+              <button id="offers" aria-controls="routes-menu" aria-expanded="false">Flight offers</button>
+              <span id="fuel"></span>
+              <span id="wind"></span>
+            </div>
+            <p id="receipt" role="status">Hold a fare to lock it. Release to fly or slide outside the panel to cancel.</p>
+            <div id="routes-menu" role="group" aria-labelledby="routes-title" hidden>
+              <div class="readout"><strong id="routes-title"></strong><button id="cancel-flight">Cancel</button></div>
+              <button id="west"><span>West pad</span><b></b></button>
+              <button id="east"><span>East pad</span><b></b></button>
+              <small>Fares change with the wind. Fuel refills over time.</small>
+            </div>
           </div>
           <div class="toolbar">
             <button id="extend" aria-pressed="false">Add / remove</button>
@@ -141,7 +153,8 @@
         <section><h2>How it works</h2>
           <p>Core turns gestures into taps, boxes and orders with <code>BattlefieldInput</code>. The Kit captures pointers and times holds with <code>mountBattlefield</code>. The scene checks hits and moves drones.</p>
           <p><code>CameraController</code> anchors zoom and eases the turn home. <code>mountMinimap</code> draws the camera outline and routes on the radar.</p>
-          <p>The HUD Kit handles tips and card gestures. The pointer lock Kit sends mouse events to the control under the virtual cursor. Remove both kits to try the map on its own.</p>
+          <p><code>mountActionMenu</code> keeps the fare you pressed as wind changes. Open Flight offers for the first selected drone, or drone 1 by default. Tab to a fare, hold Space and release, or press Enter. Esc closes the panel.</p>
+          <p>The HUD Kit also handles tips and card gestures. The pointer lock Kit sends mouse events to the control under the virtual cursor. Remove both kits to try the map on its own.</p>
         </section>
       </div>
     </main>

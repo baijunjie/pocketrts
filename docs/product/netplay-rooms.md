@@ -84,6 +84,8 @@ Every original member calls `enterResumableMatch()` in the room phase. The sessi
 
 The game must restore the simulation separately. Only the host’s `confirmReturn(id)` makes the returning member eligible to succeed it. With lockstep this follows the ordered `returned(id)` notification (see `docs/product/netplay-lockstep.md` "Recovering a match"). Removing the connection frees the seat. A closed session stays closed.
 
+For retries across sessions, including a switch from the retained world to a snapshot, see `docs/product/netplay-recovery.md` "Recovery across connections".
+
 ## Host election and migration
 
 - **Resumable match.** The service decides who succeeds the host. The host requests renewal every 4 seconds and stops advancing 10 seconds after sending the last request for which it holds a grant, even when alone. A member that loses the host claims authority and waits up to 17 seconds for a decision. `canAdvance()` is false while awaiting initial approval, during a claim, after local lease expiry or once closed. Keep checking it before advancing the simulation. A new term triggers `onHost(id)` if this peer is elected or has an open link to the elected host. Loss of signaling, a rejected claim, expiry without renewal or an unreachable elected host ends the session with `link`.

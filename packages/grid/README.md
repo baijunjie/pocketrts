@@ -4,6 +4,8 @@ Grid algorithms for real-time strategy games on an 8-connected cell grid: flow f
 
 Try it: [`apps/grid-demo`](../../apps/grid-demo) (`pnpm --filter @pocketrts/grid-demo dev`).
 
+See [Directed reachability](../../docs/rts-integration.md#directed-reachability) for an integration example.
+
 ## Install
 
 ```sh
@@ -33,6 +35,9 @@ ES module, TypeScript types included. The build bundles the math, noise and rand
 | `SideVision` | Track visible cells and separately detected entities for each side sharing vision in the simulation. |
 | `LastSeen`, `Sighting` | Keep local exploration and copies of observed entity data separate for each side when switching views. |
 | `FlowFields`, `FlowField`, `FlowLayer`, `FlowFieldOptions`, `DEFAULT_FLOW_FIELD_OPTIONS` | Flow-field cache over one or more layers (`cost` in tenths, 0 = impassable, outer ring must be 0; `canStep`, `canStepDiag`). `get(key, layer, tick, seeds)` returns the cached field or starts one; `maintain(tick)` once per step advances searches within `budget` heap pops, recomputes fields still in use after `invalidate()` and swaps them in whole, and evicts unused ones; `finish(field)` completes one at once. A field's `dirs[cell]` is a direction, `DIR_HERE` on a goal, `DIR_NONE` where not reached yet. |
+| [`FlowFields.revision`](src/flowfield.ts) | Track changes to the flow fields and restores for caches derived from the grid. |
+| [`GridReach`, `ReachArea`, `ReachResult`, `ReachWalk`](src/reach.ts) | Query directed reachability on a movement layer and find a reachable alternative to a blocked destination. |
+| [`RevisionMemo`, `GridRevision`](src/reach.ts) | Cache derived values for the current revision of a movement grid. |
 | `cornerFree(block, w, a, b)` | The usual diagonal rule. |
 | `LocalPathfinder`, `LocalStepRules` | Reusable bounded A* (`find(w, h, start, goal, limit, rules)`, path in `path` / `length`, goal first); gives up beyond `limit` cells of path or `maxNodes` expansions. For short detours where a flow field per target would be waste. |
 | `CostPathfinder`, `CellArea` | Reusable A* over per-cell float costs (0 = impassable) inside a rectangle of cells, with no length limit, for laying roads or rails on a generated map. `find(w, h, start, goal, area, cost, pull)` searches within `area`; `findAround(w, h, start, goal, margin, bounds, cost, pull)` first within the box around both ends widened by `margin`, then on failure within all of `bounds`. Path in `path` / `length`, goal first. |

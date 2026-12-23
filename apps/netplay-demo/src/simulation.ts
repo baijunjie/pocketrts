@@ -3,10 +3,9 @@
  * seats are covered while a client is away and returned after a check. No DOM.
  */
 import {
-  JoinError, ResumeError, SignalClient, channels, createRoom, joinRoom, resumeMatch,
-  type Channel, type RoomDeps, type RoomSession,
+  JoinError, MatchRecovery, ResumeError, SignalClient, channels, createRoom, joinRoom, resumeMatch,
+  type Channel, type RecoveryFailure, type RoomDeps, type RoomSession,
 } from '@pocketrts/net';
-import type { ResumeTicket } from '@pocketrts/net/protocol';
 import { ChatGate, seatOf, startBlocker, type Lobby, type LobbyRules } from '@pocketrts/net/lobby/core';
 import { connectLobby, connectSeats, type ReturnRefusal } from '@pocketrts/net/lobby/kit';
 import { advance, checksum, isRace, tick, type Race } from './race.js';
@@ -14,6 +13,8 @@ import { MemoryNetwork } from './memoryNetwork.js';
 
 const VERSION = 'simulated';
 const CHAT_MAX = 80;
+/** Failed attempts before a client gives up its seat, with growing waits: about 45 seconds. */
+const MAX_FAILURES = 8;
 /** Pace of the host's simulation (ms). */
 const FRAME_MS = 250;
 type Action = 'advance';
@@ -57,23 +58,44 @@ export class Client {
   /** It has lost its connection during this match. */
   wasAway = false;
   private setup: Lobby<string> | null = null;
-  private ticket: ResumeTicket | null = null;
+  readonly recovery: MatchRecovery;
   private chatChannel: Channel | null = null;
   private sequence = 0;
   private abort: AbortController | null = null;
   private gate = new ChatGate(5, 4000, CHAT_MAX);
 
-  constructor(readonly index: number, private readonly sim: Simulation) {}
+  constructor(readonly index: number, private readonly sim: Simulation) {
+    const recovery = (this.recovery = new MatchRecovery({
+      maxFailures: MAX_FAILURES,
+      // Without a network an attempt could only time out
+      open: async (ticket, signal) => {
+        if (sim.net.down.has(index)) throw new ResumeError('unavailable');
+        return resumeMatch(this.deps(), ticket, signal);
+      },
+      attach: session => this.attach(session, this.setup!),
+      failed: reason => {
+        sim.note('bad', `${name(index)} cannot return: ${FAILURES[reason]}.`);
+        this.forget();
+        sim.changed();
+      },
+    }));
+    recovery.onStatus = () => {
+      if (recovery.stage === 'waiting' && recovery.reason && !sim.net.down.has(index)) {
+        sim.note('bad', `${name(index)} could not connect: ${REASONS[recovery.reason] ?? recovery.reason}. It tries again.`);
+      }
+      sim.changed();
+    };
+  }
 
   get stage(): ClientStage {
-    if (this.joining) return 'joining';
-    if (!this.session) return this.ticket ? 'offline' : 'out';
+    if (this.joining || this.recovery.stage === 'connecting') return 'joining';
+    if (!this.session) return this.canReturn ? 'offline' : 'out';
     const phase = this.lobby?.state?.phase;
     return phase === 'playing' ? 'match' : phase === 'results' ? 'results' : 'room';
   }
 
   /** It holds the ticket for its seat. */
-  get canReturn(): boolean { return this.ticket !== null; }
+  get canReturn(): boolean { return this.recovery.stage !== 'idle' && this.recovery.stage !== 'failed'; }
 
   get isHost(): boolean { return !!this.session && this.session.self === this.session.host; }
 
@@ -82,10 +104,10 @@ export class Client {
     return seat?.kind === 'human' && seat.ready;
   }
 
-  /** This client's lane in the running or interrupted match. */
+  /** This client's lane in the running or interrupted match, also after it gave up its seat. */
   get lane(): number {
-    const member = this.session?.self ?? this.ticket?.self;
-    return this.setup && member !== undefined ? seatOf(this.setup, member) : -1;
+    const setup = this.setup ?? this.sim.reference?.setup, member = this.sim.memberOf(this.index);
+    return setup && member !== undefined ? seatOf(setup, member) : -1;
   }
 
   checksum(): number { return checksum(this.race); }
@@ -104,14 +126,20 @@ export class Client {
     await this.connect(deps => joinRoom(deps, { code }, name(this.index)));
   }
 
-  async resume(): Promise<void> {
-    const { ticket, setup } = this;
-    if (!ticket || !setup || this.session) return;
-    this.sim.note('action', `Reconnect ${name(this.index)} with its private ticket.`);
-    await this.connect((deps, signal) => resumeMatch(deps, ticket, signal), setup);
+  /** The network is back: try again without waiting. */
+  resume(): void {
+    this.sim.net.restore(this.index);
+    if (this.recovery.retry()) this.sim.note('action', `Reconnect ${name(this.index)} with its private ticket.`);
   }
 
-  private async connect(open: (deps: RoomDeps, signal: AbortSignal) => Promise<RoomSession>, resume?: Lobby<string>): Promise<void> {
+  /** Stop trying to return. The computer keeps the seat. */
+  giveUp(): void {
+    this.sim.note('action', `${name(this.index)} gives up its seat.`);
+    this.leave();
+    this.sim.changed();
+  }
+
+  private async connect(open: (deps: RoomDeps) => Promise<RoomSession>): Promise<void> {
     if (this.joining || this.session) return;
     const abort = (this.abort = new AbortController());
     const deps = this.deps();
@@ -120,16 +148,15 @@ export class Client {
     this.joining = true;
     this.sim.changed();
     try {
-      const session = await open(deps, abort.signal);
+      const session = await open(deps);
       if (abort.signal.aborted) return session.leave();
       this.joining = false;
-      this.attach(session, resume);
+      this.attach(session);
     } catch (e) {
       close();
       if (abort.signal.aborted) return;
       this.joining = false;
-      const reason = e instanceof JoinError || e instanceof ResumeError ? e.reason : String(e);
-      if (reason === 'expired') this.forget();
+      const reason = e instanceof JoinError ? e.reason : String(e);
       this.sim.note('bad', `${name(this.index)} could not connect: ${REASONS[reason] ?? reason}.`);
     } finally {
       abort.signal.removeEventListener('abort', close);
@@ -153,7 +180,7 @@ export class Client {
     };
     chat.onMember = (id, joined) => {
       // A return is reported once the seat is given back. The number restarts with the new connection
-      if (joined) this.gate = new ChatGate(5, 4000, CHAT_MAX);
+      if (joined) this.gate.restartSequence(id);
       this.sim.changed();
     };
     chat.onHost = id => {
@@ -169,6 +196,7 @@ export class Client {
       else {
         this.wasAway = true;
         this.sim.note('bad', `${name(this.index)} lost its connection.`);
+        if (!this.recovery.lost(session, { retained: true })) this.forget();
       }
       this.sim.changed();
     };
@@ -184,8 +212,7 @@ export class Client {
           // A failed ticket closes the session, which is reported there
           ticket?.then(t => {
             if (this.session !== session) return;
-            this.ticket = t;
-            this.sim.changed();
+            this.recovery.track(session, t);
           }, () => {});
         },
       },
@@ -222,6 +249,7 @@ export class Client {
     };
     seats.onEvent = e => {
       const who = 'member' in e ? this.sim.nameOf(e.member) : '';
+      if (e.type === 'returned' && e.member === session.self) this.recovery.returned(session);
       if (e.type === 'refused') {
         this.refused = e.reason;
         this.sim.note('bad', `${name(this.index)} did not get its seat back: ${REFUSED[e.reason]}.`);
@@ -265,16 +293,28 @@ export class Client {
   leave(): void {
     this.abort?.abort();
     this.joining = false;
+    this.sim.net.restore(this.index);
+    this.recovery.cancel();
     this.session?.leave();
     this.forget();
   }
 
   /** The match is over for this client: nothing to return to. */
   private forget(): void {
-    this.ticket = this.setup = this.race = this.refused = null;
+    this.recovery.finish();
+    this.setup = this.race = this.refused = null;
     this.wasAway = false;
   }
 }
+
+const FAILURES: Record<RecoveryFailure, string> = {
+  expired: 'the match no longer exists',
+  version: 'the match runs another version',
+  game: 'the service does not know the game',
+  exhausted: 'it has tried too often',
+  unrecoverable: 'its game could not be restored',
+  error: 'something went wrong',
+};
 
 const REASONS: Record<string, string> = {
   expired: 'the match no longer exists',

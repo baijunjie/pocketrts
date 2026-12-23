@@ -58,6 +58,27 @@
             <label><input id="levels" type="checkbox" /> Tint by detail</label>
             <label><input id="paused" type="checkbox" /> Pause</label>
           </div>
+          <fieldset>
+            <legend>Screen outlines</legend>
+            <div class="toolbar">
+              <label><input id="outline" type="checkbox" /> Outline units</label>
+              <label><input id="overlap" type="checkbox" /> Overlap</label>
+              <label><input id="shield" type="checkbox" /> Translucent shield</label>
+            </div>
+            <label class="readout">Resolution
+              <select id="resolution">
+                <option value="1">100%</option>
+                <option value="0.6">60%</option>
+              </select>
+            </label>
+            <label class="readout">Outline MSAA
+              <select id="samples">
+                <option value="4">Up to 4×</option>
+                <option value="0">Off</option>
+              </select>
+            </label>
+            <p id="outline-status" role="status">Enable Overlap to put two large spearmen behind a stone pillar. Orbit to compare their edges.</p>
+          </fieldset>
           <div class="levels" aria-label="Visible units by level of detail">
             <span>Full <b id="full">–</b></span>
             <span>Mid <b id="mid">–</b></span>

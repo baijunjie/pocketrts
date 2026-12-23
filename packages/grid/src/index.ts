@@ -3,6 +3,7 @@ export * from './flowfield.js';
 export * from './localpath.js';
 export * from './costpath.js';
 export * from './regions.js';
+export * from './reach.js';
 export * from './cells.js';
 export * from './buckets.js';
 export * from './vision.js';

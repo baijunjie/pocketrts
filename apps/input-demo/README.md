@@ -26,8 +26,10 @@ The demo supplies the [map projection](src/view.ts), SVG artwork, hit tests and 
 
 ## Flight deck and mouse controls
 
+Open **Flight offers** or right-click a card. Hold **West pad** with a pointer or Space until the live fares change. Release to fly at the displayed price. Slide outside the panel to cancel a pointer press, or press Escape to return to the trigger. **Restart drill** resets the fuel and receipt.
+
 - [`src/deck.ts`](src/deck.ts) exports `mountDeck`, which binds the drone cards, tooltip and scroll controllers,
-  and the optional pointer lock and cursor. The page supplies selection, flight orders and the drop projection.
+  the menu behind **Flight offers**, and the optional pointer lock and cursor. The page supplies selection, flight orders and the drop projection.
 - [`src/main.ts`](src/main.ts) wires the deck to the battlefield, camera and radar, and owns removing and
   restoring the controllers.
 - [`index.html`](index.html) supplies the controls and the standalone link for embedded views.

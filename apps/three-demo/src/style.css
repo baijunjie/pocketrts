@@ -55,3 +55,7 @@ dl, .levels, .readout { font-variant-numeric: tabular-nums }
 #count-out { font-size: .92rem }
 /* Keep English labels and paired measurements in reading order inside a mirrored layout. */
 html:dir(rtl) .lab :is(p, dd, strong, .levels span, #checks li) { direction: ltr; text-align: end }
+.lab fieldset { min-inline-size: 0; border: 1px solid var(--edge); border-radius: 8px; padding: 8px 12px }
+.lab fieldset legend { font-weight: 700; padding-inline: 4px }
+.lab fieldset .readout { margin-block-start: 6px; flex-wrap: wrap }
+#outline-status { margin-block-start: 8px; font-size: .9rem; color: #405a4c }

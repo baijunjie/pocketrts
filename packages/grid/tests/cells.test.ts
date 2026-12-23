@@ -40,6 +40,12 @@ describe('lineReach', () => {
 });
 
 describe('nearestCell', () => {
+  it('clips rings without changing row order or repeating cells on a rectangular map', () => {
+    const seen: number[] = [];
+    expect(nearestCell(4, 3, 4, Infinity, c => { seen.push(c); return false; })).toBe(4);
+    expect(seen).toEqual([4, 0, 1, 5, 8, 9, 2, 6, 10, 3, 7, 11]);
+  });
+
   it('prefers a closer cell in the next ring over a diagonal', () => {
     expect(nearestCell(10, 10, 0, 4, c => c === 33 || c === 4)).toBe(4);
   });

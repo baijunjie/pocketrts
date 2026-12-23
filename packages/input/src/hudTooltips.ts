@@ -210,7 +210,10 @@ export function mountTooltips(root: HTMLElement, options: TooltipOptions = {}) {
     held.clear();
     click = undefined;
   }
-  doc.addEventListener('pointerover', hover, capture);
+  doc.addEventListener('pointerover', e => {
+    // Tabbing can scroll a row under a stationary mouse. Wait for motion before replacing the focus tip.
+    if (active?.mode !== 'focus') hover(e);
+  }, capture);
   doc.addEventListener('pointermove', e => {
     if (press?.pointer === e.pointerId && moved(e, press.at)) hide();
     if (!e.buttons) input.move(e.pointerType, e.movementX ?? 0, e.movementY ?? 0, performance.now() / 1000);

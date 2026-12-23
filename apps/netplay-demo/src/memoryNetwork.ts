@@ -117,6 +117,8 @@ export class MemoryNetwork {
   readonly sockets = new Set<MemorySocket>();
   readonly links = new Map<number, MemoryLink>();
   readonly latency: number[];
+  /** Clients whose network is gone until `restore`. */
+  readonly down = new Set<number>();
   private readonly queues = new Map<string, { at: number; run(): void }[]>();
   private uid = 0;
   private stopped = false;
@@ -148,9 +150,12 @@ export class MemoryNetwork {
 
   /** The client's network fails: its signaling connection and all its direct links break without a goodbye. */
   cut(client: number): void {
+    this.down.add(client);
     for (const link of [...this.links.values()]) if (link.client === client) link.end();
     for (const socket of [...this.sockets]) if (socket.client === client) socket.end();
   }
+
+  restore(client: number): void { this.down.delete(client); }
 
   /** Deliver nothing any more. */
   stop(): void {

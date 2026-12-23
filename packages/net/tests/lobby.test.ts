@@ -129,3 +129,15 @@ it('rejects a replayed ready request if the next host missed the final settings 
     expect(startBlocker(sb.state!, b.self, rules)).toBeNull();
   } finally { vi.useRealTimers(); }
 });
+
+it('restarts the returning sender’s chat sequence without lifting any rate limits or mutes', () => {
+  const chat = new ChatGate(1, 100, 20);
+  for (const id of [1, 2]) expect(chat.accept(id, 'before', 0, 5)).toBe(true);
+  chat.restartSequence(1);
+  expect(chat.accept(1, 'too soon', 1, 0)).toBe(false);
+  expect(chat.accept(2, 'replay', 110, 5)).toBe(false);
+  expect(chat.accept(1, 'after', 110, 1)).toBe(true);
+  chat.mute(1, true);
+  chat.restartSequence(1);
+  expect(chat.accept(1, 'muted', 220, 0)).toBe(false);
+});

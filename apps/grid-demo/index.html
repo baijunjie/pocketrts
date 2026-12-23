@@ -65,8 +65,41 @@
         </ul>
         <p>Column (the default), Line, Wedge and Loose set the formation the army keeps on open ground and at the goal. Ranks close up where a bend or a narrow passage calls for it, then spread out again. Changing formation halts the march until the ranks form up again.</p>
       </details>
+
+      <section class="passages" aria-labelledby="passages-title">
+        <h2 id="passages-title">Who can get there?</h2>
+        <p>Open and close passages, switch the unit and send it somewhere. When it cannot get in, the closed-off place lights up and the unit goes to the nearest cell it can reach instead. Open the way and it carries on to where you sent it.</p>
+        <div class="toolbar">
+          <label>Unit <select id="unit-class"></select></label>
+          <label>Send to
+            <select id="place">
+              <option value="town">Town</option>
+              <option value="west">West bank</option>
+              <option value="quarry">Quarry</option>
+              <option value="camp">Camp</option>
+              <option value="custom" hidden>Your own spot</option>
+            </select>
+          </label>
+          <div class="overlays" id="passage-toggles" role="group" aria-label="Open passages"></div>
+          <button id="passages-reset" type="button"><span aria-hidden="true">↺</span> Start over</button>
+        </div>
+        <p class="instructions" id="passages-instructions">Click or tap the map to choose a destination. Click a passage to open or close it.</p>
+        <canvas id="passages-map" role="img" aria-label="River, walled town and quarry" aria-describedby="passages-instructions passages-status">Map of a river, a walled town and a quarry.</canvas>
+        <p id="passages-status" class="verdict" role="status"></p>
+        <ul class="legend" id="passages-legend" aria-label="Map key"></ul>
+        <details>
+          <summary>What decides the answer?</summary>
+          <p>The search starts at the destination and works backwards through every cell that leads there, using the steps this unit may take. It stops after 200 cells. A small area that never meets the unit is closed off.</p>
+          <ul>
+            <li><b>Town</b>: with the gate closed, infantry and wagons stop outside, while a sapper cuts through the timber wall to the south. Open the gate to let everyone in.</li>
+            <li><b>West bank</b>: close the bridge. Infantry and sappers wade the ford. A wagon stays on its own side. The bank is larger than 200 cells, so a second search from the unit confirms there is no way across.</li>
+            <li><b>Quarry</b>: every unit can climb down but none can climb out. Send one in, then try to call it back to the camp.</li>
+          </ul>
+        </details>
+      </section>
     </main>
 
     <script type="module" src="./src/main.ts"></script>
+    <script type="module" src="./src/passagesView.ts"></script>
   </body>
 </html>

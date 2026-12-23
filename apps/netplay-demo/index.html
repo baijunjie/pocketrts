@@ -26,6 +26,7 @@
           <section class="turn-action" aria-labelledby="target">
             <h2 id="target"></h2>
             <p id="summary" role="status"></p>
+            <p id="attempts"></p>
             <button id="main" type="button" class="primary"></button>
           </section>
 
@@ -39,6 +40,7 @@
             <div class="toolbar">
               <button id="leave" type="button">Leave the room</button>
               <button id="finish" type="button">Finish the match</button>
+              <button id="give-up" type="button">Give up the seat</button>
             </div>
             <form id="say" class="toolbar">
               <input id="text" maxlength="80" autocomplete="off" placeholder="Message" aria-label="Message from the selected client" />
@@ -63,6 +65,8 @@
           <ul>
             <li><strong>Lose the host.</strong> Cut the host off during a match. The simulated signaling service names a new host once the old lease ends, after up to about 15 seconds. The old host can then return as a guest.</li>
             <li><strong>Refuse a return.</strong> Clear “May return to its seat”, or let the client rebuild its game wrongly, then reconnect. It is connected, but the computer keeps the seat.</li>
+            <li><strong>Stay away.</strong> After a cut the client tries to return on its own, waiting longer each time, and gives up after about 45 seconds. “Reconnect” restores its network at once. “Give up the seat” stops it.</li>
+            <li><strong>End the match for everyone.</strong> Cut all three off, then reconnect one. The match no longer exists, so it stops trying.</li>
             <li><strong>Change hosts in the room.</strong> Let the host leave before the match. The next client takes over and the room gets a new code.</li>
           </ul>
           <p>Rooms, elections, private tickets and checks are the real package code, with the same signaling core that the service runs. Only the sockets and direct links are simulated.</p>
@@ -70,7 +74,7 @@
       </section>
 
       <section id="webrtc" aria-label="Real WebRTC" hidden>
-        <p class="explanation">These two clients connect through a signaling service and then talk directly over WebRTC. Create a room as A, join by code as B, then send a message. Leave as A to transfer hosting to B. To play across devices, <a href="./client.html" target="_blank" rel="noopener">open a single client ↗</a>.</p>
+        <p class="explanation">These two clients connect through a signaling service and then talk directly over WebRTC. Create a room as A, join by code as B, then send a message. To try a host change, leave as A and watch B take over. To try recovery instead, keep both players in the room. Get ready as B, start the match as A, then cut one player’s network. You can damage the disconnected copy, refuse its return or give up the seat. To play across devices, <a href="./client.html" target="_blank" rel="noopener">open a single client ↗</a>.</p>
         <div class="players">
           <section id="player-a" tabindex="-1" aria-labelledby="heading-a">
             <h2 id="heading-a"><span aria-hidden="true">A</span> Player A</h2>

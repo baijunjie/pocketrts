@@ -52,11 +52,14 @@ const selected = () => drones.filter(d => d.selected);
 const translate = (at: Point) => `translate(${at.x} ${at.y})`;
 
 function select(hits: Drone[], toggle: boolean): void {
+  let changed = false;
   for (const d of drones) {
-    if (toggle) {
-      if (hits.includes(d)) d.selected = !d.selected;
-    } else d.selected = hits.includes(d);
+    const hit = hits.includes(d);
+    const next = toggle ? hit !== d.selected : hit;
+    if (d.selected !== next) changed = true;
+    d.selected = next;
   }
+  if (changed) deck?.selectionChanged();
   dirty = true;
   const ids = drones.flatMap((d, i) => d.selected ? [i + 1] : []);
   action = ids.length ? 'Selected' : 'Cleared';
@@ -156,7 +159,8 @@ const radar = mountMinimap(canvas, {
 });
 function bindDeck(): ReturnType<typeof mountDeck> {
   return mountDeck({
-    count: drones.length,
+    count: drones.length, pads,
+    firstSelected: () => drones.findIndex(d => d.selected),
     busy: () => field.active,
     begin: radar.cancel,
     describe(i) {
@@ -271,6 +275,7 @@ function resetView(): void {
 
 function restart(): void {
   resetView();
+  deck?.refuel();
   if (additive) toggleExtend();
   if (aiming) toggleAim();
   dirty = true;

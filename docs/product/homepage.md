@@ -116,16 +116,16 @@ The catalog lists all ten public TypeScript packages in alphabetical order. Each
 |---|---|---|
 | `@pocketrts/audio` | Move the listener and limit the voices to hear distance, stereo pan, grouping and priority | `/demos/audio/` |
 | `@pocketrts/determinism` | Compare seeded replays and inspect checksums, noise, binary commands and engine-dependent operations | `/demos/determinism/` |
-| `@pocketrts/grid` | March a formation across different terrain and inspect its flow field and route | `/demos/grid/` |
-| `@pocketrts/input` | Select drones, drag cards to the map or radar, aim a landing and try the virtual cursor | `/demos/input/` |
+| `@pocketrts/grid` | March a formation, open passages and compare reachable destinations by unit class | `/demos/grid/` |
+| `@pocketrts/input` | Select drones, drag cards, aim a landing, hold a changing fare and try the virtual cursor | `/demos/input/` |
 | `@pocketrts/lockstep` | Disconnect a ship, replay missed turns and verify who regains control | `/demos/lockstep/` |
 | `@pocketrts/measure` | Compare courier travel times in pairs on the same seeded routes | `/demos/measure/` |
-| `@pocketrts/net` | Recover a seat on a simulated network or run two WebRTC clients in a room | `/demos/netplay/` |
+| `@pocketrts/net` | Recover or give up a seat on a simulated network or in a real WebRTC race | `/demos/netplay/` |
 | `@pocketrts/sync` | Edit a supply map, compare full and incremental updates to its replica, and restore a separate save | `/demos/sync/` |
-| `@pocketrts/three` | Pick units, change scale and detail, then clear and rebuild the battlefield | `/demos/three/` |
+| `@pocketrts/three` | Pick units, compare overlapping outlines at different resolutions and rebuild the battlefield | `/demos/three/` |
 | `@pocketrts/units` | Save and recall a group after another unit takes a member's slot | `/demos/units/` |
 
-An index links to the cards by package name, moving focus to the chosen card. The catalog also links to integration examples. Each localized card describes the package and links to its npm page, source, hosted demo and local run instructions. The npm URL uses the full package name, including the `@pocketrts/` scope. The hosted demo opens in a new tab. The `input`, `three`, `net` and `lockstep` cards give localized hints about what to try. Equal-width cards fill two columns in the page's reading direction and stack into one column at widths of 720 px or less.
+An index links to the cards by package name, moving focus to the chosen card. The catalog also links to integration examples. Each localized card describes the package and links to its npm page, source, hosted demo and local run instructions. The npm URL uses the full package name, including the `@pocketrts/` scope. The hosted demo opens in a new tab. The `grid`, `input`, `three`, `net` and `lockstep` cards give localized hints about what to try. Equal-width cards fill two columns in the page's reading direction and stack into one column at widths of 720 px or less.
 
 Cards with paired exports have an expandable list of import paths and localized descriptions. Each Kit entry is preceded by its matching Core entry. Core supplies operations the game can combine. Kit manages a workflow and its lifetime. The pairs use the suffixes `/core` and `/kit` under `@pocketrts/audio`, `@pocketrts/input/battlefield`, `@pocketrts/input/minimap`, `@pocketrts/input/hud`, `@pocketrts/input/pointer-lock`, `@pocketrts/lockstep`, `@pocketrts/measure`, `@pocketrts/net/lobby` and `@pocketrts/three/scene`. The catalog discovers these pairs from the package exports. A Kit without a matching Core stops generation.
 
@@ -136,6 +136,8 @@ The audio demo starts sound only after a visitor requests playback. Three drum c
 In the input demo, tap one of six drones or drag a box around several. A dashed ring appears when the box touches a drone’s circular body. At any zoom, a gap of up to 4 CSS pixels still counts for a previewed drone when you release. Pull the box farther back to remove it from the preview. Shift or the selection toggle adds and removes drones. By default a touch drag pans unless a hold of 400 ms arms box selection first. Space-drag and middle drag pan, and a two-finger gesture zooms and rotates. Tap open ground or right-click to set a flag and move the selection. Without a selection only the flag changes. The map and radar show routes and the view footprint, and the arrival report distinguishes the ordered destination from a flag moved during flight.
 
 Each drone has a card. Tap or activate it by keyboard to select the drone. Double-tapping selects it alone and centres the view. Hover, keyboard focus and holding reveal its flight status. The disabled selection-clear control also explains what enables it. Scroll the card row with the wheel or the side buttons. Dragging a card previews whether the destination is valid. Dropping it on the map or radar selects that drone alone and sends it there. Escape cancels a drag.
+
+The flight menu opens for the first selected drone, defaulting to drone 1. Right-click a card to choose that drone directly. Fuel starts at 12 and rises by one every two seconds up to 18. At the same interval the west fare cycles from 5 to 9 and the east fare from 14 to 10. Unaffordable routes are disabled. Hold a route while the live fares change, then release over it to fly at the original price. Leaving the panel before release cancels the press even if the pointer returns. The receipt shows the drone, destination and fuel spent.
 
 The optional mouse lock starts at the button click or at the viewport centre for keyboard activation. Visitors can cancel while waiting, release with the button or Escape, and use ordinary controls if the browser refuses or lacks support. Embedded views offer a link to open the standalone page in a new tab. Removing the cards, tooltips and mouse lock leaves the map and radar active. Restoring them keeps the current drill.
 
@@ -149,7 +151,15 @@ Both network demos let one visitor operate three independent clients on a simula
 
 The netplay demo opens in simulated mode (`#simulated`). Visitors can chat, ready the guests and start a race with at least two players. Each move advances a lane by one. The computer moves for absent players every four host frames. The first lane to reach 24 wins. Finishing the match and returning from results reopen the room. A rejected player can correct the rebuild or restore eligibility and retry verification. When the host disappears during play, the simulated service waits for its lease to expire before selecting a successor, which can take about 15 seconds.
 
+A simulated disconnection starts automatic retries with a visible countdown. Visitors can restore the network immediately or give up the seat. Recovery stops after eight consecutive failures or when the match is gone.
+
 Opening `/demos/netplay/#webrtc` loads two independent clients that use a signaling service and real WebRTC links. Switching back hides these clients without closing their connections. Create a room as A and join by code as B to chat, mark players ready and transfer hosting by leaving as A. Only the host can change the nonblank shared title (at most 40 UTF-16 code units). Changing it or another player joining or leaving preserves readiness for players who keep their seats. Each client accepts up to eight messages per sender in four seconds, at most 200 UTF-16 code units each, ignoring duplicate sequence numbers. The panels stack at widths of 760 px or less. A single client is available at `/demos/netplay/client.html`.
+
+The WebRTC clients can run the same race with at least two seated players once the guests are ready. During play a visitor can cut a client's connections, damage its retained copy while offline, reconnect or give up. A checksum mismatch discards the retained copy and starts a fresh attempt from a snapshot. Automatic recovery stops after twelve consecutive failures. The computer keeps the seat until verification succeeds.
+
+The current host can withhold permission for individual players to return. A denied player can retry verification on the same connection after the host grants permission. Those choices are local to the host. A successor uses its own settings. The host can finish and return the group to the room for another race.
+
+When session storage is available, each WebRTC client saves its private ticket and playing setup in the current tab. Reloading resumes from a snapshot only for matching signaling URL, game and build version and a valid setup containing that player. Giving up, ending the match or terminal failure clears the saved entry.
 
 In the lockstep demo, A starts as host and runs each slot synchronously. B and C run batches on the same virtual clock, processing each batch on the next clock step unless frozen. Tap a field or use its arrow keys to steer a ship. Automatic orders and slow motion are independent options. A brief freeze reveals catch-up. Corrupting a disconnected world causes its return to fail the checksum comparison. The next attempt can replace the world from a snapshot. A former host can rejoin as a guest.
 
@@ -185,7 +195,13 @@ Changing formation stops the advance while units take nearby places that fit the
 
 The **Trail and band** and **Goal spots** overlays are on by default. The **Flow field** overlay starts off. At the goal, units keep spots they can reach and fit into. Units whose spots are blocked step aside. If more than a quarter of the spots cannot be kept, the army gathers near the goal instead.
 
+A separate passage map starts with infantry ordered into a town with its gate closed. The bridge and ford are open. Choose a destination on the map or from the preset list. Clicking a passage toggles it. Changing a passage or unit class rechecks the original destination from the current position. Wagons cannot cross the ford. Sappers can pass through the timber wall. Units can drop into the quarry but cannot climb back out.
+
+The map marks a closed-off area when the search can identify one within 200 cells. If that budget runs out, a forward search checks whether the destination can still be reached. For a blocked or unreachable destination the map shows the closest reachable alternative. The unit stays put if none exists.
+
 The Three.js demo reports when WebGL 2 is unavailable. The battlefield shows animated spearmen and serpents under fog, with a static forest. Choose 0 to 4000 spearmen in steps of 50 (default 600) plus about one serpent per eight spearmen. Drag to orbit, adjust distance, tap a unit to highlight it or use the arrow keys, Enter to pick near the centre and Escape to deselect. Visitors can pause, tint by detail or switch between automatic, full and coarsest detail. Reduced motion starts the demo paused.
+
+Visitors can switch on screen-space outlines, overlap two large spearmen behind a stone pillar and add a translucent shield. Overlap requires a nonzero unit count. Resolution starts at 100% and can drop to 60%. Outline MSAA starts at up to 4× and can be disabled while outlines are on. A failed support check disables outlines and leaves ordinary rendering available.
 
 The readouts show measured frame rate, battlefield draw calls including shadows but excluding portraits, frustum-visible and total units, counts per detail level, active unit batches, static batches and renderer-wide geometry and texture counts. Clearing frees the scene and portraits. Renderer caches can remain. Rebuilding keeps the settings and reuses the renderer. Reset restores defaults. The portrait panel shows both models in a chosen team colour and can redraw every frame. Visitors can inspect and repeat the GPU checks described in `docs/product/rendering-unit-batches.md` "Demo checks".
 

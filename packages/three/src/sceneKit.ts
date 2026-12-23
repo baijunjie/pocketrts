@@ -1,3 +1,4 @@
+import { ScreenOutline, checkOutlineSupport, type ScreenOutlineOptions, type OutlineIssue } from './screenOutline.js';
 import * as THREE from 'three';
 import type { BakedModel } from './bake.js';
 import { type UnitBatchOptions, type UnitDraw, UnitLodBatches } from './batch.js';
@@ -32,6 +33,7 @@ interface VisibleUnit {
  * Supply stable, unique unit IDs. The application owns shared assets, the camera and the renderer.
  */
 export class SceneKit<Id> {
+  private outline?: { renderer: THREE.WebGLRenderer; pass: ScreenOutline };
   readonly group = new THREE.Group();
   private readonly scenery: ReturnType<typeof staticBatches>[] = [];
   private readonly layers = new Map<BakedModel, Layer>();
@@ -56,6 +58,23 @@ export class SceneKit<Id> {
     this.scenery.push(props);
     this.group.add(props.group);
     return props.group;
+  }
+
+  /** Configure canvas outlines between frames. Omit options to disable. A failed probe leaves direct rendering active. */
+  setOutline(renderer: THREE.WebGLRenderer, options?: ScreenOutlineOptions): OutlineIssue | undefined {
+    this.requireIdle();
+    const issue = options && checkOutlineSupport(renderer);
+    const pass = options && !issue ? new ScreenOutline(options) : undefined;
+    this.outline?.pass.dispose();
+    this.outline = pass && { renderer, pass };
+    return issue;
+  }
+
+  /** Draw a finished frame. Without an outline configured for this renderer, draw the scene directly. */
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples = 4): void {
+    this.requireIdle();
+    if (this.outline?.renderer === renderer) this.outline.pass.render(renderer, scene, camera, samples);
+    else renderer.render(scene, camera);
   }
 
   /** Register once per model. Each level takes ownership of a fresh material. */
@@ -143,6 +162,8 @@ export class SceneKit<Id> {
     this.disposed = true;
     this.camera = undefined;
     this.visible.clear();
+    this.outline?.pass.dispose();
+    this.outline = undefined;
     this.group.removeFromParent();
     for (const props of this.scenery) props.dispose();
     this.scenery.length = 0;

@@ -26,14 +26,28 @@ worlds, 0.6.0 or later for batched simulations, or `@pocketrts/net` 0.10.0 or la
 | [Show a minimap](#minimap-and-gestures) | `Minimap` from `@pocketrts/input/minimap/core` | `mountMinimap` from `@pocketrts/input/minimap/kit` |
 | [Run a lobby](#seats-match-control-and-chat) | `reduceLobby` from `@pocketrts/net/lobby/core` | `connectLobby` and [`connectSeats`](#host-authoritative-seats) from `@pocketrts/net/lobby/kit` |
 
+### Additional controls and queries
+
+| Task | Entry point |
+| --- | --- |
+| [Compare routes and pick a fallback](#directed-reachability) | `GridReach` from `@pocketrts/grid` |
+| [Keep a choice stable during a press](#dynamic-action-menus) | `mountActionMenu` from `@pocketrts/input/hud/kit` |
+| [Draw outlines at a screen-space width](#screen-space-outlines) | `ScreenOutline` from `@pocketrts/three/scene/core` or `SceneKit.setOutline` from `@pocketrts/three/scene/kit` |
+| [Reconnect across attempts](#coordinate-match-recovery) | `MatchRecovery` from `@pocketrts/net` |
+
 ### Verify a local build before release
 
 From the workspace root, install the archives in a temporary consumer. This uses the
 published JavaScript entry points without workspace aliases or source conditions.
+For each rebuild of the same version, use a new archive path or a fresh consumer.
+When reusing an installation, compare its loaded `dist` files with the archive
+to catch cached copies of an earlier build.
 
 ```sh
+set -e
 out=$(mktemp -d)
-for pkg in measure audio input net three lockstep; do
+pnpm --dir packages/determinism build
+for pkg in measure audio grid input net three lockstep; do
   pnpm --dir "packages/$pkg" pack --pack-destination "$out"
 done
 (
@@ -42,6 +56,10 @@ done
   npm install --ignore-scripts --no-audit three@0.187.0 ./*.tgz
   node --input-type=module <<'JS'
 import assert from 'node:assert/strict'
+for (const [path, symbol] of Object.entries({
+  grid: 'GridReach', net: 'MatchRecovery', 'input/hud/kit': 'mountActionMenu',
+  'three/scene/core': 'ScreenOutline',
+})) assert.equal(typeof (await import('@pocketrts/' + path))[symbol], 'function')
 for (const [feature, entry] of Object.entries({
   measure: 'createPool', audio: 'BrowserAudio',
   'input/pointer-lock': 'mountPointerLock', 'input/hud': 'mountCards',
@@ -186,6 +204,42 @@ Clear any game-owned detail history when an ID is reused. Use `layer.add`
 with an explicit level when the Kit should still cull and pick the instance.
 Submit each part through only one path.
 
+### Screen-space outlines
+
+With `@pocketrts/three` 0.5.0, use the optional scene pass for silhouettes that keep a CSS-pixel
+width as the camera moves. Keep `outlineMaterial` for geometry shells. For the
+screen pass, use an opaque sRGB canvas with ordinary depth. Give outlined objects
+an additional ID layer. Put foreground effects on their own layer and enable it on
+the camera. Leave other objects on their normal layers.
+
+```ts
+const mode = { value: 0 };
+const idLayer = 1, foregroundLayer = 2;
+camera.layers.enable(foregroundLayer);
+soldier.layers.enable(idLayer);
+shield.layers.set(foregroundLayer);
+// Bind mode to every outlined material before its first draw.
+const issue = layer.setOutline(renderer, {
+  mode, idLayer, foregroundLayer, radiusCssPx: 1.25,
+  color: [1, 0.9, 0.6], maxIdPixels: 4_000_000,
+});
+if (issue) showUnsupported(issue.reason);
+// After layer.end() each frame, in place of the direct scene draw
+layer.render(renderer, scene, camera, 4);
+// To switch off and free just the outline targets
+layer.setOutline(renderer);
+```
+
+The application supplies the material logic. At mode 0, draw normally. At mode 1,
+write display color with zero alpha for outlined opaque fragments and one for the
+other opaque surfaces. Use ordinary alpha blending for translucent surfaces. At
+mode 2, write a stable, nonblack RGB8 object ID with no lighting or color conversion.
+Match the same geometry, animation and cutouts in both passes. The ID target is
+single-sampled. The last render argument requests color MSAA samples. Set the
+renderer pixel ratio to include dynamic scaling. The sampling radius is capped at
+eight drawing-buffer pixels and eight ID texels. Reconfigure between frames. A failed capability check leaves direct rendering active. The
+[scene demo](../apps/three-demo) shows occlusion, foreground blending and cleanup.
+
 ## Verified match return
 
 Supply a reliable ordered channel, the original member IDs, a command codec and a
@@ -272,6 +326,46 @@ Wait for `playing` before submitting. If a lobby already encodes system commands
 pass its authorization and control hooks as `control` in place of the three typed
 hooks above. The Kit confirms ordered returns through the session. On teardown
 call `match.dispose()`, then `sim.destroy()`.
+
+### Coordinate match recovery
+
+Use `@pocketrts/net` 0.11.0 for retries across connections. Each `resumeMatch` opens one
+transport. A scheduler still verifies the state and orders the return. Create one
+coordinator per local match. The callbacks below are game adapters.
+
+```ts
+import { MatchRecovery, browserRoomDeps, resumeMatch } from '@pocketrts/net';
+
+const recovery = new MatchRecovery({
+  open: (ticket, signal) => resumeMatch(browserRoomDeps(config), ticket, signal),
+  attach(session, source) {
+    const channel = openGameChannel(session);
+    return source === 'retained'
+      ? continueFromCheckpoint(session, channel)
+      : restoreFromSnapshot(session, channel);
+  },
+  failed: reason => showLobby(reason),
+  maxFailures: 6,
+});
+recovery.onStatus = () => showProgress(recovery.stage, recovery.retryInMs);
+recovery.track(session, ticket);
+// On loss, after capturing the authoritative worker boundary
+recovery.lost(session, { retained: true });
+```
+
+Open and buffer the channel before awaiting any worker response. Use a fresh
+session identity in every callback. A failed connection leaves the retained
+world available. If restoration rejects it, return `false` from `attach` or
+report `lost(replacement, { transient: false })` to fall back to a snapshot.
+Keep controls blocked until the host verifies the state and the simulation
+applies the ordered handback. Call `recovery.returned(replacement)` for the
+local peer there. The host still calls `confirmReturn` for verified members.
+
+After a reload, validate the saved ticket and build in the application and call
+`resume(ticket)` on a new coordinator. Use `retry()` to end a wait early,
+`finish()` to keep the connection for the room, or `cancel()` to leave.
+Clear private storage when leaving. Keep eligibility, snapshot validation and
+takeover orders in the game. See the [network guide](netplay/integration-guide.md#opting-into-match-recovery).
 
 ## Host-authoritative seats
 
@@ -390,6 +484,37 @@ movement rule, such as `infantry`, `truck` and `land` for heavy vehicles. Spacin
 the candidates. Provide road edges in priority order and check for null paths. Later edges
 see discounted paved costs only if your callback grants them. Retry or adjust placements
 deterministically. Rebaseline seeded layouts when switching algorithms.
+
+### Directed reachability
+
+Use `@pocketrts/grid` 0.18.0 when stepping from A to B may differ from stepping back. Reuse
+the same `FlowLayer` and `FlowFields` as the movement loop. Keep the outer ring
+impassable. Invalidate the fields after changing costs or step rules.
+
+```ts
+import { GridReach } from '@pocketrts/grid';
+
+const reach = new GridReach(width, height, fields, 512);
+const result = reach.check(layer, start, [gate, dock]);
+if (result === 'cut-off') {
+  const fallback = reach.nearestReachable(layer, start, gate, 12, canStand);
+  if (fallback !== -1) orderMove(fallback);
+} else if (result === 'over-limit') {
+  requestFullRoute();
+}
+```
+
+The reverse search follows incoming edges, including diagonal rules. Its limit
+counts cells. Exceeding it leaves the question open. Use `area(layer, goals)`
+for the complete set of starts that can reach any goal, or `null` when it
+exceeds the limit. For custom scoring, obtain `reach.from(layer, start)` and
+test candidates with `reaches(cell)` before another search or grid change.
+This forward walk can explore the whole grid. For other derived answers, use
+`new RevisionMemo(fields)` with a key covering the movement layer and query.
+Its entries expire on both invalidation and restore, even when a saved version
+number repeats. For undirected four-neighbour
+labels, use `gridRegions`. The [grid demo](../apps/grid-demo) lets you change
+passage access without changing the goal.
 
 ## Alliance visibility and memory
 
@@ -781,6 +906,42 @@ Use a positioned HUD root with `data-tooltip` text on controls. Give each native
 pointer taps. The [flight map](../apps/input-demo/src/deck.ts) also shows double taps, keyboard
 activation, drag previews and the scroll controls. Keep selection, disabled reasons, target
 validation and orders in the scene.
+
+### Dynamic action menus
+
+With `@pocketrts/input` 0.13.0, give the Kit a positioned HUD root and an absolutely positioned
+scrolling panel at its origin. Label the panel as a group of native buttons.
+Return stable keys and fresh values from each render. Values are held by reference.
+
+```ts
+import { mountActionMenu } from '@pocketrts/input/hud/kit';
+
+type Quote = { id: number; price: number };
+const menu = mountActionMenu<Quote>(root, panel, {
+  render() {
+    panel.replaceChildren();
+    return offers.map(({ id, price, label, enabled }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label + ' · ' + price;
+      button.disabled = !enabled;
+      panel.append(button);
+      return { key: id, button, value: { id, price } };
+    });
+  },
+  activate(quote, stale) {
+    if (!stale && canBuy(quote)) buy(quote);
+  },
+});
+trigger.onclick = event => menu.open(trigger, event.detail === 0);
+```
+
+Call `refresh()` when data or layout changes. A held action keeps its original
+value. When the underlying selection disappears, call `invalidate()` and decide
+in `activate` whether the stale choice is still valid. To cancel unconditionally,
+call `close()`. Remove the trigger handler and call `dispose()` on teardown.
+Let the Kit handle confirmation, including assistive clicks, so one press issues
+only one order. Try holding an offer in the [drone demo](../apps/input-demo).
 
 ## Touch HUD
 

@@ -5,6 +5,7 @@
  */
 import { type BakedModel, ClipTransitions, type UnitDraw, type UnitLodBatches, clipRow, loopPhase } from '@pocketrts/three';
 import { SceneKit } from '@pocketrts/three/scene/kit';
+import { FRONT, IDS, ID_FRAGMENT, outlineOptions } from './outline.js';
 import { forest } from './scenery.js';
 import * as THREE from 'three';
 import type { ClipName } from './models.js';
@@ -42,19 +43,27 @@ gl_FragColor.rgb *= 1.0 + grass * 0.036;
 gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(1.36, 1.02, 0.97), path);
 `;
 
-function fogged(m: THREE.MeshLambertMaterial, level?: number): THREE.MeshLambertMaterial {
+function fogged(m: THREE.MeshLambertMaterial, level?: number, mode?: THREE.IUniform<number>): THREE.MeshLambertMaterial {
   const tint = ['0.2, 0.95, 1.0', '1.0, 0.82, 0.08', '0.98, 0.32, 0.84'][level ?? 0];
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, fog);
+    if (mode) shader.uniforms.uPass = mode;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFogPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvFogPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FOG_FRAGMENT}${level !== undefined ? 'varying vec4 vUnitCustom;' : ''}`)
+      .replace('#include <common>', `#include <common>\n${FOG_FRAGMENT}${mode ? ID_FRAGMENT + 'varying vec4 vUnitCustom;' : ''}`)
       .replace('#include <dithering_fragment>', `#include <dithering_fragment>
 ${level === undefined ? GROUND : `if (vUnitCustom.x > 0.5) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${tint}), 0.78);`}
 gl_FragColor.rgb *= fogShade();
 ${level === undefined ? '' : 'if (vUnitCustom.y > 0.5) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 1.0, 0.64), 0.8);'}`);
+    if (mode) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          if (uPass == 2.0) { gl_FragColor = objectId(vUnitCustom.w); return; }`)
+        .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+          if (uPass == 1.0) gl_FragColor.a = 0.0;`);
+    }
   };
   m.customProgramCacheKey = () => `demo-fog:${level}`;
   return m;
@@ -63,6 +72,7 @@ ${level === undefined ? '' : 'if (vUnitCustom.y > 0.5) gl_FragColor.rgb = mix(gl
 interface Unit {
   cx: number; cz: number; r: number; w: number; off: number; team: number;
   label: string;
+  id: number;
   level?: number;
 }
 
@@ -79,6 +89,17 @@ export class Battle {
   readonly armies: Army[];
   /** Units per level of detail drawn in the last frame */
   readonly perLevel = [0, 0, 0];
+  overlap = false;
+  private readonly mode = { value: 0 };
+  readonly outline = outlineOptions(this.mode);
+  readonly shield = new THREE.Mesh(
+    new THREE.SphereGeometry(4.2, 48, 24),
+    new THREE.MeshBasicMaterial({ color: 0x36d2ff, opacity: 0.38, transparent: true, depthWrite: false }),
+  );
+  private readonly cover = new THREE.Mesh(
+    new THREE.BoxGeometry(1.4, 3.8, 1.4),
+    new THREE.MeshLambertMaterial({ color: 0x525c63 }),
+  );
   readonly kit = new SceneKit<Unit>();
   private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
   private readonly trees = forest();
@@ -112,11 +133,16 @@ export class Battle {
     this.ground.receiveShadow = true;
     for (const mesh of this.props.children) mesh.castShadow = true;
     this.marker.visible = false;
-    this.scene.add(this.ground, this.kit.group, this.marker);
+    this.cover.position.set(-1.3, 1.9, 1.7);
+    this.cover.visible = this.shield.visible = false;
+    this.shield.layers.set(FRONT);
+    this.camera.layers.enable(FRONT);
+    this.scene.add(this.ground, this.kit.group, this.marker, this.cover, this.shield);
     this.armies = models.map((model, i) => {
-      const lods = this.kit.addModel(model, level => fogged(new THREE.MeshLambertMaterial(), level), {
+      const lods = this.kit.addModel(model, level => fogged(new THREE.MeshLambertMaterial(), level, this.mode), {
         radius: i === 0 ? 2.4 : 1.7, pickRadius: i === 0 ? 0.79 : 1, thresholdsPx: LOD_PX, capacity: 16,
       });
+      for (const batch of lods.batches) batch.mesh.layers.enable(IDS);
       return { model, lods, units: [], transitions: new ClipTransitions() };
     });
     this.view(this.distance, this.angle);
@@ -129,6 +155,10 @@ export class Battle {
     this.sun.dispose();
     this.ground.geometry.dispose();
     this.ground.material.dispose();
+    this.shield.geometry.dispose();
+    this.shield.material.dispose();
+    this.cover.geometry.dispose();
+    this.cover.material.dispose();
     this.marker.geometry.dispose();
     this.marker.material.dispose();
     this.scene.clear();
@@ -152,7 +182,7 @@ export class Battle {
           cx: (this.random() - 0.5) * FIELD * 0.8, cz: (this.random() - 0.5) * FIELD * 0.8,
           r: 1.5 + this.random() * 5, w: (this.random() < 0.5 ? -1 : 1) * (0.15 + this.random() * 0.25),
           off: this.random() * 40, team: i % TEAMS.length,
-          label: `${k === 0 ? 'Spearman' : 'Serpent'} #${i + 1}`,
+          id: 1 + 2 * i + k, label: `${k === 0 ? 'Spearman' : 'Serpent'} #${i + 1}`,
         });
       }
     });
@@ -174,6 +204,7 @@ export class Battle {
    */
   update(t: number, viewportPx: number): void {
     this.kit.begin(this.camera, viewportPx);
+    this.cover.visible = this.overlap;
     this.central = undefined;
     let closest = Infinity;
     this.perLevel.fill(0);
@@ -190,6 +221,13 @@ export class Battle {
         d.z = u.cz + u.r * Math.sin(walked);
         d.y = 0;
         d.yaw = walked + (u.w > 0 ? Math.PI / 2 : -Math.PI / 2);
+        const featured = this.overlap && a === this.armies[0] && i < 2;
+        d.scale = featured ? 2.3 : 1;
+        if (featured) {
+          d.x = i === 0 ? -0.4 : 0.6;
+          d.z = i === 0 ? -0.6 : 0.5;
+          d.yaw = i === 0 ? 0 : Math.PI;
+        }
         const phase = name === 'walk' ? loopPhase(clip, (u.r * Math.abs(walked)) / 1.6) : name === 'attack' ? (local - 6) / clip.seconds : loopPhase(clip, local);
         d.row = clipRow(clip, phase);
         a.transitions.update(i, clip, d.row, t, BLEND);
@@ -198,6 +236,7 @@ export class Battle {
         d.tint = TEAMS[u.team];
         (d.custom as number[])[0] = this.showLevels ? 1 : 0;
         (d.custom as number[])[1] = this.selected === u ? 1 : 0;
+        (d.custom as number[])[3] = u.id;
         u.level = this.kit.add(u, a.model, d, this.level);
         if (u.level === undefined) return;
         this.perLevel[u.level]++;

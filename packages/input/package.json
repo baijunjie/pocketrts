@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/input",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "RTS input for mouse, trackpad and touch with optional browser bindings for battlefield gestures, cameras, minimaps, HUD controls and pointer lock",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",

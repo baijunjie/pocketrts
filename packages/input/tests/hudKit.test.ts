@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { placeTooltip } from '../src/hud.js';
-import { mountCards, mountHorizontalScroll, mountTooltips, type CardIntent } from '../src/hudKit.js';
+import { mountActionMenu, mountCards, mountHorizontalScroll, mountTooltips, type CardIntent } from '../src/hudKit.js';
 
 function send(target: EventTarget, type: string, fields: Record<string, unknown> = {}) {
   const event = new Event(type, { cancelable: true });
@@ -407,4 +407,261 @@ it('cancels projection reentry and treats a chord or Escape as a single aborted 
   expect(actions.filter(kind => kind === 'end')).toHaveLength(3);
   expect(actions).not.toContain('drop');
   deck.dispose();
+});
+
+function menuFixture(closed?: () => void) {
+  const { root, button: anchor, doc, win, fire } = fixture();
+  const panel = Object.assign(new Control(), {
+    ownerDocument: doc, hidden: true, offsetHeight: 100, offsetWidth: 150, clientHeight: 100,
+    scrollHeight: 100, scrollTop: 0, focus() { doc.activeElement = panel; },
+  });
+  root.append(panel);
+  anchor.top = 120;
+  anchor.scale = 0.5;
+  anchor.el.focus = () => { doc.activeElement = anchor; };
+  function add(key: string) {
+    const b = Object.assign(new Control(), { key, offsetTop: 0 });
+    b.el.focus = () => { doc.activeElement = b; };
+    panel.append(b);
+    return b;
+  }
+  const a = add('a'), b = add('b');
+  let rows = [a, b], price = 10;
+  let rebuild = false;
+  const render = vi.fn(() => {
+    if (rebuild) {
+      a.remove();
+      rows = [b, add('a')];
+      rebuild = false;
+    }
+    return rows.map(row => ({ key: row.key, button: row.el as HTMLButtonElement, value: row.key + price }));
+  });
+  const activate = vi.fn();
+  const menu = mountActionMenu<string>(root.el, panel.el, { render, activate, closed, outside: () => 'consume' });
+  menu.open(anchor.el);
+  const down = (target = a, id = 1) => fire(panel, 'pointerdown', 60, id, { target });
+  const up = (target = a, id = 1) => {
+    doc.hit = target;
+    fire(win, 'pointerup', 60, id, { target: a });
+  };
+  const keyDown = (target = a, key = ' ', repeat = false) => send(panel, 'keydown', { target, key, repeat });
+  const keyUp = (key = ' ') => send(win, 'keyup', { target: doc.activeElement, key });
+  const click = (target = a, detail = 0) => send(panel, 'click', { target, detail });
+  return { menu, root, panel, anchor, a, b, render, activate, doc, win, fire, down, up, keyDown, keyUp, click,
+    update(next: number) { price = next; menu.refresh(); },
+    replace() { rebuild = true; menu.refresh(); return rows[1]; } };
+}
+
+it('locks the pressed snapshot and placement across refresh, other touches, outside presses and invalidation', () => {
+  const m = menuFixture();
+  const before = m.panel.el.style.transform;
+  m.down();
+  m.anchor.left += 100;
+  m.update(20);
+  expect(m.render).toHaveBeenCalledTimes(1);
+  expect(m.panel.el.style.transform).toBe(before);
+  expect(m.menu.open(m.b.el)).toBe(false);
+  m.down(m.b, 2);
+  m.up(m.b, 2);
+  m.click(m.b, 1);
+  expect(m.fire(m.win, 'pointerdown', 120, 3, { target: m.root }).defaultPrevented).toBe(false);
+  m.menu.invalidate();
+  m.click(m.b);
+  m.keyDown(m.b);
+  m.keyUp();
+  expect(m.activate).not.toHaveBeenCalled();
+  m.up();
+  m.click(m.a, 1);
+  m.click();
+  expect(m.activate.mock.calls).toEqual([['a10', true]]);
+  expect(m.menu.visible).toBe(false);
+});
+
+it.each(['key', 'pointer'])('settles simultaneous holds exactly once when %s confirms first', first => {
+  const m = menuFixture();
+  m.keyDown(m.b);
+  m.down();
+  m.update(20);
+  m.a.el.focus();
+  if (first === 'key') m.keyUp();
+  m.up();
+  m.keyUp();
+  expect(m.activate.mock.calls).toEqual([[first === 'key' ? 'b10' : 'a10', false]]);
+});
+
+it('leaving and returning never buys refreshed contents, including after an asynchronous redraw', async () => {
+  const m = menuFixture();
+  m.down();
+  m.fire(m.win, 'pointermove', 300);
+  await Promise.resolve();
+  m.update(25);
+  expect(m.render).toHaveBeenCalledTimes(2);
+  m.fire(m.win, 'pointermove', 75);
+  m.up();
+  m.click(m.a, 1);
+  expect(m.activate).not.toHaveBeenCalled();
+  m.down();
+  m.up(m.b);
+  expect(m.activate).not.toHaveBeenCalled();
+  m.down();
+  m.up();
+  expect(m.activate.mock.calls).toEqual([['a25', false]]);
+});
+
+it.each(['pointercancel', 'lostpointercapture', 'blur', 'chord', 'pointerleave', 'pointerlockchange', 'visibilitychange'])(
+  'drops an invalidated hold on %s, including a late release', reason => {
+    const m = menuFixture();
+    m.down();
+    m.menu.invalidate();
+    if (reason === 'chord') m.fire(m.win, 'pointermove', 60, 1, { buttons: 3 });
+    else if (reason === 'visibilitychange' || reason === 'pointerlockchange') {
+      Object.assign(m.doc, { hidden: reason === 'visibilitychange' });
+      send(m.doc, reason);
+    } else m.fire(reason === 'pointerleave' ? m.panel : m.win, reason);
+    expect(m.menu.visible).toBe(false);
+    m.up();
+    expect(m.activate).not.toHaveBeenCalled();
+  },
+);
+
+it('locks Space across a focus change, ignores repeats and cancels on Tab without stealing focus', () => {
+  const m = menuFixture();
+  m.a.el.focus();
+  m.keyDown();
+  m.b.el.focus();
+  expect(m.keyDown(m.b, 'Enter').defaultPrevented).toBe(true);
+  m.keyUp('Enter');
+  m.update(50);
+  m.keyUp();
+  expect(m.activate.mock.calls).toEqual([['a10', false]]);
+  expect(m.doc.activeElement).toBe(m.anchor);
+  m.menu.open(m.anchor.el, true);
+  m.keyDown();
+  m.menu.invalidate();
+  send(m.win, 'keydown', { key: 'Tab' });
+  m.keyUp();
+  expect(m.menu.visible).toBe(false);
+  expect(m.activate).toHaveBeenCalledTimes(1);
+});
+
+it('keeps focus by key, parks it on the panel when disabled and accepts a screen-reader click', () => {
+  const m = menuFixture();
+  m.a.el.focus();
+  const replacement = m.replace();
+  m.update(20);
+  expect(m.doc.activeElement).toBe(replacement);
+  replacement.disabled = true;
+  m.update(30);
+  expect(m.doc.activeElement).toBe(m.panel);
+  m.down(replacement);
+  expect(m.menu.held).toBe(false);
+  m.click(replacement);
+  m.click(m.b);
+  expect(m.activate.mock.calls).toEqual([['b30', false]]);
+});
+
+it('reveals a clipped action before Enter can confirm and preserves scrolling through relayout', () => {
+  const m = menuFixture();
+  Object.assign(m.panel, { offsetHeight: 320, scrollHeight: 320, clientHeight: 184 });
+  m.b.offsetTop = 240;
+  m.update(20);
+  expect(m.panel.el.style.maxHeight).toBe('184px');
+  expect(m.keyDown(m.b, 'Enter').defaultPrevented).toBe(true);
+  expect(m.panel.scrollTop).toBe(79);
+  expect(m.keyDown(m.b, 'Enter', true).defaultPrevented).toBe(true);
+  m.keyUp('Enter');
+  m.panel.offsetHeight = 150;
+  m.menu.refresh();
+  m.panel.scrollTop = 0;
+  m.panel.offsetHeight = 320;
+  m.menu.refresh();
+  expect(m.panel.scrollTop).toBe(79);
+  expect(m.activate).not.toHaveBeenCalled();
+  expect(m.keyDown(m.b, 'Enter').defaultPrevented).toBe(false);
+  m.click(m.b);
+  expect(m.activate.mock.calls).toEqual([['b20', false]]);
+});
+
+it('clamps a scaled menu, consumes outside dismissal, restores focus on Escape and disposes while held', () => {
+  const m = menuFixture();
+  m.anchor.left = 240;
+  m.menu.refresh();
+  expect(m.panel.el.style.transform).toBe('translate(242px, 92px)');
+  expect(m.fire(m.win, 'pointerdown', 1, 4, { target: m.root }).defaultPrevented).toBe(true);
+  expect(m.menu.visible).toBe(false);
+  m.menu.open(m.anchor.el, true);
+  send(m.win, 'keydown', { key: 'Escape' });
+  expect(m.doc.activeElement).toBe(m.anchor);
+  m.menu.open(m.anchor.el);
+  m.down();
+  m.menu.dispose();
+  m.menu.dispose();
+  m.up();
+  expect(m.menu.open(m.anchor.el)).toBe(false);
+  expect(m.panel.hidden).toBe(true);
+  expect(m.activate).not.toHaveBeenCalled();
+});
+
+it('leaves a separate dismiss button focused and keyboard operable across refreshes', () => {
+  const m = menuFixture();
+  const dismiss = new Control();
+  m.panel.append(dismiss);
+  m.doc.activeElement = dismiss;
+  m.update(20);
+  expect(m.doc.activeElement).toBe(dismiss);
+  expect(send(m.panel, 'keydown', { key: 'Enter', target: dismiss }).defaultPrevented).toBe(false);
+  expect(m.menu.held).toBe(false);
+  expect(m.activate).not.toHaveBeenCalled();
+});
+
+it('keeps the keyboard tip when scrolling crosses a stationary mouse, then follows actual movement', () => {
+  const { doc, root, fire, button } = fixture();
+  const other = new Control();
+  other.dataset.tooltip = 'Another card';
+  root.append(other);
+  const tips = mountTooltips(root.el);
+  send(doc, 'focusin', { target: button });
+  doc.hit = other;
+  fire(doc, 'pointerover', 70, 1, { target: other, pointerType: 'mouse', buttons: 0 });
+  vi.advanceTimersByTime(500);
+  expect(tips.element.textContent).toBe('Inspect');
+  expect(button.getAttribute('aria-describedby')).toBe(tips.element.id);
+  fire(doc, 'pointermove', 75, 1, { target: other, pointerType: 'mouse', buttons: 0, movementX: 5 });
+  vi.advanceTimersByTime(500);
+  expect(tips.element.textContent).toBe('Another card');
+  tips.dispose();
+});
+
+it.each(['pointercancel', 'pointerleave', 'Tab', 'both'])('applies the latest deferred refresh after %s', reason => {
+  const m = menuFixture();
+  if (reason !== 'Tab') m.down();
+  if (reason === 'Tab' || reason === 'both') m.keyDown();
+  m.update(20);
+  m.update(30);
+  if (reason === 'pointerleave') m.fire(m.panel, 'pointerleave');
+  else if (reason !== 'Tab') m.fire(m.win, 'pointercancel');
+  if (reason === 'Tab' || reason === 'both') {
+    expect(m.render).toHaveBeenCalledTimes(1);
+    send(m.win, 'keydown', { key: 'Tab' });
+  }
+  expect(m.render).toHaveBeenCalledTimes(2);
+  m.down();
+  m.up();
+  expect(m.activate.mock.calls).toEqual([['a30', false]]);
+});
+
+it('does not reopen a disposed menu when replacing an open one', () => {
+  const m = menuFixture(() => m.menu.dispose());
+  expect(m.menu.open(m.anchor.el)).toBe(false);
+  expect(m.menu.visible).toBe(false);
+  expect(m.panel.hidden).toBe(true);
+});
+
+it('returns focus on Escape after Tab moves outside the panel', () => {
+  const m = menuFixture();
+  m.menu.open(m.anchor.el, true);
+  send(m.win, 'keydown', { key: 'Tab' });
+  m.doc.activeElement = m.root;
+  send(m.win, 'keydown', { key: 'Escape' });
+  expect(m.doc.activeElement).toBe(m.anchor);
 });

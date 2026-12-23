@@ -6,6 +6,7 @@ import { type BakedModel, UnitBatch, clipRow } from '@pocketrts/three';
 import { SceneKit } from '@pocketrts/three/scene/kit';
 import * as THREE from 'three';
 import { type Battle, setFog } from './battle.js';
+import { outlineChecks } from './outlineChecks.js';
 import type { PortraitStudio } from './portrait.js';
 
 export interface CheckResult {
@@ -251,5 +252,6 @@ export function runChecks(r: THREE.WebGLRenderer, battle: Battle, studio: Portra
     levels(r, spearman),
     isolation(r, battle, studio, spearman),
     lifecycle(r, spearman),
+    ...outlineChecks(r),
   ];
 }

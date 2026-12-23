@@ -62,6 +62,14 @@ canvas {
 details {
   margin-top: 0.75rem;
 }
+.passages { margin-top: clamp(28px, 5vw, 56px) }
+.passages h2 { margin: 0 0 0.4rem; font-size: 1.6rem; letter-spacing: -0.03em; line-height: 1.2 }
+.passages > p { max-width: 76ch; margin: 0.5rem 0 }
+.passages .toolbar :is(label, select) { max-width: 100% }
+.passages canvas { max-width: 1100px }
+.passages .verdict { min-height: 3.2em; padding-inline-start: 0.7rem; border-inline-start: 4px solid var(--verdict, var(--line)) }
+.verdict[data-tone='good'] { --verdict: #3f8a4d }
+.verdict[data-tone='shut'] { --verdict: #c2410c }
 @media (prefers-color-scheme: dark) {
   :root { color-scheme: dark; color: #eeefe9; background: #161c19; --line: #4a5850 }
   #timeline { accent-color: var(--green) }

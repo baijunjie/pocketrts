@@ -55,6 +55,10 @@ function mount(renderer: THREE.WebGLRenderer): void {
   const count = $<HTMLInputElement>('#count'), zoom = $<HTMLInputElement>('#zoom');
   const paused = $<HTMLInputElement>('#paused'), levels = $<HTMLInputElement>('#levels');
   const detail = $<HTMLSelectElement>('#detail'), every = $<HTMLInputElement>('#every');
+  const outline = $<HTMLInputElement>('#outline'), overlap = $<HTMLInputElement>('#overlap');
+  const shield = $<HTMLInputElement>('#shield'), samples = $<HTMLSelectElement>('#samples');
+  const resolution = $<HTMLSelectElement>('#resolution');
+  const outlineHint = $('#outline-status').textContent;
   const portraits = [$<HTMLCanvasElement>('#portrait-0'), $<HTMLCanvasElement>('#portrait-1')];
   const controls = document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, #clear, #run-checks');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -69,6 +73,8 @@ function mount(renderer: THREE.WebGLRenderer): void {
   function populate(): void {
     if (!scene) return;
     const n = count.valueAsNumber, snakes = Math.round(n / 8);
+    if (n === 0) overlap.checked = false;
+    overlap.disabled = n === 0;
     scene.battle.populate([n, snakes]);
     $('#count-out').textContent = `${n} spearmen + ${snakes} serpents`;
     count.setAttribute('aria-valuetext', `${n} spearmen and ${snakes} serpents`);
@@ -84,7 +90,21 @@ function mount(renderer: THREE.WebGLRenderer): void {
     });
   }
 
+  function configureOutline(): void {
+    if (!scene) return;
+    const { battle } = scene;
+    const issue = battle.kit.setOutline(renderer, outline.checked ? battle.outline : undefined);
+    if (issue) outline.checked = false;
+    outline.disabled = !!issue;
+    samples.disabled = !outline.checked;
+    $('#outline-status').textContent = issue ? 'Outlines are unavailable on this renderer. The scene still draws normally.' : outlineHint;
+  }
+
   function update(battle: Battle): void {
+    const ratio = Math.min(2, window.devicePixelRatio) * Number(resolution.value);
+    if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
+    battle.overlap = overlap.checked;
+    battle.shield.visible = shield.checked;
     const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
     if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
       renderer.setSize(w, h, false);
@@ -128,7 +148,7 @@ function mount(renderer: THREE.WebGLRenderer): void {
     last = now;
     update(battle);
     renderer.info.reset();
-    renderer.render(battle.scene, battle.camera);
+    battle.kit.render(renderer, battle.scene, battle.camera, Number(samples.value));
     stats();
     if (every.checked) drawPortraits();
     frames++;
@@ -170,6 +190,7 @@ function mount(renderer: THREE.WebGLRenderer): void {
     scene.battle.view(zoom.valueAsNumber, reset ? 0 : angle);
     t = frames = 0;
     for (const control of controls) control.disabled = false;
+    configureOutline();
     canvas.tabIndex = 0;
     $('#empty').hidden = true;
     $('.portraits').hidden = false;
@@ -180,6 +201,7 @@ function mount(renderer: THREE.WebGLRenderer): void {
     request = requestAnimationFrame(frame);
   }
 
+  outline.addEventListener('change', configureOutline);
   count.addEventListener('input', () => {
     populate();
     if (scene) update(scene.battle);
@@ -205,7 +227,8 @@ function mount(renderer: THREE.WebGLRenderer): void {
   $('#reset').addEventListener('click', () => {
     count.value = count.defaultValue;
     zoom.value = zoom.defaultValue;
-    levels.checked = every.checked = false;
+    levels.checked = every.checked = outline.checked = shield.checked = overlap.checked = false;
+    samples.selectedIndex = resolution.selectedIndex = 0;
     team.selectedIndex = detail.selectedIndex = 0;
     paused.checked = reduced.matches;
     rebuild(true);

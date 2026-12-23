@@ -111,6 +111,12 @@ export class FlowFields {
   readonly options: Readonly<FlowFieldOptions>;
   /** Grid version: raised by `invalidate()`. */
   version = 1;
+  /**
+   * Counts grid changes like `version`, but is raised by `restore()` as well and never goes back: what is derived from
+   * the grid and kept outside the snapshot (see `GridReach`) goes by this, since a version comes round again after a
+   * restore with different contents.
+   */
+  revision = 1;
   /** Cached fields by key, in creation order. */
   readonly fields = new Map<number, FlowField>();
   /** Searches started so far (statistics). */
@@ -167,12 +173,14 @@ export class FlowFields {
     this.jobs.length = 0;
     for (const job of jobs) this.jobs.push(job);
     this.version = snapshot.version;
+    this.revision++;
     this.computed = snapshot.computed;
   }
 
   /** Call after changing any layer's costs or step rules. */
   invalidate(): void {
     this.version++;
+    this.revision++;
   }
 
   /**

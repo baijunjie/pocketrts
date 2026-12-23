@@ -1,5 +1,16 @@
 # Package release notes
 
+## December 2026 scene outlines, HUD action menus, directed navigation and match recovery
+
+All four packages retain their existing entry points. No signaling or lockstep protocol change is required.
+
+| Package | Version | Adoption |
+|---|---|---|
+| `@pocketrts/three` | 0.5.0 | [Screen-space outlines](rts-integration.md#screen-space-outlines) are opt-in. Bind IDs in the application's materials and check support before drawing. Geometry outlines remain available. |
+| `@pocketrts/input` | 0.13.0 | [Action menus](rts-integration.md#dynamic-action-menus) hold the displayed choice during a press. Remove duplicate activation handlers and validate the original choice in the application. |
+| `@pocketrts/grid` | 0.18.0 | [Directed searches](rts-integration.md#directed-reachability) distinguish a proven obstruction from an exhausted budget. Changing destination selection can change replays. Use the same rules and version on every peer. |
+| `@pocketrts/net` | 0.11.0 | [Match recovery](rts-integration.md#coordinate-match-recovery) coordinates retries and snapshot fallback. Keep credentials private and wait for ordered handback before enabling player input. |
+
 ## December 2026 pointer lock and HUD controls
 
 `@pocketrts/input` 0.12.0 adds [virtual cursor and HUD](rts-integration.md#virtual-cursor-and-hud) Kits for browser pointer lock,
