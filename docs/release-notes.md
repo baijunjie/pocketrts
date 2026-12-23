@@ -1,8 +1,8 @@
 # Package release notes
 
-## Unreleased input 0.12.0
+## December 2026 pointer lock and HUD controls
 
-The [virtual cursor and HUD](rts-integration.md#virtual-cursor-and-hud) Kits handle browser pointer lock,
+`@pocketrts/input` 0.12.0 adds [virtual cursor and HUD](rts-integration.md#virtual-cursor-and-hud) Kits for browser pointer lock,
 tooltips, card gestures and horizontal scrolling. All 0.11.0 imports remain available. The HUD Core
 also resolves through `@pocketrts/input/hud`. Mount pointer lock before window capture listeners
 and remove overlapping gesture handlers when adopting the Kits.
