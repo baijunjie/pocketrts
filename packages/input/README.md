@@ -56,8 +56,12 @@ input.up(1, { x: 70, y: 90 }); // One box from (20, 50) to (70, 90).
 ```
 
 - `down(id, point, { mode, extend }?)` starts a press. The default mode is `select`. A tap reports
-  `{ kind: 'tap', at, extend }` and a drag previews a box. The modifier defaults to false and stays
-  fixed through release. A game can interpret it as add or toggle.
+  `{ kind: 'tap', at, extend }` and a drag previews a box. The modifier defaults to false. Pass a third argument to
+  `up(id, point, extend)` to override it on release. A game can interpret it as add or toggle.
+- Set `tapAt: 'press'` to use the original point for a tap. A press can supply its own `tapSlop`
+  and box `preview`. Override `drag` with `'box'`, `'pan'`, `'none'` or an object with
+  `preview(dragOrNull)` and `commit({ from, to })`. An explicit drag disables hold for that press.
+  Core clears the preview before commit or on interruption.
 - In `touch` mode, a tap works the same way. Dragging pans until you call `hold(id)` on a stationary
   press to arm a box. A hold alone shows coincident corners and consumes the tap. A pan already underway
   ignores the deadline. In `pan` mode only drags act. In `order` mode only a tap emits `{ kind: 'order', at }`.
@@ -77,6 +81,11 @@ Focus the surface before holding Space. Shift or an optional `extend()` callback
 Escape consumes and cancels an active gesture. The application can handle other keys, including an idle Escape,
 by checking `event.defaultPrevented` in a listener registered after mounting.
 
+- `press(event, at, defaults)` returns a press strategy or `null` to leave the press to another control.
+  Use `extendAt: 'release'` to sample modifiers on release and `keyboard: false` to keep both keys in the game.
+  A mounted `intent` receives the releasing pointer event as its second argument. Use `cancelled` for
+  interrupted gestures and `field.hasPointer('touch')` to check for a finger still on the map.
+  The [flight demo](../../apps/input-demo) shows a custom heading preview and order.
 - `holdMs` defaults to 400 ms and must be finite and nonnegative or mounting throws `RangeError`.
   `accept(event)` can veto a press before capture. `toScreen(clientX, clientY)` defaults to CSS pixels from
   the upper left of the bounding box. Supply a converter for a scaled canvas or a different SVG coordinate system.

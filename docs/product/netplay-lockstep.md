@@ -15,7 +15,7 @@ Anything where one peer can own the state (turn-based games, lobbies, menus) use
 
 ## Synchronous match Kit
 
-`connectMatch(channel, game, options)` from `@pocketrts/lockstep/kit` takes a dedicated reliable ordered channel and drives a synchronous world on the same thread. Its `MatchChannel` accepts a room channel from `@pocketrts/net`. The session supplies member and host identity, advancement authority, drops, return confirmation and departure. For asynchronous simulation steps use Core as described in `docs/product/netplay-overview.md` "Lockstep with the simulation in a worker".
+`connectMatch(channel, game, options)` from `@pocketrts/lockstep/kit` takes a dedicated reliable ordered channel and drives a synchronous world on the same thread. Its `MatchChannel` accepts a room channel from `@pocketrts/net`. The session supplies member and host identity, advancement authority, drops, return confirmation and departure. For batched steps see "Asynchronous match Kit".
 
 Supply the original `members` including self, a monotonic millisecond clock `now`, optional `lockstep` settings and the return policy in "Recovering a match". The game encodes and decodes commands, authorizes peer input, advances one slot with `step(commands)` and supplies an integer `checksum()`. Decoding invalid commands returns `null`. The game gates its own host input and can supply pure `takeover` and `handback` command builders. Apply those commands in the world step in order.
 
@@ -24,6 +24,29 @@ Supply the original `members` including self, a monotonic millisecond clock `now
 - `disconnect()` cancels a pending attempt or leaves the current session, retaining the world offline. `reconnect(open, cancel?)` enters `connecting` while the game opens a replacement channel. True means attached. An already attached, superseded, finished or disposed attempt returns false. A newer attempt cancels the older one and discards a late connection. Failure to open or attach rejects and leaves the match offline for retry.
 - Provide both `save()` and `restore(data)` for snapshot recovery. Saving is synchronous and restoring can be asynchronous. Restores run one at a time. A former host, a diverged world or an incomplete step or restore requires a snapshot. Set `resume: true` on a fresh Kit with a replacement connection to request one immediately. Without snapshot support such a return fails.
 - `onEvent` reports `connected` with the requested recovery source (`retained` or `snapshot`), `disconnected`, `resume-failed`, `host`, `dropped`, `checked` and `returned`. The Kit handles session drops and return confirmation. `finish()` enters `over` with the channel open. `dispose()` enters `closed`, cancels outstanding attempts and closes the channel, leaving the room session available.
+
+## Asynchronous match Kit
+
+`connectAsyncMatch(channel, game, options)` from `@pocketrts/lockstep/kit` returns an `AsyncMatch` for a simulation that replies later, on the same thread or in a worker. It shares the channel, options, stages, events, submission rules and ordered return protocol described in "Synchronous match Kit". Peers may use either entry in the same match.
+
+`AsyncMatchGame` supplies the command codec and either the typed authorization and seat hooks or a `control` object with encoded `authorize`, optional `dropCommands` and optional `returnCommands`. Encoded authorization must reject malformed input and system commands itself.
+
+### Simulation and checkpoints
+
+Open the channel when play starts. Give the simulation the match as its command source. Once the simulation has started, call `ready(simulation)` once. A `SimClient` from the optional `@pocketrts/sync` package implements `MatchSimulation` directly. The caller owns its lifetime and leaves stepping to the Kit.
+
+- `frame(elapsedMs)` returns the number of slots submitted in that call. Keep calling it while `busy` is true. The Kit polls the scheduler without taking more slots and retains at most one step of elapsed time in `accMs` for interpolation.
+- Each `step()` synchronously takes one slot through `match.take()`. An empty command list is a valid slot. Return false if no slot was taken. Outside that step, or after the first take in it, `take()` returns `null`. The Kit calls `flush(false)` once per nonempty batch so every slot runs, including those after a pause.
+- `checkpoint(label)` marks the preceding slot. Return the unchanged label and its integer digest through the simulation's `onChecksum`, which the Kit owns while attached. Replies may arrive late or out of order. Duplicate labels and replies from a detached connection are ignored. The game's optional `onChecksum(turn, value)` receives the original turn number.
+- The simulation's `frame` counts acknowledged slots since startup, including paused slots. Restoring a save does not add frames. The match's `slot` is the absolute next slot after acknowledged work, adjusted for the restored position. The scheduler may already have queued later slots.
+
+### Reconnecting a batched simulation
+
+Supply `game.snapshot` as described in "Full simulation snapshots" for recovery beyond replay. Serialize saves and restores with the simulation's batches. A fresh match with `resume: true` stays in `restoring` and waits for `ready(simulation)` before requesting a snapshot.
+
+After a disconnect, `retained` indicates whether the world can continue from its acknowledged slot. A former host, a diverged world, an interrupted restore or a batch still awaiting acknowledgement requires a snapshot. A usable simulation can reconnect even when its world needs replacement.
+
+A terminal `failure`, `alive === false` or an exception during simulation work disconnects the peer and propagates the error when detected by `ready` or `frame`. If the simulation stops while offline or while opening a replacement channel, `reconnect` returns false and discards any late channel. A disconnect before startup or with a partially built, unsent batch also prevents reuse. Start a fresh simulation and match with `resume: true` in these cases. Dispose the match before destroying its simulation.
 
 ## Phases
 

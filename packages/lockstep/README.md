@@ -4,8 +4,8 @@ Deterministic lockstep turn scheduler for small peer-to-peer games. The host ord
 
 It is pure logic: no DOM, no timers, no connections, no game rules. It has no runtime dependencies and does not import `@pocketrts/net`.
 
-- **Core** — `@pocketrts/lockstep/core` (also `@pocketrts/lockstep`): the scheduler. You give it messages, the current time and membership changes; it calls your hooks to send messages and report events. Use it directly when the simulation runs in a worker.
-- **Kit** — `@pocketrts/lockstep/kit`: `connectMatch` runs the scheduler for a simulation in the same thread and brings a player back after a lost connection. See [Running a match with the Kit](#running-a-match-with-the-kit).
+- **Core** — `@pocketrts/lockstep/core` (also `@pocketrts/lockstep`): the scheduler. You give it messages, the current time and membership changes; it calls your hooks to send messages and report events. Use it directly to drive your own turn loop.
+- **Kit** — `@pocketrts/lockstep/kit`: `connectMatch` drives a synchronous simulation. `connectAsyncMatch` drives a batched one, including a worker. Both manage recovery after a lost connection. See [Running a match with the Kit](#running-a-match-with-the-kit).
 
 The [demo](../../apps/lockstep-demo) runs three clients of the Kit on one page.
 
@@ -175,6 +175,38 @@ match.dispose();                     // teardown; the room session stays open
 - After a page refresh, open the replacement channel first and pass `resume: true`.
 - A newer `reconnect` replaces a pending one: its `cancel` runs, and a channel that still arrives is closed.
 - The Kit closes the channel and leaves its session when the connection ends. The game keeps the ticket, opens connections, decides who may return, and plays the seat of an absent player.
+
+### Batched simulation
+
+Open the channel immediately. Supply a `MatchSimulation` once the simulation has started.
+A `SimClient` from the optional `@pocketrts/sync` package implements this contract.
+
+```ts
+import { connectAsyncMatch } from '@pocketrts/lockstep/kit';
+
+const match = connectAsyncMatch<Command>(channel, {
+  encode, decode, authorize, takeover, handback, snapshot,
+  onChecksum(turn, value) { record(turn, value); },
+}, { members, now: () => performance.now(), mayReturn });
+const sim = createSimulation({ commands: match });
+await sim.ready;
+match.ready(sim);
+```
+
+Each `frame(elapsedMs)` polls the network and returns the number of slots submitted.
+A busy simulation gets no further slots. Its `step()` must call `match.take()` once and return
+whether it received commands (an empty array counts). Record each `checkpoint(label)` at the
+preceding slot and send its label and digest back through `onChecksum`. The Kit translates labels
+to turns, flushes once per batch with `stopOnPause: false` and exposes the time left in `accMs`.
+Use `control` in place of the three typed authorization and seat hooks for existing encoded commands.
+
+`match.slot` is the next acknowledged slot. Have `snapshot.save()` capture the authoritative
+bytes and their next slot together. Resolve `snapshot.restore(data, slot)` only after restoring both.
+A disconnect with unacknowledged slots requires a snapshot. A terminal simulation failure requires
+a new simulation and match with `resume: true`. Dispose the match before destroying the simulation.
+
+See the [integration example](../../docs/rts-integration.md#run-a-batched-simulation) and the
+[virtual clock implementation](../../apps/lockstep-demo/src/simulation.ts).
 
 ## Minimal usage
 

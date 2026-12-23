@@ -1,6 +1,6 @@
 # @pocketrts/lockstep-demo
 
-Interactive browser demo of [`@pocketrts/lockstep`](../../packages/lockstep) (private workspace package, plain TypeScript with Vite, no framework). One visitor plays three independent clients on one page, breaks one, and brings it back. There is no server: the network is simulated in the page, while the scheduler, recovery and checksums are the package's `connectMatch` Kit. `@pocketrts/net` is not involved; it has its own demo, [`apps/netplay-demo`](../netplay-demo).
+This private workspace app demonstrates [`@pocketrts/lockstep`](../../packages/lockstep) in the browser using TypeScript and Vite. One visitor plays three independent clients on one page, breaks one, and brings it back. The network runs in the page. Client A steps synchronously with `connectMatch`. B and C use `connectAsyncMatch` and deliver each batch on the next virtual clock step. All three use the same turn protocol, recovery and checksums. `@pocketrts/net` is not involved; it has its own demo, [`apps/netplay-demo`](../netplay-demo).
 
 ## Try it
 
@@ -32,9 +32,10 @@ The build uses relative asset paths (`base: './'`), so `dist/` works when copied
 |------|------|
 | `index.html`, `src/style.css` | Page shell and styles; the shared demo layout comes from [`apps/demo-theme.css`](../demo-theme.css) |
 | `src/network.ts` | The simulated room: a virtual clock, ordered links with latency, faults, host choice and replacement connections |
-| `src/lab.ts` | The three clients, each with its own world and `connectMatch`, and every action of the page, without DOM. The package's tests use it too |
+| `src/lab.ts` | Creates the clients and drives their worlds and recovery through `connectMatch` or `connectAsyncMatch`. The package's tests also use it. |
+| `src/simulation.ts` | Implements `MatchSimulation` for the lab by running queued slots and delivering checksums on its virtual clock. |
 | `src/world.ts` | The deterministic ship world, its save format, and the command codec |
-| `src/main.ts` | Panels, controls, event log and the render loop |
+| `src/main.ts` | Panels, controls, event log and render loop. Configures client A to run synchronously and clients B and C to run in batches. |
 | `vite.config.ts` | Port 5183 and source-condition resolution of the workspace package |
 | `scripts/e2e.mjs` | End-to-end check in a real Chrome (below) |
 

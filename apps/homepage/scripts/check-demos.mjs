@@ -104,6 +104,18 @@ async function exercise(page, demo) {
       await radar.press('ArrowRight')
       assert.match(await text('#status'), /Flag at 490, 320/)
       await radar.click()
+      await page.click('#all')
+      await page.click('#aim')
+      await map.scrollIntoViewIfNeeded()
+      const bounds = await map.boundingBox()
+      const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x, y - 60, { steps: 3 })
+      await page.waitForSelector('#heading.visible')
+      await page.mouse.up()
+      await page.locator('#status').filter({ hasText: /6 arrived/ }).waitFor()
+      await page.waitForFunction(() => document.querySelectorAll('#drones use[transform="rotate(-90)"]').length === 6)
       break
     }
     case 'netplay': {

@@ -1,8 +1,9 @@
 /**
- * The experiment behind the page: several clients of one match, each with its own world and its own `connectMatch`,
+ * The experiment behind the page: several clients of one match, each with its own world and its own scheduler,
  * on one simulated room. No DOM and no timers, so the same actions at the same times always give the same run.
  */
-import { connectMatch, type Match, type MatchChannel, type MatchEvent } from '@pocketrts/lockstep/kit';
+import { connectAsyncMatch, connectMatch, type Match, type MatchChannel, type MatchEvent } from '@pocketrts/lockstep/kit';
+import { Simulation } from './simulation.js';
 import { Network } from './network.js';
 import { FIELD_H, FIELD_W, World, codec, type Command } from './world.js';
 
@@ -18,7 +19,8 @@ export interface LogEntry { at: number; kind: LogKind; text: string }
 export interface Client {
   readonly id: number;
   readonly world: World;
-  readonly match: Match<Command>;
+  readonly match: Omit<Match<Command>, 'ready'>;
+  readonly simulation?: Simulation;
   frozen: boolean;
   /** The last comparison the host made of this client's checksum. Null for the host itself. */
   check: { turn: number; matches: boolean } | null;
@@ -60,10 +62,9 @@ export class Lab {
   private rest = 0;
   private orders = 0;
 
-  constructor(size = 3) {
+  constructor(size = 3, asyncPeers: readonly number[] = []) {
     this.net = new Network(size);
-    this.clients = this.net.open().map((channel, id) => this.join(id, channel));
-    for (const c of this.clients) c.match.ready();
+    this.clients = this.net.open().map((channel, id) => this.join(id, channel, asyncPeers.includes(id)));
     this.note('info', `Match started. ${name(0)} is the host.`);
   }
 
@@ -88,6 +89,7 @@ export class Lab {
 
   advance(ms: number): void {
     for (this.rest += ms; this.rest >= TICK_MS; this.rest -= TICK_MS) {
+      for (const c of this.clients) if (!c.frozen) c.simulation?.deliver();
       this.net.advance(TICK_MS);
       for (const c of this.clients) if (!c.frozen) c.match.frame(TICK_MS);
       if (this.autopilot && this.now % AUTOPILOT_MS === 0) this.patrol();
@@ -157,24 +159,42 @@ export class Lab {
     if (this.log.length > 60) this.log.pop();
   }
 
-  private join(id: number, channel: MatchChannel): Client {
+  private join(id: number, channel: MatchChannel, asynchronous: boolean): Client {
     const world = new World(this.net.size);
-    const match = connectMatch<Command>(channel, {
+    const rules = {
       ...codec,
-      step: commands => world.step(commands),
-      checksum: () => world.checksum(),
-      authorize: (from, c) => c.kind === 'move' && c.p === from,
-      takeover: p => [{ kind: 'takeover', p }],
-      handback: p => [{ kind: 'handback', p }],
-      save: () => world.save(),
-      restore: data => world.restore(data),
-    }, {
+      authorize: (from: number, c: Command) => c.kind === 'move' && c.p === from,
+      takeover: (p: number): Command[] => [{ kind: 'takeover', p }],
+      handback: (p: number): Command[] => [{ kind: 'handback', p }],
+    };
+    const options = {
       members: this.net.latency.map((_, i) => i),
       now: () => this.net.now,
-      mayReturn: p => !this.barred.has(p),
+      mayReturn: (p: number) => !this.barred.has(p),
       lockstep: OPTIONS,
-    });
-    const client: Client = { id, world, match, frozen: false, check: null, wasAway: false, failure: null };
+    };
+    const state = { id, world, frozen: false, check: null, wasAway: false, failure: null };
+    let client: Client;
+    if (asynchronous) {
+      const match = connectAsyncMatch<Command>(channel, {
+        ...rules,
+        snapshot: { save: () => simulation.save(), restore: data => simulation.restore(data) },
+      }, options);
+      const simulation: Simulation = new Simulation(world, match);
+      match.ready(simulation);
+      client = { ...state, match, simulation };
+    } else {
+      const match = connectMatch<Command>(channel, {
+        ...rules,
+        step: commands => world.step(commands),
+        checksum: () => world.checksum(),
+        save: () => world.save(),
+        restore: data => world.restore(data),
+      }, options);
+      match.ready();
+      client = { ...state, match };
+    }
+    const { match } = client;
     match.onEvent = e => this.handle(client, e);
     return client;
   }

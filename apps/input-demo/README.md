@@ -6,6 +6,8 @@ Select blue drones on the [flight map](src/main.ts), send them to open ground an
   Use Shift or **Add / remove** to toggle individual drones or the contents of a box.
 - Tap open ground or right-click to order a flight. Without a selection this places a flag.
   The map and radar show each route. A new order redirects the selected drones.
+- Select drones and turn on **Aim flight**. Drag from the landing spot toward the desired heading.
+  With the map focused, Shift + an arrow key lands the drones at the crosshair facing that direction.
 - Pan by dragging with one finger, the middle mouse button or Space on a focused map.
   Scroll, pinch or use **+** and **−** to zoom. Twist or use **Turn** to rotate.
   **Reset view** returns to the starting camera, easing the turn unless reduced motion is requested.
@@ -19,6 +21,8 @@ Select blue drones on the [flight map](src/main.ts), send them to open ground an
 The [input package](../../packages/input) provides `BattlefieldInput` and `mountBattlefield` for gesture
 intents and browser input, `CameraController` for camera motion, and `mountMinimap` for the Canvas radar.
 The demo supplies the [map projection](src/view.ts), SVG artwork, hit tests and [flight animation](src/flight.ts).
+[`src/main.ts`](src/main.ts) maps **Aim flight** drags and keyboard input to landing orders, and
+[`src/flight.ts`](src/flight.ts) applies the requested heading on arrival.
 
 ## Run
 

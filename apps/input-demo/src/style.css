@@ -17,7 +17,7 @@
 #map { aspect-ratio: 5/3; background: #3b5948; overflow: hidden }
 #map > * { pointer-events: none }
 #map:focus-visible, .panel:focus-within { outline: 3px solid var(--signal); outline-offset: 4px }
-#reticle, .ring, #flag, #box, #anchor { visibility: hidden }
+#reticle, .ring, #flag, #box, #anchor, #heading { visibility: hidden }
 #map:focus-visible #reticle, .selected .ring, .preview .ring, #map .visible { visibility: visible }
 .preview .ring { stroke-dasharray: 5 4 }
 /* The radar projection fits the world diagonal in a square. Crop the unused rotation margin. */
@@ -32,6 +32,7 @@
   .lab .overview .intro { margin-block-start: 8px; max-width: none }
   .lab .workbench, .notes { grid-template-columns: minmax(0, 1fr) }
   .lab .stage { gap: 10px }
+  .lab .stage .toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .lab .stage .toolbar button { font-size: .9rem; padding-inline: 7px }
   #map { aspect-ratio: 6/5 }
 }

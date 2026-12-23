@@ -219,7 +219,7 @@ describe('faults during play', () => {
 });
 
 it('keeps the virtual clock, network and world deterministic', () => {
-  for (const file of ['lab', 'network', 'world']) {
+  for (const file of ['lab', 'network', 'simulation', 'world']) {
     const source = readFileSync(new URL(`../../../apps/lockstep-demo/src/${file}.ts`, import.meta.url), 'utf8');
     expect(findNondeterminism(source)).toEqual([]);
   }

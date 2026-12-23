@@ -74,3 +74,16 @@ it('tests the closest corner in either drag direction and ignores a stationary h
   expect(view.boxHits(at, { from: to, to: from, extend: true }, false)).toBe(true);
   expect(view.boxHits(at, { from: to, to, extend: false }, true)).toBe(false);
 });
+
+it('lands at the press with the chosen heading and drops it on redirection', () => {
+  const a = drone(100, 100), b = drone(120, 150);
+  const destination = { x: 430, y: 300 };
+  depart([a, b], destination, -90);
+  advance([a, b], 0.1);
+  expect(a.angle).not.toBe(-90);
+  depart([b], { x: b.at.x, y: 400 });
+  advance([a, b], 4);
+  expect(a.angle).toBe(-90);
+  expect(a.at.y).toBe(destination.y);
+  expect(b.angle).toBe(90);
+});

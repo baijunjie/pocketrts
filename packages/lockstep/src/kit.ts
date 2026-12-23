@@ -4,11 +4,14 @@
  * replacement channel. Being connected again does not give the player its seat back: `stage` stays short of `playing`
  * until the host has compared a live checksum and announced the return in an ordered turn.
  *
- * The simulation must run synchronously in this thread. Drive the core `Lockstep` directly for a worker.
+ * Use `connectAsyncMatch` for a batched simulation, including one in a worker.
  */
-import { Lockstep, catchupSlots, frameSteps, type DropReason, type LockstepMsg, type LockstepOptions, type SelfDropReason } from './lockstep.js';
+import { Lockstep, catchupSlots, frameSteps, type DropReason, type LockstepConfig, type LockstepMsg, type LockstepOptions, type SelfDropReason } from './lockstep.js';
 import { LockstepQueue, type CommandCodec } from './queue.js';
 import type { ResumeFailure, SnapshotProvider } from './recovery.js';
+import { BatchDriver, type MatchSimulation } from './simulation.js';
+
+export type { MatchSimulation } from './simulation.js';
 
 /** A reliable, ordered channel to the other members and the room it belongs to. A `Channel` of `@pocketrts/net` fits. */
 export interface MatchChannel {
@@ -100,18 +103,80 @@ interface Connection<C> {
   acc: number;
 }
 
-export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options: MatchOptions) {
+type Control = Pick<LockstepConfig, 'authorize' | 'dropCommands' | 'returnCommands'>;
+type Rules<C> = Pick<MatchGame<C>, 'authorize' | 'takeover' | 'handback'>;
+
+function typedControl<C>(game: CommandCodec<C> & Rules<C>): Control {
+  return {
+    authorize(from, data) {
+      const command = game.decode(data);
+      return command !== null && game.authorize(from, command);
+    },
+    dropCommands: (id, reason) => (game.takeover?.(id, reason) ?? []).map(x => game.encode(x)),
+    returnCommands: id => (game.handback?.(id) ?? []).map(x => game.encode(x)),
+  };
+}
+
+/** Use typed commands as in MatchGame, or supply existing encoded control hooks, for example from a lobby. */
+export type AsyncMatchGame<C> = CommandCodec<C> & {
+  /** Capture the authoritative bytes and their actual next slot together. Default: replay only. */
+  snapshot?: SnapshotProvider;
+  /** Optional local checkpoint observer, with the original turn number. */
+  onChecksum?(turn: number, value: number): void;
+} & (Rules<C> | {
+  /** Encoded hooks must reject malformed input and system commands themselves. */
+  control: Control;
+});
+
+export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options: MatchOptions): Match<C> {
+  const { match, ready, advance } = createMatch(first, { sync: game }, options);
+  return Object.assign(match, { ready, frame(elapsedMs: number): void { advance(elapsedMs); } });
+}
+
+/**
+ * Open the channel synchronously, use the match as the simulation's command source, then call ready(simulation)
+ * after startup. Even with resume: true, no snapshot is requested until ready. The caller owns the simulation.
+ */
+export function connectAsyncMatch<C>(first: MatchChannel, game: AsyncMatchGame<C>, options: MatchOptions): AsyncMatch<C> {
+  const { match, ready, advance, take } = createMatch(first, { async: game }, options);
+  return Object.assign(match, { ready, frame: advance, take });
+}
+
+type Driver<C> = { sync: MatchGame<C>; async?: never } | { sync?: never; async: AsyncMatchGame<C> };
+
+function createMatch<C>(first: MatchChannel, { sync, async: worker }: Driver<C>, options: MatchOptions) {
   const members = [...options.members];
-  const canSnapshot = !!game.save && !!game.restore;
+  const game = sync ?? worker;
+  const control = sync ? typedControl(sync) : 'control' in worker ? worker.control : typedControl(worker);
+  const batch = worker && new BatchDriver<C>((turn, value) => worker.onChecksum?.(turn, value));
+  const snapshot = (): SnapshotProvider | undefined => {
+    if (worker) return worker.snapshot;
+    if (!sync?.save || !sync.restore) return undefined;
+    return { save: () => ({ slot: applied, data: sync.save!() }), restore: data => sync.restore!(data) };
+  };
+  let pendingResume = !!batch && !!options.resume;
   let current: Connection<C> | null = null;
   let attempt: { cancel?(): void } | null = null;
   let phase: 'live' | 'over' | 'closed' = 'live';
   /** Slots the world has actually executed: the exact point a snapshot or a retained resume describes. */
   let applied = 0;
   /** False while the world cannot be continued from `applied`: diverged, half stepped or half restored. */
-  let trusted = !options.resume;
+  let trusted = !options.resume && !batch;
   /** Restores run one at a time, so one that outlives its connection cannot overwrite the next one's world. */
   let restoring: Promise<void> = Promise.resolve();
+
+  function canReconnect(): boolean {
+    if (!batch) return true;
+    if (!batch.ready) return false;
+    try {
+      batch.check();
+      return true;
+    } catch {
+      trusted = false;
+      batch.detach(true);
+      return false;
+    }
+  }
 
   const match = {
     /** Read `stage` again on every call. May run synchronously. */
@@ -122,7 +187,9 @@ export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options
       if (phase !== 'live') return phase;
       if (attempt) return 'connecting';
       if (!current) return 'offline';
+      if (pendingResume) return 'restoring';
       const s = current.scheduler;
+      if (batch && !batch.ready) return 'loading';
       if (!s.recovering) return s.phase === 'loading' ? 'loading' : 'playing';
       if (s.phase === 'loading') return 'restoring';
       // The host's live roster excludes this peer until its return is ordered. Before that marker the history is incomplete.
@@ -131,39 +198,13 @@ export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options
     /** A channel is attached. Says nothing about who controls the seat. */
     get connected(): boolean { return !!current; },
     /** Next slot of the local world, kept while offline. */
-    get slot(): number { return applied; },
+    get slot(): number { return batch && current && phase === 'live' ? batch.slot : applied; },
+    /** Time left over for interpolation in milliseconds. */
+    get accMs(): number { return current?.acc ?? 0; },
+    /** Can the offline world be continued without replacing it? */
+    get retained(): boolean { return trusted; },
     /** The current connection's scheduler, for waiting lists and other details. Null while offline. */
     get scheduler(): Lockstep | null { return current?.scheduler ?? null; },
-
-    ready(): void { current?.scheduler.ready(); },
-
-    /**
-     * Call every frame, and on a timer while no frames run. Steps the world as far as the received turns allow. An
-     * error thrown by `step` disconnects this peer as diverged and is passed on.
-     */
-    frame(elapsedMs: number): void {
-      const c = current;
-      if (!c) return;
-      c.scheduler.update();
-      if (current !== c) return;
-      const o = c.scheduler.options;
-      const { steps, acc } = frameSteps(c.acc + elapsedMs, o.turnMs / o.turnTicks, c.scheduler.available(), o);
-      c.acc = acc;
-      for (let i = 0; i < steps && current === c; i++) {
-        const commands = c.queue.take();
-        if (!commands) break;
-        try {
-          game.step(commands);
-        } catch (error) {
-          // The world is half stepped and can only be replaced
-          detach(c, 'desync');
-          throw error;
-        }
-        applied++;
-        const turn = c.scheduler.stepped();
-        if (turn !== null && c.scheduler.isCheckTurn(turn)) c.scheduler.checksum(turn, game.checksum());
-      }
-    },
 
     /** Issue a local command. False when this peer does not control its seat. */
     submit(command: C): boolean {
@@ -182,6 +223,10 @@ export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options
      */
     async reconnect(open: () => Promise<MatchChannel>, cancel?: () => void): Promise<boolean> {
       if (phase !== 'live' || current) return false;
+      if (!canReconnect()) {
+        match.disconnect();
+        return false;
+      }
       const mine = { cancel };
       const older = attempt;
       attempt = mine;
@@ -204,6 +249,12 @@ export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options
         return false;
       }
       attempt = null;
+      if (!canReconnect()) {
+        channel.close();
+        channel.session.leave();
+        match.onStatus();
+        return false;
+      }
       try {
         attach(channel, true);
       } catch (error) {
@@ -224,6 +275,8 @@ export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options
     /** The match ended for this peer. The channel stays open so others can finish. */
     finish(): void {
       if (phase !== 'live') return;
+      applied = match.slot;
+      batch?.detach(true);
       phase = 'over';
       cancelAttempt();
       current?.scheduler.finish();
@@ -233,6 +286,8 @@ export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options
     /** Stop for good and close the channel. The room session stays open, for example to go back to its lobby. */
     dispose(): void {
       if (phase === 'closed') return;
+      applied = match.slot;
+      batch?.detach(true);
       phase = 'closed';
       cancelAttempt();
       const c = current;
@@ -243,10 +298,72 @@ export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options
     },
   };
 
+  function ready(simulation?: MatchSimulation): void {
+    const c = current;
+    if (!c || phase !== 'live') return;
+    if (!batch) return c.scheduler.ready();
+    if (!simulation) throw new TypeError('ready requires a simulation');
+    if (batch.ready) throw new Error('the simulation is already attached');
+    try {
+      batch.start(simulation);
+      batch.bind(c.scheduler);
+      if (pendingResume) {
+        pendingResume = false;
+        return requestResume(c);
+      }
+      trusted = true;
+      c.scheduler.ready();
+    } catch (error) {
+      if (current === c) batch.detach(true);
+      detach(c, 'desync');
+      throw error;
+    }
+  }
+
+  function advance(elapsedMs: number): number {
+    const c = current;
+    if (!c || phase !== 'live' || pendingResume) return 0;
+    const s = c.scheduler;
+    let count = 0;
+    try {
+      batch?.check();
+      s.update();
+      if (current !== c || phase !== 'live') return 0;
+      const o = s.options;
+      const { steps, acc } = frameSteps(c.acc + elapsedMs, o.turnMs / o.turnTicks, batch?.busy ? 0 : s.available(), o);
+      c.acc = acc;
+      for (; count < steps && current === c && phase === 'live'; count++) {
+        if (batch) {
+          if (!batch.step(c.queue)) break;
+        } else {
+          const commands = c.queue.take();
+          if (!commands) break;
+          sync!.step(commands);
+          applied++;
+        }
+        if (current !== c || phase !== 'live') return 0;
+        const turn = s.stepped();
+        if (current !== c || phase !== 'live') return 0;
+        if (turn !== null && s.isCheckTurn(turn)) {
+          if (batch) batch.checkpoint(turn);
+          else s.checksum(turn, sync!.checksum());
+        }
+      }
+      if (current !== c || phase !== 'live') return 0;
+      if (count) batch?.flush();
+      return count;
+    } catch (error) {
+      if (current === c) batch?.detach(true);
+      detach(c, 'desync');
+      throw error;
+    }
+  }
+
   function failedAttachment(channel: MatchChannel): void {
     if (current?.channel === channel) {
       const c = current;
       current = null;
+      batch?.detach();
       c.scheduler.close();
     }
     channel.close();
@@ -262,10 +379,14 @@ export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options
 
   function detach(c: Connection<C>, reason: SelfDropReason | 'link', failure?: ResumeFailure): void {
     if (current !== c) return;
+    applied = match.slot;
+    // An unacknowledged batch may still mutate the world after this channel has gone away.
+    if (batch && (!batch.ready || (c.scheduler.phase === 'running' && applied !== c.scheduler.slot))) trusted = false;
+    batch?.detach();
     current = null;
     // A departing host may have run turns that nobody else received.
     if (c.scheduler.isHost) trusted = false;
-    if (reason === 'desync' || failure === 'desync' || (failure === 'history' && canSnapshot)) trusted = false;
+    if (reason === 'desync' || failure === 'desync' || (failure === 'history' && snapshot())) trusted = false;
     c.scheduler.close();
     c.channel.close();
     c.channel.session.leave();
@@ -274,18 +395,20 @@ export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options
   }
 
   function snapshots(live: () => boolean): SnapshotProvider | undefined {
-    if (!canSnapshot) return undefined;
+    const provider = snapshot();
+    if (!provider) return undefined;
     return {
       save: () => {
         if (!trusted) throw new Error('the world is incomplete');
-        return { slot: applied, data: game.save!() };
+        return provider.save();
       },
       restore: (data, slot) => {
         const run = restoring.then(async () => {
           if (!live()) return;
           trusted = false;
-          await game.restore!(data);
+          await provider.restore(data, slot);
           if (!live()) return;
+          batch?.restored(slot);
           applied = slot;
           trusted = true;
         });
@@ -302,13 +425,10 @@ export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options
       self: session.self, host: session.host, members, now: options.now, options: options.lockstep,
       canAdvance: () => session.canAdvance(),
       mayReturn: options.mayReturn,
-      authorize(from, data) {
-        const command = game.decode(data);
-        return command !== null && game.authorize(from, command);
-      },
-      dropCommands: (id, reason) => (game.takeover?.(id, reason) ?? []).map(x => game.encode(x)),
-      returnCommands: id => (game.handback?.(id) ?? []).map(x => game.encode(x)),
-      snapshot: snapshots(() => live()),
+      authorize: (from, data) => control.authorize(from, data),
+      dropCommands: (id, reason) => control.dropCommands?.(id, reason) ?? [],
+      returnCommands: id => control.returnCommands?.(id) ?? [],
+      get snapshot() { return snapshots(() => live() && phase === 'live'); },
     }, {
       send: (to, msg) => channel.send(to, msg),
       dropped(member, reason) {
@@ -331,24 +451,57 @@ export function connectMatch<C>(first: MatchChannel, game: MatchGame<C>, options
     });
     const c: Connection<C> = { channel, scheduler, queue: new LockstepQueue(scheduler, game), acc: 0 };
     current = c;
-    channel.onMessage = (from, msg) => scheduler.receive(from, msg as LockstepMsg);
+    if (batch?.ready) batch.bind(scheduler);
+    channel.onMessage = (from, msg) => {
+      if (live() && !pendingResume) scheduler.receive(from, msg as LockstepMsg);
+    };
     channel.onMember = (id, joined) => {
-      if (!joined && id !== scheduler.host) scheduler.memberLost(id);
+      if (live() && !joined && id !== scheduler.host) scheduler.memberLost(id);
     };
     channel.onHost = id => {
+      if (!live() || id === scheduler.host) return;
+      if (pendingResume) return detach(c, 'left', 'host-changed');
       scheduler.hostChanged(id);
       if (live()) match.onEvent({ type: 'host', member: id });
     };
     channel.onClosed = reason => detach(c, reason);
-    if (!resume) return;
+    if (resume && !pendingResume) requestResume(c);
+  }
+
+  function requestResume(c: Connection<C>): void {
+    const { scheduler } = c;
+    const live = () => current === c;
     const from = trusted ? 'retained' : 'snapshot';
     scheduler.resume(trusted ? applied : undefined);
     if (live()) match.onEvent({ type: 'connected', from });
     if (live()) match.onStatus();
   }
 
-  attach(first, !!options.resume);
-  return match;
+  try {
+    attach(first, !!options.resume);
+  } catch (error) {
+    failedAttachment(first);
+    throw error;
+  }
+  return { match, ready, advance, take: () => batch?.take() ?? null };
 }
 
-export type Match<C> = ReturnType<typeof connectMatch<C>>;
+type Lifecycle<C> = ReturnType<typeof createMatch<C>>['match'];
+
+export type Match<C> = Omit<Lifecycle<C>, 'accMs' | 'retained'> & {
+  ready(): void;
+  /** Step the world every frame. An error disconnects this peer as diverged and propagates to the caller. */
+  frame(elapsedMs: number): void;
+};
+
+export type AsyncMatch<C> = Lifecycle<C> & {
+  /** Supply the match itself as the command source. Only the simulation calls take, once inside each step. */
+  take(): C[] | null;
+  /** Call once the simulation is ready. Starts recovery instead of ordinary loading when resume is set. */
+  ready(simulation: MatchSimulation): void;
+  /**
+   * Poll even when busy. Returns slots submitted, not necessarily executed. Simulation errors disconnect and throw.
+   * After a terminal error start a fresh simulation and match with resume: true. reconnect() returns false.
+   */
+  frame(elapsedMs: number): number;
+};

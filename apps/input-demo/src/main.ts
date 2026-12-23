@@ -1,5 +1,5 @@
 import './style.css';
-import { advance, arrival, coords, depart, type Flight } from './flight.js';
+import { advance, arrival, coords, depart, type Aircraft, type Flight } from './flight.js';
 import { CameraController, type Point } from '@pocketrts/input';
 import { attachCamera } from '@pocketrts/input/browser';
 import type { SelectionBox } from '@pocketrts/input/battlefield/core';
@@ -14,19 +14,22 @@ const reticle = document.querySelector('#reticle')!;
 const box = document.querySelector('#box')!;
 const anchor = document.querySelector('#anchor')!;
 const flag = document.querySelector('#flag')!;
+const heading = document.querySelector('#heading')!;
 const status = document.querySelector('#status')!;
 const gesture = document.querySelector('#gesture')!;
 const count = document.querySelector('#count')!;
 const scale = document.querySelector('#scale')!;
 const button = (id: string) => document.querySelector<HTMLButtonElement>(`#${id}`)!;
-const extend = button('extend'), clear = button('clear'), zoomIn = button('in'), zoomOut = button('out');
+const aim = button('aim'), extend = button('extend'), clear = button('clear'), zoomIn = button('in'), zoomOut = button('out');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const view = new FlightView();
 const start = [{ x: 327, y: 250 }, { x: 399, y: 250 }, { x: 327, y: 315 },
   { x: 399, y: 315 }, { x: 582, y: 384 }, { x: 654, y: 384 }];
 const pads = [{ x: 264, y: 420 }, { x: 686, y: 212 }];
 
-function makeDrone(at: Point, index: number) {
+type Drone = Aircraft & { node: Element; route: Element; selected: boolean };
+
+function makeDrone(at: Point, index: number): Drone {
   const node = document.createElementNS(map.namespaceURI, 'g');
   node.innerHTML = `<g class="ring" fill="none">
     <circle r="23" stroke="#142f2b" stroke-width="6"/><circle r="23" stroke="#cdff73" stroke-width="3"/>
@@ -35,14 +38,14 @@ function makeDrone(at: Point, index: number) {
   document.querySelector('#drones')!.append(node);
   const route = document.createElementNS(map.namespaceURI, 'path');
   document.querySelector('#routes')!.append(route);
-  return { at, node, route, selected: false, goal: null as Point | null, angle: 0 };
+  return { at, node, route, selected: false, goal: null, angle: 0 };
 }
-type Drone = ReturnType<typeof makeDrone>;
 const drones = start.map(makeDrone);
 let pending: Drone[] = [];
 let target: Point | null = null;
 let lastOrder: Flight | null = null;
-let additive = false;
+let additive = false, aiming = false;
+let approach: { at: Point; to: Point } | null = null;
 let action = 'Ready', dirty = true;
 const selected = () => drones.filter(d => d.selected);
 const translate = (at: Point) => `translate(${at.x} ${at.y})`;
@@ -73,7 +76,11 @@ function inBox(box: SelectionBox): Drone[] {
   return drones.filter(d => view.boxHits(d.at, box, pending.includes(d)));
 }
 
-function order(point: Point): void {
+function degrees(dx: number, dy: number): number {
+  return Math.atan2(dy, dx) * 180 / Math.PI;
+}
+
+function order(point: Point, landingDeg?: number): void {
   dirty = true;
   target = bounds(point);
   const squad = selected();
@@ -82,7 +89,7 @@ function order(point: Point): void {
     status.textContent = `Flag at ${coords(target)}. Select drones to move them.`;
     return;
   }
-  lastOrder = depart(squad, target);
+  lastOrder = depart(squad, target, landingDeg);
   action = 'Moving';
   status.textContent = `Moving ${squad.length} to the flag at ${coords(target)}.`;
 }
@@ -109,6 +116,23 @@ const field = mountBattlefield(map, {
     pending = [];
     radar.cancel();
     return true;
+  },
+  press(_event, at, defaults) {
+    if (!aiming || defaults.mode === 'pan' || !selected().length) return defaults;
+    const destination = view.toWorld(at.x, at.y);
+    return {
+      ...defaults, tapAt: 'press',
+      drag: {
+        preview(drag) {
+          approach = drag && { at: destination, to: drag.to };
+          dirty = true;
+        },
+        commit({ to }) {
+          const end = view.toWorld(to.x, to.y);
+          order(destination, degrees(end.x - destination.x, end.y - destination.y));
+        },
+      },
+    };
   },
   intent(intent) {
     if (intent.kind === 'box') return select(inBox(intent), intent.extend);
@@ -144,6 +168,12 @@ const terrain = worldLayer((ctx, ratio) => {
 
 function draw(nowMs: number): void {
   world.setAttribute('transform', view.transform);
+  heading.classList.toggle('visible', !!approach);
+  if (approach) {
+    const p = view.project(approach.at);
+    const angle = degrees(approach.to.x - p.x, approach.to.y - p.y);
+    heading.setAttribute('transform', `${translate(p)} rotate(${angle})`);
+  }
   const preview = field.box;
   pending = preview ? inBox(preview) : [];
   const total = selected().length;
@@ -171,7 +201,7 @@ function draw(nowMs: number): void {
     flag.setAttribute('transform', `${translate(p)} scale(${sx} ${sy})`);
   }
   count.textContent = `${total} of ${drones.length} selected`;
-  gesture.textContent = field.pinching ? 'Pinch' : preview ? `Box · ${pending.length}` : action;
+  gesture.textContent = field.pinching ? 'Pinch' : approach ? 'Aiming' : preview ? `Box · ${pending.length}` : action;
   scale.textContent = Math.round(view.zoom * 100) + '%';
   zoomIn.disabled = view.zoom >= camera.maxZoom;
   zoomOut.disabled = view.zoom <= camera.minZoom;
@@ -204,12 +234,14 @@ function resetView(): void {
 function restart(): void {
   resetView();
   if (additive) toggleExtend();
+  if (aiming) toggleAim();
   dirty = true;
   target = null;
   lastOrder = null;
   drones.forEach((d, i) => {
     d.at = start[i];
     d.angle = 0;
+    d.landingDeg = undefined;
     d.goal = null;
     d.selected = false;
   });
@@ -222,6 +254,13 @@ const { signal } = events;
 function click(id: string, fn: () => void): void {
   button(id).addEventListener('click', fn, { signal });
 }
+function toggleAim(): void {
+  field.cancel();
+  aiming = !aiming;
+  aim.setAttribute('aria-pressed', String(aiming));
+  status.textContent = aiming ? 'Select drones, then drag from the landing spot to aim.' : 'Drag a box to select drones.';
+}
+click('aim', toggleAim);
 click('extend', toggleExtend);
 click('all', () => select(drones, false));
 click('clear', () => select([], false));
@@ -246,7 +285,11 @@ map.addEventListener('keydown', e => {
   if (!shortcut(e) || field.active) return;
   const delta = arrow(e.key, 24);
   const d = e.code.startsWith('Digit') ? drones[Number(e.code.slice(5)) - 1] : undefined;
-  if (delta) camera.pan(delta.x, delta.y);
+  if (delta && aiming && e.shiftKey && selected().length) {
+    const x = view.width / 2, y = view.height / 2;
+    const at = view.toWorld(x, y), to = view.toWorld(x + delta.x, y + delta.y);
+    if (!e.repeat) order(at, degrees(to.x - at.x, to.y - at.y));
+  } else if (delta) camera.pan(delta.x, delta.y);
   else if (d) {
     if (!e.repeat) select([d], e.shiftKey || additive);
     const p = view.project(d.at);

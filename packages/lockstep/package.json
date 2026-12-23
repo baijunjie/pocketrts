@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/lockstep",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Deterministic lockstep turn scheduler for small peer-to-peer games: host-ordered turns, catch-up, checksums and host migration",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
@@ -13,7 +13,7 @@
   "type": "module",
   "checkInputs": [
     "packages/determinism/src/guard.ts",
-    "apps/lockstep-demo/src/{lab,network,world}.ts",
+    "apps/lockstep-demo/src/{lab,network,simulation,world}.ts",
     "apps/signal/src/{core,matches,sha256}.ts",
     "packages/net/{package.json,src/**,tests/{fakes,harness}.ts}"
   ],

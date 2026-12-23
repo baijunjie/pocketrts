@@ -58,6 +58,7 @@ type Phase = 'idle' | 'pending' | 'drag';
 export class GestureRecognizer {
   private readonly points = new Map<number, Point>();
   private readonly slop: number;
+  private pressSlop: number;
   private readonly minSpan: number;
   private phase: Phase = 'idle';
   private x0 = 0;
@@ -67,7 +68,7 @@ export class GestureRecognizer {
   private pair: [number, number] | null = null;
 
   constructor(private readonly handlers: GestureHandlers, options: GestureOptions = {}) {
-    this.slop = options.tapSlop ?? TAP_SLOP;
+    this.pressSlop = this.slop = options.tapSlop ?? TAP_SLOP;
     this.minSpan = options.minPinchSpan ?? MIN_PINCH_SPAN;
   }
 
@@ -94,11 +95,13 @@ export class GestureRecognizer {
   /**
    * A pointer went down. A `down` for a pointer already down means its `up` was missed (a mouse released outside the
    * element, say): the stale pointer is forgotten first, as if it had been cancelled on its own, and this is a new press.
+   * The optional tap slop overrides the configured distance for this press alone.
    */
-  down(id: number, x: number, y: number): void {
+  down(id: number, x: number, y: number, tapSlop = this.slop): void {
     if (this.points.has(id)) this.forget(id);
     this.points.set(id, { x, y });
     if (this.points.size === 1 && !this.multi) {
+      this.pressSlop = tapSlop;
       this.phase = 'pending';
       this.x0 = x;
       this.y0 = y;
@@ -127,7 +130,7 @@ export class GestureRecognizer {
       return;
     }
     if (this.multi) return;
-    if (this.phase === 'pending' && Math.hypot(x - this.x0, y - this.y0) > this.slop) {
+    if (this.phase === 'pending' && Math.hypot(x - this.x0, y - this.y0) > this.pressSlop) {
       this.phase = this.handlers.dragStart?.(this.x0, this.y0, x, y) === false ? 'idle' : 'drag';
     }
     if (this.phase === 'drag') this.handlers.drag?.(this.x0, this.y0, x, y);

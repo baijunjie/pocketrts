@@ -4,6 +4,7 @@ import { bounds } from './view.js';
 export interface Aircraft {
   at: Point;
   angle: number;
+  landingDeg?: number;
   goal: Point | null;
 }
 
@@ -14,7 +15,7 @@ export interface Flight {
 
 export const coords = (at: Point) => `${Math.round(at.x)}, ${Math.round(at.y)}`;
 
-export function depart(squad: Aircraft[], target: Point): Flight {
+export function depart(squad: Aircraft[], target: Point, landingDeg?: number): Flight {
   // Keep the landing slots distinct even when the flag is at the edge.
   const columns = Math.ceil(Math.sqrt(squad.length));
   const rows = Math.ceil(squad.length / columns);
@@ -27,6 +28,7 @@ export function depart(squad: Aircraft[], target: Point): Flight {
       x: center.x + (i % columns - (rowSize - 1) / 2) * spacing,
       y: center.y + (row - (rows - 1) / 2) * spacing,
     };
+    drone.landingDeg = landingDeg;
     drone.angle = Math.atan2(drone.goal.y - drone.at.y, drone.goal.x - drone.at.x) * 180 / Math.PI;
   });
   return { squad, destination: { ...target } };
@@ -43,6 +45,8 @@ export function advance(drones: Aircraft[], dt: number): boolean {
     if (step >= distance) {
       d.at = d.goal;
       d.goal = null;
+      d.angle = d.landingDeg ?? d.angle;
+      d.landingDeg = undefined;
     } else {
       d.at = { x: d.at.x + dx * step / distance, y: d.at.y + dy * step / distance };
     }

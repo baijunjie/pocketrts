@@ -161,6 +161,10 @@ model.dispose();
   `THREE.Group`. Register each model once with `addModel(model, materialFactory, options)`.
   The returned `UnitLodBatches` exposes per-level counts and capacities. Let the kit drive
   its frame and disposal methods. Each level takes a fresh material.
+  If you already handle visibility, detail and selection, write directly with
+  `batches.at(level).add(pose)` between `kit.begin` and `kit.end`. This bypasses the Kit's
+  culling, ID tracking, detail history and picking. Use `kit.add` with an explicit level to
+  keep sphere culling and picking.
 - `SceneModelOptions` takes the batch options except `level`, plus a positive finite `radius`
   in model units covering all poses around (0, model.height / 2, 0). `pickRadius` defaults
   to that radius and may be smaller for a closer fit to the body. Both scale with the

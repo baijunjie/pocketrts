@@ -18,6 +18,8 @@ The required `radius` must cover every pose around the centre halfway up the mod
 2. `add(id, model, draw, level?)` takes a stable unique unit ID and a positive finite scale (default 1). A bounding sphere outside the frustum returns `undefined`. Otherwise the result is the submitted detail level. Automatic detail uses projected height and the previous visible level for this ID and model, as described in `docs/product/rendering-unit-batches.md` "Choosing a level of detail". An explicit level overrides it.
 3. `end()` completes the uploads and forgets absent and culled IDs. `pick(ray)` returns the nearest visible unit ID hit by a normalized world-space ray against the body spheres. It ignores mesh outlines and scenery occlusion. A miss, an unfinished frame or a disposed layer returns `undefined`.
 
+A game that selects its own visible instances and detail levels can write to the batches returned by `addModel` with `batches.at(level).add(draw)` between `begin` and `end`. The Kit still clears, uploads and disposes those batches. Direct writes skip the Kit's sphere test, ID tracking and detail history and cannot be hit by `pick`. Calling the Kit's `add` with an explicit level keeps culling and picking.
+
 Invalid numeric settings above throw `RangeError`. Invalid frame order, registration during a frame, duplicate model registration, an unregistered model, a repeated visible ID in one frame or starting work after disposal throws `Error`. `dispose()` detaches the group, releases its batches and clears picks. Repeated calls do nothing. The caller retains models, static assets, camera, scene and renderer.
 
 ## Outline shells

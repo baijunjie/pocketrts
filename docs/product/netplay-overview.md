@@ -8,18 +8,18 @@ The netplay shared layer lets small browser games play online without a game ser
 |-------|--------------|--------------|
 | Signaling service (`apps/signal`) | Keeps each game's room list per network, hands out room codes, checks room passwords, and passes WebRTC handshake messages between a joiner and the host. For resumable matches it also verifies returning members and decides host succession. All game data stays on peer links. | `docs/product/netplay-signaling.md` |
 | `@pocketrts/net` | The browser client: signaling client, room session over a full mesh of WebRTC data channels, named channels over one session, and `HostState`, host-authoritative shared state that survives a host change. The lobby Kit manages rooms and verified seat returns. | `docs/product/netplay-rooms.md` and `docs/product/netplay-lobby.md` |
-| `@pocketrts/lockstep` (optional) | A deterministic turn scheduler. Core accepts messages and time from the caller. The Kit connects a synchronous world to a channel and drives recovery. | `docs/product/netplay-lockstep.md` |
+| `@pocketrts/lockstep` (optional) | A deterministic turn scheduler. Core accepts messages and time from the caller. The Kit drives synchronous or batched simulations and handles match recovery. | `docs/product/netplay-lockstep.md` |
 | `@pocketrts/sync` (optional, not part of the netplay layer) | Runs the authoritative simulation in a Web Worker and keeps a read-only replica of it on the main thread, kept in step by delta snapshots. It has no network code and does not depend on `@pocketrts/net` or `@pocketrts/lockstep`; it works the same offline. | `docs/product/sync-snapshots-and-session.md` |
 
-An online WebRTC room uses the signaling service and `@pocketrts/net`. A host that broadcasts the entire match state can use `connectSeats` as described in `docs/product/netplay-lobby.md` "Host-authoritative seats". A deterministic match can use `connectMatch` as described in `docs/product/netplay-lockstep.md` "Synchronous match Kit", or drive Core directly for a worker. Both approaches separate restoring connections from restoring control. The packages contain no game rules and no user-facing text: every failure is a string code the game turns into its own words.
+An online WebRTC room uses the signaling service and `@pocketrts/net`. A host that broadcasts the entire match state can use `connectSeats` as described in `docs/product/netplay-lobby.md` "Host-authoritative seats". A deterministic match can drive Core directly or use either Kit entry in `docs/product/netplay-lockstep.md` ("Synchronous match Kit" and "Asynchronous match Kit"). Both approaches separate restoring connections from restoring control. The packages contain no game rules and no user-facing text: every failure is a string code the game turns into its own words.
 
 ### Lockstep with the simulation in a worker
 
-When a lockstep match runs its simulation through a `@pocketrts/sync` session, the two packages meet only in the game's code:
+Each peer can run its own authoritative simulation through a `@pocketrts/sync` session. The scheduler and session client stay on the main thread. The worker computes checkpoints and captures full saves. The rendering replica can lag behind or omit simulation state. One session frame is one lockstep slot, including paused slots (see `docs/product/sync-snapshots-and-session.md` "Frame numbering").
 
-- The scheduler stays on the main thread, with the session's client. Its slots are the session's command source: `CommandSource.take` hands out what the scheduler's `take()` returns for the next slot, or `null` while that turn has not arrived. One session frame is one lockstep slot.
-- The worker computes the checksums: after a step that completes a check turn, the game calls `checkpoint(turn)` on the client, and passes the value that arrives through `onChecksum(turn, value)` to the scheduler's `checksum(turn, value)`.
-- The batch is flushed with `stopOnPause` false, so every slot runs its commands and checkpoints even while the game is paused, as every peer must (see `docs/product/sync-snapshots-and-session.md` "Frame numbering").
+With `connectAsyncMatch`, use the match as the client's command source. The Kit drives batches and associates replies with turns as described in `docs/product/netplay-lockstep.md` "Asynchronous match Kit".
+
+When driving Core directly, the game supplies the command source, calls `checkpoint(turn)` on the client after each check turn and forwards each reply to the scheduler's `checksum(turn, value)`. Flush with `stopOnPause` false so all slots run their commands and checkpoints even during a pause.
 
 ## Design rules
 

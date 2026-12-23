@@ -29,7 +29,7 @@ const STAGE: Record<MatchStage, string> = {
 
 const STEPS = ['Connection lost', 'Computer holds the seat', 'Connected again', 'Missed frames replayed', 'Checksum matches', 'Player in control'];
 
-let lab = new Lab();
+let lab = new Lab(3, [1, 2]);
 let selected = 2;
 
 // ---- One panel per client ----------------------------------------------------------------------------------
@@ -234,7 +234,7 @@ on('#freeze', () => lab.setFrozen(selected, !lab.clients[selected].frozen));
 on('#corrupt', () => lab.corrupt(selected));
 on('#reset', () => {
   lab.dispose();
-  lab = new Lab();
+  lab = new Lab(3, [1, 2]);
   lab.autopilot = $<HTMLInputElement>('#autopilot').checked;
   shown = undefined;
   $('#log').replaceChildren();

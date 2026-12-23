@@ -86,6 +86,11 @@
               <path d="M0 0 20-9V-39" fill="none"/>
               <path d="M20-39H42L36-31 42-23H20Z" fill="#ff9248"/>
             </g>
+            <g id="heading" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M0 0H48M36-10L48 0 36 10" stroke="#173830" stroke-width="9" fill="none"/>
+              <path d="M0 0H48M36-10L48 0 36 10" stroke="#ffcc76" stroke-width="4" fill="none"/>
+              <circle r="6" fill="#ff9248" stroke="#173830" stroke-width="3"/>
+            </g>
             <circle id="anchor" r="6" fill="#cdff73" stroke="#19332e" stroke-width="2"/>
             <rect id="box" fill="#c3ff87" fill-opacity=".25" stroke="#19332e" stroke-width="2" stroke-dasharray="5 3"/>
             <path id="reticle" d="M-14 0H-4M14 0H4M0-14V-4M0 14V4" stroke="#173830" stroke-width="2.5"/>
@@ -94,6 +99,7 @@
             <button id="extend" aria-pressed="false">Add / remove</button>
             <button id="all">Select all</button>
             <button id="clear">Clear</button>
+            <button id="aim" aria-pressed="false" aria-describedby="aim-help">Aim flight</button>
           </div>
           <p id="status" role="status">Select a drone or drag a box to begin.</p>
         </section>
@@ -113,6 +119,7 @@
       <div class="notes">
         <section><h2>Map controls</h2>
           <p>Shift or <b>Add / remove</b> toggles drones. Right-click to order directly. Drag with Space or one finger to pan. Scroll or pinch to zoom. Twist to turn.</p>
+          <p id="aim-help">Select drones and turn on <b>Aim flight</b>. Press at the destination and drag to set the landing direction. Or use Shift + arrows to land at the crosshair facing that way.</p>
           <p id="shortcuts">Focus the map. Keys 1–6 select drones, A selects all and Esc cancels or clears. Arrows pan, Enter sends the squad to the crosshair and Home resets the view.</p>
         </section>
         <section><h2>How it works</h2>

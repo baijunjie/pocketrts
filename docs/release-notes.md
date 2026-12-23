@@ -1,5 +1,10 @@
 # Package release notes
 
+## Unreleased
+
+- `@pocketrts/input` 0.11.0 adds [per-press gestures](rts-integration.md#map-one-press-at-a-time) to the battlefield Core and Kit. Existing mappings remain the default. Use the Kit's `press` option to route a drag, return `null` to leave a button to another binding, and choose when to sample selection modifiers.
+- `@pocketrts/lockstep` 0.6.0 adds [batched simulation](rts-integration.md#run-a-batched-simulation) through `connectAsyncMatch` in `/kit`. The synchronous `connectMatch` entry and the wire protocol stay available. Save the authoritative state and its next slot together.
+
 ## December 2026 battlefield, scene and match Kits
 
 Existing imports remain available. See the [integration examples](rts-integration.md) for the new entry points.

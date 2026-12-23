@@ -149,3 +149,24 @@ it('validates the model bounds and detail thresholds before taking materials', (
   kit.dispose();
   model.dispose();
 });
+
+it('uploads direct batch writes without creating pick targets or retaining a previous ID', () => {
+  const { kit, model, batches } = setup();
+  kit.begin(camera, 500);
+  kit.add(1, model, draw);
+  kit.end();
+  expect(kit.pick(ray)).toBe(1);
+
+  kit.begin(camera, 500);
+  batches.at(1).add(draw);
+  kit.end();
+  expect(batches.at(1).mesh.visible).toBe(true);
+  expect(batches.at(1).count).toBe(1);
+  expect(kit.pick(ray)).toBeUndefined();
+
+  kit.begin(camera, 500);
+  kit.end();
+  expect(batches.at(1).mesh.visible).toBe(false);
+  kit.dispose();
+  model.dispose();
+});

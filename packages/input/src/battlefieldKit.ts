@@ -1,7 +1,15 @@
-import { BattlefieldInput, type BattlefieldOptions, type BattlefieldPress } from './battlefield.js';
+import { BattlefieldInput, type BattlefieldIntent, type BattlefieldOptions, type BattlefieldPress } from './battlefield.js';
 import type { Point } from './point.js';
 
 export interface BattlefieldKitOptions extends BattlefieldOptions {
+  /** Replace the default press, or return null to leave it to another control. Runs after accept. */
+  press?(event: PointerEvent, at: Point, defaults: BattlefieldPress): BattlefieldPress | null;
+  /** When to sample Shift and extend() for committed selections. Default press. */
+  extendAt?: 'press' | 'release';
+  /** Set false to leave both Space and Escape to the application. Default true. */
+  keyboard?: boolean;
+  /** A pending gesture was interrupted, including a single press giving way to a pinch. */
+  cancelled?(): void;
   /** Touch hold before dragging a box. Default 400 ms. */
   holdMs?: number;
   /** Default CSS pixels from the upper left of the element's bounding box. */
@@ -12,17 +20,28 @@ export interface BattlefieldKitOptions extends BattlefieldOptions {
   accept?(event: PointerEvent): boolean;
 }
 
+// Keep the original options reusable in Core, where there is no DOM event.
+type MountedOptions = Omit<BattlefieldKitOptions, 'intent'> & {
+  /** Also receives the releasing pointer event, including its modifiers. */
+  intent(intent: BattlefieldIntent, event: PointerEvent): void;
+};
+
 /** Mount on a focusable drawing surface. Space drags pan and Escape aborts an active gesture. */
-export function mountBattlefield(element: HTMLElement | SVGElement, options: BattlefieldKitOptions) {
+export function mountBattlefield(element: HTMLElement | SVGElement, options: MountedOptions) {
   const holdMs = options.holdMs ?? 400;
   if (!Number.isFinite(holdMs) || holdMs < 0) throw new RangeError('holdMs must be finite and nonnegative');
-  const input = new BattlefieldInput(options);
+  // Core only commits synchronously inside up. Do not retain the DOM event between gestures.
+  let releasing: PointerEvent | undefined;
+  const input = new BattlefieldInput({
+    camera: options.camera, tapSlop: options.tapSlop, minPinchSpan: options.minPinchSpan,
+    intent: intent => options.intent(intent, releasing!),
+  });
   const doc = element.ownerDocument;
   const abort = new AbortController();
   const { signal } = abort;
   const previous = element.style.touchAction;
   element.style.touchAction = 'none';
-  const captured = new Map<number, number>();
+  const captured = new Map<number, { button: number; pointerType: string }>();
   let space = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -39,29 +58,51 @@ export function mountBattlefield(element: HTMLElement | SVGElement, options: Bat
     clearTimeout(timer);
     space = false;
     for (const id of captured.keys()) release(id);
+    const active = input.active;
     input.cancel();
+    if (active) options.cancelled?.();
   }
   function down(e: PointerEvent): void {
     if (doc.hidden || e.defaultPrevented || ![0, 1, 2].includes(e.button) || options.accept?.(e) === false) return;
+    const at = point(e);
+    const mode = e.button === 2 ? 'order' : e.button === 1 || space ? 'pan'
+      : e.pointerType === 'touch' ? 'touch' : 'select';
+    const defaults: BattlefieldPress = { mode, extend: e.shiftKey || (options.extendAt !== 'release' && options.extend?.()) };
+    const press = options.press ? options.press(e, at, defaults) : defaults;
+    if (!press || signal.aborted) return;
     e.preventDefault();
     element.focus({ preventScroll: true });
+    if (signal.aborted) return;
     element.setPointerCapture(e.pointerId);
-    captured.set(e.pointerId, e.button);
-    const mode: BattlefieldPress['mode'] = e.button === 2 ? 'order' : e.button === 1 || space ? 'pan'
-      : e.pointerType === 'touch' ? 'touch' : 'select';
+    const replacesPress = captured.size === 1;
+    captured.set(e.pointerId, { button: e.button, pointerType: e.pointerType });
     clearTimeout(timer);
-    input.down(e.pointerId, point(e), { mode, extend: e.shiftKey || options.extend?.() });
-    if (mode === 'touch' && captured.size === 1) timer = setTimeout(() => input.hold(e.pointerId), holdMs);
+    try {
+      input.down(e.pointerId, at, press);
+    } catch (error) {
+      cancel();
+      throw error;
+    }
+    if (replacesPress) options.cancelled?.();
+    if (press.mode === 'touch' && press.drag === undefined && captured.size === 1) {
+      timer = setTimeout(() => input.hold(e.pointerId), holdMs);
+    }
   }
   function handle(e: PointerEvent): void {
-    const button = captured.get(e.pointerId);
+    const button = captured.get(e.pointerId)?.button;
     if (button === undefined) return;
     if (doc.hidden || e.defaultPrevented) return cancel();
     if (e.type === 'pointerup') {
       if (e.button !== button) return cancel();
       clearTimeout(timer);
       release(e.pointerId);
-      input.up(e.pointerId, point(e));
+      releasing = e;
+      try {
+        const extend = options.extendAt === 'release' ? e.shiftKey || !!options.extend?.() : undefined;
+        input.up(e.pointerId, point(e), extend);
+      } finally {
+        releasing = undefined;
+      }
     } else {
       if (e.pointerType === 'mouse' && e.buttons !== [1, 4, 2][button]) return cancel();
       input.move(e.pointerId, point(e));
@@ -80,20 +121,27 @@ export function mountBattlefield(element: HTMLElement | SVGElement, options: Bat
   on('pointerup', handle);
   on('pointercancel', interrupted);
   on('lostpointercapture', interrupted);
-  on('keydown', e => {
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
-    if (e.key === ' ') space = true;
-    else if (e.key === 'Escape' && input.active) cancel();
-    else return;
-    e.preventDefault();
-  });
-  on('keyup', e => { if (e.key === ' ') space = false; });
+  if (options.keyboard !== false) {
+    on('keydown', e => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+      if (e.key === ' ') space = true;
+      else if (e.key === 'Escape' && input.active) cancel();
+      else return;
+      e.preventDefault();
+    });
+    on('keyup', e => { if (e.key === ' ') space = false; });
+  }
   on('blur', cancel);
   doc.defaultView?.addEventListener('blur', cancel, { signal });
   doc.addEventListener('visibilitychange', () => { if (doc.hidden) cancel(); }, { signal });
 
   return {
     get active() { return input.active; },
+    /** Whether a pointer of this type is held, including a finger left after a pinch. */
+    hasPointer(type: string) {
+      for (const p of captured.values()) if (p.pointerType === type) return true;
+      return false;
+    },
     get pinching() { return input.pinching; },
     get box() { return input.box; },
     cancel,

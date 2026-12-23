@@ -12,7 +12,7 @@ own the corresponding resources and lifecycle. Install the same package for eith
 Existing unsuffixed imports remain available. Use the explicit paths below for new code.
 The battlefield and scene examples require `@pocketrts/input` 0.10.0 and `@pocketrts/three` 0.4.0
 or later, respectively. For match recovery, use `@pocketrts/lockstep` 0.5.0 or later for synchronous
-worlds or `@pocketrts/net` 0.10.0 or later for host-controlled seats.
+worlds, 0.6.0 or later for batched simulations, or `@pocketrts/net` 0.10.0 or later for host-controlled seats.
 
 | Task | Core | Kit |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ worlds or `@pocketrts/net` 0.10.0 or later for host-controlled seats.
 | [Play sound](#spatial-sound-and-voice-limits) | `VoiceMixer` from `@pocketrts/audio/core` | `BrowserAudio` from `@pocketrts/audio/kit` |
 | [Command units](#battlefield-input) | `BattlefieldInput` from `@pocketrts/input/battlefield/core` | `mountBattlefield` from `@pocketrts/input/battlefield/kit` |
 | [Draw a battlefield](#scene-lifetime-and-picking) | `staticBatches` from `@pocketrts/three/scene/core` | `SceneKit` from `@pocketrts/three/scene/kit` |
-| [Recover a match](#verified-match-return) | `Lockstep` from `@pocketrts/lockstep/core` | `connectMatch` from `@pocketrts/lockstep/kit` |
+| [Recover a match](#verified-match-return) | `Lockstep` from `@pocketrts/lockstep/core` | `connectMatch` and [`connectAsyncMatch`](#run-a-batched-simulation) from `@pocketrts/lockstep/kit` |
 | [Show a minimap](#minimap-and-gestures) | `Minimap` from `@pocketrts/input/minimap/core` | `mountMinimap` from `@pocketrts/input/minimap/kit` |
 | [Run a lobby](#seats-match-control-and-chat) | `reduceLobby` from `@pocketrts/net/lobby/core` | `connectLobby` and [`connectSeats`](#host-authoritative-seats) from `@pocketrts/net/lobby/kit` |
 
@@ -47,6 +47,7 @@ for (const [feature, entry] of Object.entries({
 })) {
   const path = '@pocketrts/' + feature
   const core = await import(path + '/core')
+  if (feature === 'lockstep') assert.equal(typeof (await import(path + '/kit')).connectAsyncMatch, 'function')
   if (feature === 'net/lobby') assert.equal(typeof (await import(path + '/kit')).connectSeats, 'function')
   if (feature !== 'input/battlefield') assert.equal(await import(path), core)
   else assert.equal(typeof core.BattlefieldInput, 'function')
@@ -86,6 +87,45 @@ gestures and cancellation. A second finger interrupts the selection. Call
 The [input demo](../apps/input-demo) supplies six drones, their routes, the keyboard
 commands and the radar overlay. Selection membership and movement stay in the game.
 
+### Map one press at a time
+
+With input 0.11.0, a map can use immediate finger selection and secondary drags
+to give movement orders with a facing direction. Keep the world destination
+from the press so the camera can move while the pointer is down.
+
+```ts
+const field = mountBattlefield(surface, {
+  camera,
+  extendAt: 'release',
+  keyboard: false,
+  press(event, at, defaults) {
+    if (event.button === 1) return null;
+    if (event.pointerType === 'touch') {
+      return { ...defaults, mode: 'select', drag: targeting ? 'none' : 'box' };
+    }
+    if (event.button !== 2) return defaults;
+    const destination = unproject(at);
+    return {
+      ...defaults, tapAt: 'press', tapSlop: 12,
+      drag: {
+        preview: drag => showArrow(drag && { destination, toward: unproject(drag.to) }),
+        commit: drag => faceAndMove(destination, unproject(drag.to)),
+      },
+    };
+  },
+  intent(action, event) {
+    if (action.kind === 'box') selectInRect(action.from, action.to, action.extend);
+    else if (action.kind === 'order') contextOrder(action.at, event.ctrlKey);
+    else primaryTap(action.at, action.extend);
+  },
+});
+```
+
+Here the game handles Space and Escape, including calling `field.cancel()` on
+interruption. A separate camera binding can handle the middle button. The
+drag preview receives `null` when cleared, including when a pinch takes over.
+A click still uses the normal intent callback.
+
 ## Scene lifetime and picking
 
 Use a shared baked model and a fresh material per detail level. Set the bounds to
@@ -117,6 +157,30 @@ updates batches and forgets missing pick targets. The [WebGL demo](../apps/three
 chooses the fog, highlight, lighting, animation and portraits. The caller releases
 shared models, static geometry and materials, and the renderer when their last user
 is gone. Use Core to group just the static props.
+
+### Submit already visible instances
+
+If the game already filters visibility and performs screen-space selection,
+keep the batches returned by `addModel`. This is useful for multipart figures
+whose parts share one detail level, or effects that never participate in picking.
+
+```ts
+const bodies = layer.addModel(body, makeBodyMaterial, { radius: 2 });
+const riders = layer.addModel(rider, makeRiderMaterial, { radius: 2 });
+// Each frame
+layer.begin(camera, renderer.domElement.height);
+for (const unit of visibleUnits) {
+  bodies.at(unit.level).add(unit.bodyPose);
+  riders.at(unit.level).add(unit.riderPose);
+}
+layer.end();
+```
+
+The layer still begins, uploads and disposes every registered batch. Direct
+writes skip the Kit's sphere test, ID tracking, detail history and ray picking.
+Clear any game-owned detail history when an ID is reused. Use `layer.add`
+with an explicit level when the Kit should still cull and pick the instance.
+Submit each part through only one path.
 
 ## Verified match return
 
@@ -150,10 +214,60 @@ The Kit drives turns, checksums, replay and snapshot recovery. A connection is
 only a transport. Apply takeover and handback inside the ordered world step.
 Use `match.stage` for progress and `match.submit(command)` for player input.
 The game owns transport credentials, the replacement channel factory, validation,
-the stand-in's behavior and the visible event log. Use Core for a separate
-simulation worker. The [match lab](../apps/lockstep-demo) uses an in-memory
+the stand-in's behavior and the visible event log. The [match lab](../apps/lockstep-demo) uses an in-memory
 network and independent worlds. The [room demo](../apps/netplay-demo) also
 exercises real WebRTC clients. Neither library imports the other.
+
+### Run a batched simulation
+
+Use `connectAsyncMatch` when the authoritative world runs in a worker or replies
+asynchronously on the same thread. Open the channel when play starts so messages
+can arrive during loading. The example uses the optional `@pocketrts/sync` client.
+Its simulation implements two calls, `save` and `restore`.
+
+```ts
+import { connectAsyncMatch } from '@pocketrts/lockstep/kit';
+import type { MatchSnapshot } from '@pocketrts/lockstep/core';
+import { SimClient } from '@pocketrts/sync';
+
+const match = connectAsyncMatch<Command>(channel, {
+  ...codec,
+  authorize, takeover, handback,
+  snapshot: {
+    async save(): Promise<MatchSnapshot> {
+      return await sim.call('save') as MatchSnapshot;
+    },
+    async restore(data, slot) {
+      await sim.call('restore', { data, slot });
+    },
+  },
+}, { members, now: () => performance.now(), mayReturn });
+const sim: SimClient<Options, Command, World> = new SimClient({
+  ...simulationOptions, commands: match, tickTime: 1 / 30,
+});
+await sim.ready;
+match.ready(sim);
+
+function draw(elapsedMs: number) {
+  match.frame(elapsedMs);
+  render(sim.replica, sim.alpha(match.accMs / 1000));
+}
+```
+
+Use the simulation step duration for `tickTime` (here the default 30 slots per
+second). Keep calling `frame` while the worker is busy. The Kit takes no further
+slots until the previous batch completes. It owns `sim.onChecksum` and resolves
+checkpoint labels to turns. Observe digests with the game's optional
+`onChecksum(turn, value)`. A paused slot still executes its commands.
+
+Capture the bytes and the absolute next slot together in the simulation. Restore
+both before resolving. The rendering replica may omit state and lag behind the
+simulation. For a retained world use `match.reconnect(openReplacementChannel)`.
+For a fresh world pass `resume: true` and call `ready(sim)` after loading.
+Wait for `playing` before submitting. If a lobby already encodes system commands,
+pass its authorization and control hooks as `control` in place of the three typed
+hooks above. The Kit confirms ordered returns through the session. On teardown
+call `match.dispose()`, then `sim.destroy()`.
 
 ## Host-authoritative seats
 

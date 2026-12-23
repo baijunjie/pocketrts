@@ -13,20 +13,26 @@ Separate entry points handle minimap gestures and HUD buttons. See `docs/product
 
 ## Battlefield selection and orders
 
-`BattlefieldInput` from `@pocketrts/input/battlefield/core` accepts `down(id, at, press?)`, `move(id, at)`, `up(id, at)`, `hold(id)` and `cancel()`. Positions are screen points. The required `intent` callback receives committed actions. The game keeps the selected set, performs hit tests and issues orders. The gesture defaults below apply. A negative or nonfinite `tapSlop` or a nonpositive or nonfinite `minPinchSpan` throws `RangeError`.
+`BattlefieldInput` from `@pocketrts/input/battlefield/core` accepts `down(id, at, press?)`, `move(id, at)`, `up(id, at, extend?)`, `hold(id)` and `cancel()`. Positions are screen points. The required `intent` callback receives committed actions. The game keeps the selected set, performs hit tests and issues orders. The gesture defaults below apply. A negative or nonfinite `tapSlop` or a nonpositive or nonfinite `minPinchSpan` throws `RangeError`.
 
-| Press mode | Result |
+| Press mode | Default result |
 |---|---|
-| `select` (default) | A tap reports `tap` with `at`. Dragging previews a box and releasing commits `box` with `from` and `to` in drag order. Both carry the press's `extend` flag, false by default. |
+| `select` (default) | A tap reports `tap` with `at`. Dragging previews a box and releasing commits `box` with `from` and `to` in drag order. Both carry `extend`, false by default. |
 | `touch` | A tap selects normally. A drag pans. Calling `hold(id)` before dragging arms a box with coincident corners. Releasing without dragging then emits nothing. |
 | `pan` | A drag pans. A tap emits nothing. |
 | `order` | A tap reports `order` with `at`. Dragging cancels the order. |
 
+A `BattlefieldPress` can change the behaviour of one press.
+
+- `tapSlop` replaces the configured distance for this press. A tap uses the release point by default. With `tapAt: 'press'` it uses the starting point. Passing `extend` to `up` overrides the press's modifier for a committed selection.
+- An explicit `drag` replaces the mode's drag and disables hold. Choose `'box'` for selection without a hold, `'pan'` for camera grabs or `'none'` to discard movement beyond the tap threshold. The mode still determines what a tap does.
+- The press's optional `preview(box)` receives selection boxes. A custom `drag` object instead receives an optional `preview(drag)` and a required `commit(drag)` with screen points `{ from, to }` in drag order. A custom drag commits once on release and emits no separate intent. Both forms of preview receive `null` to clear an existing preview before commit or on interruption.
+
 `active`, `pinching` and `box` expose the current gesture and preview. A second pointer cancels the preview and starts a pinch. Neither pan nor pinch emits a selection, even without the optional camera. Cancellation clears the entire gesture.
 
-`mountBattlefield(element, options)` from `@pocketrts/input/battlefield/kit` binds a focusable HTML or SVG surface. Coordinates default to CSS pixels from the upper left of its bounding box. `toScreen(clientX, clientY)` can override them. `accept(event)` can decline a press. Primary mouse or pen selects, touch uses the hold timer, middle or Space-drag pans and secondary orders. Shift or `extend()` sets the selection modifier at press time. `holdMs` defaults to 400 and must be finite and nonnegative or mounting throws `RangeError`.
+`mountBattlefield(element, options)` from `@pocketrts/input/battlefield/kit` binds a focusable HTML or SVG surface. Coordinates default to CSS pixels from the upper left of its bounding box. `toScreen(clientX, clientY)` can override them. `accept(event)` can decline a press. By default, primary mouse or pen selects, touch uses the hold timer, middle or Space-drag pans and secondary orders. After acceptance, `press(event, at, defaults)` can return the defaults, a replacement press or `null` to leave the pointer to another control without capture. Shift or `extend()` sets the selection modifier at press time by default. Set `extendAt` to `'release'` to sample it on release. The mounted `intent` callback receives the releasing pointer event as its second argument. `holdMs` defaults to 400 and must be finite and nonnegative or mounting throws `RangeError`.
 
-The binding captures pointers and suppresses native touch gestures and the context menu on the surface. Escape, lost capture, pointer cancellation, loss of focus, hiding the document or `cancel()` abandon the gesture. The binding exposes the same gesture state as Core. `dispose()` cancels pending input, releases capture, removes listeners and restores the previous inline touch action. Repeating it has no effect.
+The binding captures pointers and suppresses native touch gestures and the context menu on the surface. Escape, lost capture, pointer cancellation, loss of focus, hiding the document or `cancel()` abandon the gesture. An unexpected mouse button combination during a move or a different button on release also cancels the gesture. With `keyboard: false` the application handles both Space and Escape. The optional `cancelled()` callback reports interruptions, including a press giving way to a pinch. The binding exposes the same gesture state as Core plus `hasPointer(type)`, which includes a finger still down after a pinch. `dispose()` cancels pending input, releases capture, removes listeners and restores the previous inline touch action. Repeating it has no effect.
 
 ## Gesture recognizer
 
@@ -36,7 +42,7 @@ The binding captures pointers and suppresses native touch gestures and the conte
 
 | Member | Behaviour |
 |--------|-----------|
-| `down(id, x, y)` | A pointer went down. A `down` for a pointer that is already down means its `up` was missed (a mouse released outside the element, say): the stale pointer is dropped first, cancelling what it was doing (see "Missed ups"), and this is a new press. |
+| `down(id, x, y, tapSlop?)` | A pointer went down. The optional distance overrides the configured tap threshold for this press only. A `down` for a pointer that is already down means its `up` was missed (a mouse released outside the element, say): the stale pointer is dropped first, cancelling what it was doing (see "Missed ups"), and this is a new press. |
 | `move(id, x, y)` | A pointer moved. Moves of pointers that are not down, and moves to the position the pointer is already at, are ignored. |
 | `up(id, x, y)` | A pointer went up at `x`, `y`. Its position counts as a last `move` first, then the pointer is released. Ups of pointers that are not down are ignored. |
 | `cancel()` | Abandons the gesture and forgets every pointer (see "Cancelling"). |
