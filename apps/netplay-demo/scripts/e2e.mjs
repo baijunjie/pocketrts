@@ -3,7 +3,9 @@
  * End-to-end check of the demo in a real Chrome, over a real local signaling service and real WebRTC links.
  * Not part of `pnpm test`: run `CHROME_PATH=/path/to/chrome pnpm --filter @pocketrts/netplay-demo e2e`.
  *
- * Starts the Node signaling service and a Vite dev server on free ports. On the playground: the two panels join,
+ * Starts the Node signaling service and a Vite dev server on free ports. First the simulated network, which must not
+ * open any connection: ready and start, chat, a cut client covered and returned, a refused return and its retry, a new
+ * host, back to the room, a host leaving the room, reset, and narrow and right-to-left layouts. Then on `#webrtc`: the two panels join,
  * chat, share a ready flag and hand the host over when Player A leaves, on desktop and mobile layouts. Then, in three
  * isolated browser contexts: hosting with a password, the room list, joining by code and from the list (wrong
  * password first), chat both ways, HostState changes seen alike, host migration after the host's page closes, room
@@ -115,6 +117,101 @@ async function sameText(pages, sel, accept = () => true) {
   throw new Error(`${sel} differs: ${JSON.stringify(seen)}`);
 }
 
+/** The default view: three clients on the network inside the page. */
+async function simulated() {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(TIMEOUT);
+  const problems = [];
+  page.on('pageerror', e => problems.push(e.message));
+  page.on('websocket', s => {
+    if (new URL(s.url()).host !== new URL(baseUrl).host) problems.push(`opened ${s.url()}`);
+  });
+  page.on('request', r => {
+    if (/client\.html/.test(r.url()) || !r.url().startsWith(baseUrl)) problems.push(`requested ${r.url()}`);
+  });
+  await page.goto(baseUrl);
+  const client = i => page.locator('.client').nth(i);
+  const fact = (i, term, value) => client(i).locator('dl div', { hasText: term }).locator('dd').filter({ hasText: value }).waitFor();
+  const summary = value => page.locator('#summary').filter({ hasText: value }).waitFor();
+  const pick = i => client(i).locator('input').check();
+  const main = label => page.locator('#main:not([aria-disabled=true])').filter({ hasText: label }).click();
+  const log = value => page.locator('#log li', { hasText: value }).first().waitFor();
+
+  await summary('Client C is in room');
+  await client(1).getByRole('button', { name: 'Ready', exact: true }).click();
+  await fact(1, 'Seat', /^Ready$/);
+  await page.fill('#text', 'hello from C');
+  await page.keyboard.press('Enter');
+  for (const i of [0, 1, 2]) await client(i).locator('.chat li', { hasText: 'hello from C' }).waitFor();
+  await main('Get ready and start');
+  for (const i of [0, 1, 2]) await fact(i, 'Client', 'Playing');
+  ok('simulated: three clients share a room, chat, get ready and start');
+
+  await main('Cut the network');
+  await fact(2, 'Client', 'Offline');
+  await fact(2, 'Seat', 'Computer');
+  await client(0).locator('.lane.computer').waitFor();
+  assertEqual(await page.locator('#say button').isDisabled(), true, 'no chat while offline');
+  await page.check('#spoil');
+  await main('Reconnect');
+  await summary('was refused. The computer keeps the seat');
+  await fact(2, 'Client', 'Verifying');
+  await fact(2, 'Seat', 'Computer');
+  assertEqual(await client(2).getByRole('button', { name: 'Advance' }).getAttribute('aria-disabled'), 'true', 'no control before the check');
+  mkdirSync(outDir, { recursive: true });
+  await page.screenshot({ path: join(outDir, 'simulated-refused.png') });
+  await page.uncheck('#spoil');
+  await page.uncheck('#allowed');
+  await main('Verify again');
+  await log('the host does not admit it');
+  await page.check('#allowed');
+  await main('Verify again');
+  await summary('is verified and its player is in control again');
+  assertEqual(await page.locator('#say button').isEnabled(), true, 'chat restored');
+  assertEqual(await page.locator('#steps .done').count(), 6, 'every step done');
+  await client(2).getByRole('button', { name: 'Advance' }).click();
+  ok('simulated: a cut client is covered, refused while it differs or is barred, and then gets its seat back');
+
+  await pick(0);
+  await main('Cut the network');
+  await summary('The match has no host right now');
+  await log('is the new host');
+  await main('Reconnect');
+  await summary('Client A is verified');
+  assertEqual(await client(0).locator('.host').isVisible(), false, 'the old host is a guest');
+  ok('simulated: a lost host is replaced through the signaling lease and returns as a guest');
+
+  await page.click('#finish');
+  await main('Back to the room');
+  await summary('Client A is in room');
+  const hosting = (await client(1).locator('.host').isVisible()) ? 1 : 2;
+  await pick(hosting);
+  await page.click('#leave');
+  await summary('It can join the others');
+  await main('Join the room');
+  await summary('is in room');
+  await main('Get ready and start');
+  for (const i of [0, 1, 2]) await fact(i, 'Client', 'Playing');
+  ok('simulated: back in the room, the host leaves and rejoins, and another match starts');
+
+  for (const [dir, width] of [['rtl', 1280], ['ltr', 390], ['rtl', 320]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(d => { document.documentElement.dir = d; }, dir);
+    assertEqual(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `page fits ${width} ${dir}`);
+    await page.screenshot({ path: join(outDir, `simulated-${dir}-${width}.png`), fullPage: true });
+  }
+  const advance = client(0).getByRole('button', { name: 'Advance' });
+  for (let i = 0; i < 24; i++) await advance.click();
+  await summary('won the race');
+  await page.locator('.client > button[aria-disabled="false"]').first().waitFor({ state: 'detached' });
+  await page.click('#reset');
+  await fact(2, 'Client', 'In the room');
+  assertEqual(problems.join('; '), '', 'no errors and no connection outside the page');
+  await context.close();
+  ok('simulated: narrow and right-to-left layouts fit, reset opens a fresh room, and nothing left the page');
+}
+
 let baseUrl = '';
 const signalPort = await freePort();
 const webPort = await freePort();
@@ -138,7 +235,7 @@ try {
     root: appDir,
     configFile: join(appDir, 'vite.config.ts'),
     logLevel: 'warn',
-    server: { host: '127.0.0.1', port: webPort, strictPort: true },
+    server: { hmr: false, watch: null, host: '127.0.0.1', port: webPort, strictPort: true },
   });
   await vite.listen();
   baseUrl = `http://127.0.0.1:${webPort}/`;
@@ -150,10 +247,13 @@ try {
     // Plain host candidates, so two contexts of one browser link without mDNS resolution
     args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
   });
+  await simulated();
+
   const playground = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await playground.newPage();
   page.setDefaultTimeout(TIMEOUT);
   await page.goto(baseUrl);
+  await page.getByRole('link', { name: 'Real WebRTC' }).click();
   const players = ['#player-a', '#player-b'].map(id => page.frameLocator(id + ' iframe'));
   const [host, guest] = players;
   await host.locator('#create').click();
@@ -302,7 +402,7 @@ try {
       root: appDir,
       configFile: join(appDir, 'vite.config.ts'),
       logLevel: 'warn',
-      server: { host: '127.0.0.1', port: unregisteredPort, strictPort: true },
+      server: { hmr: false, watch: null, host: '127.0.0.1', port: unregisteredPort, strictPort: true },
     });
     await unregisteredVite.listen();
   } finally {

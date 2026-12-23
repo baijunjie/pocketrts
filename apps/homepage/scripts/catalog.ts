@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { npmRegistry, repository, type PackageEntry } from '../shared/packages.ts'
 
-const hints = new Map([['net', 'netplayHint'], ['lockstep', 'lockstepHint']])
+const hints = new Set(['input', 'three', 'netplay', 'lockstep'])
 
 function manifest(directory: string) {
   return JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8')) as {
@@ -44,13 +44,13 @@ export function discover(apps = fileURLToPath(new URL('../../', import.meta.url)
     const levels = paths.filter(path => path.endsWith('/kit')).flatMap(path => {
       const core = path.slice(0, -3) + 'core'
       if (!paths.includes(core)) throw new Error('Missing Core entry for ' + name + path.slice(1))
-      return [
-        { path: name + core.slice(1), label: id + 'Core' },
-        { path: name + path.slice(1), label: id + 'Kit' },
-      ]
+      return [core, path].map(entry => ({
+        path: name + entry.slice(1),
+        label: id + entry.slice(1).replace(/[/-](\w)/g, (_, letter) => letter.toUpperCase()),
+      }))
     })
     return {
-      levels, name, id, demo, description: id + 'Description', hint: hints.get(id) ?? null,
+      levels, name, id, demo, description: id + 'Description', hint: hints.has(demo) ? demo + 'Hint' : null,
       path: '/demos/' + demo + '/',
       source: repository + '/tree/main/packages/' + id,
       local: repository + '/tree/main/apps/' + demo + '-demo',

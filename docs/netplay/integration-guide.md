@@ -16,7 +16,7 @@ A game always needs the service and `@pocketrts/net`. It adds `@pocketrts/lockst
 
 Use `@pocketrts/lockstep` only when **every peer runs the same deterministic simulation and only commands are exchanged**: bit-identical results from the same commands (no `Math.random` without a shared seed, no wall-clock reads, deterministic iteration order, carefully controlled floating point). In return bandwidth stays tiny whatever the size of the world. The price: the match runs at the pace of the slowest device, commands take effect about 0.2 s after they are issued, and a dropped peer needs a resumable match to come back.
 
-For everything else (turn-based games, card games, lobbies, menus, anything where one peer can own the state) use `HostState`: the host holds the whole state, members send requests, the host applies them and broadcasts the result. Most games use `HostState` for the room and lockstep for the match, as the demo does.
+For everything else (turn-based games, card games, lobbies, menus, anything where one peer can own the state) use `HostState`: the host holds the whole state, members send requests, the host applies them and broadcasts the result. For a seat-based lobby, `connectLobby` manages synchronization and request receipts on top of host-authoritative state. For a host-authoritative match, pass the playing lobby and your game to [connectSeats](../rts-integration.md#host-authoritative-seats) on each connection. It keeps returning players out of control until the host accepts their rebuilt state.
 
 ## Running the simulation in a worker
 
@@ -68,11 +68,11 @@ Flush with `stopOnPause` false in a match (see `docs/product/netplay-overview.md
    const lockstepCh = mux.channel('lockstep');
    ```
 
-5. **Room state.** Put everything the room shares (title, seats, teams, ready flags, "the match has started") into one `HostState`. Validate every request in `reduce`, and validate broadcasts in `isState`; `reconcile` aligns the state with the member list after a host change (return `null` from it to skip the new host's broadcast, for example during a match). Keep every hook a pure function: no sending, UI or timers inside, because a new host can compute a transition again; react in `onChange` or in channel callbacks. The host can also change the state by itself with `update(fn)` / `set(state)`. See `roomState()` in [`src/main.ts`](../../apps/netplay-demo/src/main.ts).
+5. **Room state.** Put everything the room shares (title, seats, teams, ready flags, "the match has started") into one `HostState`. Validate every request in `reduce`, and validate broadcasts in `isState`; `reconcile` aligns the state with the member list after a host change (return `null` from it to skip the new host's broadcast, for example during a match). Keep every hook a pure function: no sending, UI or timers inside, because a new host can compute a transition again; react in `onChange` or in channel callbacks. The host can also change the state by itself with `update(fn)` / `set(state)`. For the managed version, see [the lobby Kit example](../rts-integration.md#kit--one-state-for-the-room-and-match).
    If seats differ from members (computer players, closed seats), report them with `session.setOccupancy(players, capacity)` from `onChange` on the host: the room list shows them and the host refuses joiners with `full` when no place is left. `capacity` may not exceed `session.max` (the `max` given when hosting, known to every member and kept across host changes; anything above throws a `RangeError`), so clamp it if your seat count can be larger. Show a notice on `onRegisterFailed(reason)`: after a host change or a return from a match the room may stay unlisted for a while (for example `rooms`), and the session retries by itself.
-6. **Match.** When the room state says the match started, every peer calls `session.enterMatch()` and starts its scheduler on the `lockstep` channel. A game that plays several matches in one session closes that channel when its match ends (`close()`) and opens the name again for the next match. The lockstep README's "Minimal usage" shows that wiring on a `channels()` sub-channel. [`apps/lockstep-demo/src/sim.ts`](../../apps/lockstep-demo/src/sim.ts) runs it in working form over a simulated network instead of a room session: `authorize`, `dropCommands`, the `dropped` / `dropHost` hooks, `memberLost` / `hostChanged`, the frame loop with `frameSteps`, and checksums.
+6. **Match.** When the room state says the match started, every peer calls `session.enterMatch()` and starts its scheduler on the `lockstep` channel. A game that plays several matches in one session closes that channel when its match ends (`close()`) and opens the name again for the next match. The lockstep README's "Minimal usage" shows that wiring on a `channels()` sub-channel. For a synchronous world, [the match Kit](../rts-integration.md#verified-match-return) handles the frame loop, command queue, membership changes, checksum reports and verified return. The [match lab](../../apps/lockstep-demo/src/lab.ts) supplies a separate world per client over a simulated, ordered network. A Worker simulation still drives the scheduler directly.
 
-Run the demos to see it all: [the netplay demo README](../../apps/netplay-demo/README.md#run) (two commands, with the signaling service) and [the lockstep demo README](../../apps/lockstep-demo/README.md#run) (one page, no server).
+Run the demos to see it all: [the netplay demo README](../../apps/netplay-demo/README.md#run) (one page with a simulated network, or two live WebRTC clients with a signaling service) and [the lockstep demo README](../../apps/lockstep-demo/README.md#run) (one page, no server).
 
 ## Opting into match recovery
 
@@ -96,6 +96,7 @@ function schedule(session: RoomSession, ch: Channel, originalIds: number[], game
     dropHost: () => session.drop(session.host),
     dropped: id => session.drop(id),
     returned: id => session.confirmReturn(id),
+    checked: (id, turn, matches) => game.showComparison(id, turn, matches),
     selfDropped: reason => game.disconnected(reason),
     resumeFailed: reason => game.recoveryFailed(reason),
     status: () => game.renderStatus(),
@@ -110,7 +111,7 @@ function schedule(session: RoomSession, ch: Channel, originalIds: number[], game
 }
 ```
 
-An ordinary drop allows recovery. For a permanent exclusion, keep the same exclusion list on each potential host. The host checks `mayReturn` when recovery begins and again before restoring control. A refusal ends the attempt with `unavailable`.
+The optional `checked` hook reports a comparison for the event log. Only `returned` confirms a return. Apply the actual change of control in the ordered turn. An ordinary drop allows recovery. For a permanent exclusion, keep the same exclusion list on each potential host. The host checks `mayReturn` when recovery begins and again before restoring control. A refusal ends the attempt with `unavailable`.
 
 3. Initially call `ls.ready()` after loading. Keep calling `ls.update()` during elections too. The old host must stop if its lease expires, even when playing alone. A member waits for the service to name the successor. Never elect a local replacement on a timer. A peer that loses signaling closes and needs a fresh connection. If every private socket disappears, the service forgets the match.
 4. On involuntary disconnection, stop issuing commands, preserve the world if possible and record its **next slot**. `ls.slot` counts slots already taken. With a worker, flush and await all outstanding steps first or take the slot from the worker itself. Preserve paused steps as well. Discard unsent input and any queued messages from the old session. If state is uncertain, request a full snapshot.

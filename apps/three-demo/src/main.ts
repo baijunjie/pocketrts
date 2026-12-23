@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Battle, LOD_PX, TEAMS } from './battle.js';
 import { type CheckResult, runChecks } from './checks.js';
+import { interact } from './interact.js';
 import { serpent, spearman } from './models.js';
 import { PortraitStudio } from './portrait.js';
 import './style.css';
@@ -13,73 +14,10 @@ const team = $<HTMLSelectElement>('#team');
 TEAMS.forEach((_c, i) => team.add(new Option(['Red', 'Blue', 'Gold', 'Green'][i], String(i))));
 
 const canvas = $<HTMLCanvasElement>('#field');
-let renderer: THREE.WebGLRenderer;
-try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-} catch (e) {
-  $('#no-webgl').hidden = false;
-  canvas.hidden = true;
-  $('.portraits').hidden = true;
-  for (const el of document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button')) el.disabled = true;
-  $('#checks-status').textContent = 'The checks could not run without WebGL 2.';
-  throw e;
-}
-renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
-renderer.shadowMap.enabled = true;
 
-const models = [spearman(), serpent()];
-const battle = new Battle(models);
-const studio = new PortraitStudio(renderer);
-
-const count = $<HTMLInputElement>('#count'), zoom = $<HTMLInputElement>('#zoom'), paused = $<HTMLInputElement>('#paused');
-const showLevels = $<HTMLInputElement>('#levels'), every = $<HTMLInputElement>('#every');
-
-function populate(): void {
-  const n = Number(count.value);
-  battle.populate([n, Math.round(n / 8)]);
-  $('#count-out').textContent = `${n} spearmen, ${Math.round(n / 8)} serpents`;
-}
-count.addEventListener('input', populate);
-zoom.addEventListener('input', () => battle.zoom(Number(zoom.value)));
-showLevels.addEventListener('change', () => (battle.showLevels = showLevels.checked));
-populate();
-
-const portraits = [$<HTMLCanvasElement>('#portrait-0'), $<HTMLCanvasElement>('#portrait-1')];
-function drawPortraits(): void {
-  const name = team.selectedOptions[0]?.text ?? '';
-  models.forEach((m, i) => {
-    PortraitStudio.paint(portraits[i], studio.shoot(m, TEAMS[Number(team.value)]), studio.size);
-    portraits[i].setAttribute('aria-label', `${name} ${['spearman', 'serpent'][i]} portrait`);
-  });
-}
-team.addEventListener('change', drawPortraits);
-
-function resize(): void {
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) {
-    renderer.setSize(w, h, false);
-    battle.camera.aspect = w / h;
-    battle.camera.updateProjectionMatrix();
-  }
-}
-
-let t = 0, last = performance.now(), frames = 0, fpsAt = last;
-function frame(now: number): void {
-  const dt = Math.min(0.1, (now - last) / 1000);
-  last = now;
-  if (!paused.checked) t += dt;
-  resize();
-  battle.update(t, canvas.height);
-  renderer.render(battle.scene, battle.camera);
-  const calls = renderer.info.render.calls;
-  if (every.checked) drawPortraits();
-  frames++;
-  if (now - fpsAt > 500) {
-    $('#stats').textContent = `${Math.round((frames * 1000) / (now - fpsAt))} fps · battlefield draw calls (shadows included): ${calls} · units per level ${battle.perLevel.join(' / ')} (switching at ${LOD_PX.join(' and ')} px tall) · batch capacity ${battle.armies[0].lods.batches.map(b => b.capacity).join(' / ')}`;
-    frames = 0;
-    fpsAt = now;
-  }
-  requestAnimationFrame(frame);
+function display(selector: string, value: string): void {
+  const el = $(selector);
+  if (el.textContent !== value) el.textContent = value;
 }
 
 function showChecks(results: CheckResult[]): void {
@@ -95,22 +33,209 @@ function showChecks(results: CheckResult[]): void {
   $('#checks-status').textContent = `${passed} of ${results.length} passed${skipped ? `, ${skipped} skipped` : ''} at ${new Date().toLocaleTimeString()}`;
 }
 
-/**
- * Runs the checks on the battle's current frame: they run synchronously, so the battle is not updated between their
- * snapshots. Exposed for automated browser runs.
- */
-function check(): CheckResult[] {
-  resize();
-  battle.update(t, canvas.height);
-  const results = runChecks(renderer, battle, studio, models[0], models[1]);
-  showChecks(results);
-  return results;
+function createScene(renderer: THREE.WebGLRenderer) {
+  const models = [spearman(), serpent()];
+  const battle = new Battle(models);
+  const studio = new PortraitStudio(renderer);
+  return {
+    battle, models, studio,
+    dispose() {
+      battle.dispose();
+      studio.dispose();
+      for (const model of models) model.dispose();
+    },
+  };
 }
-$('#run-checks').addEventListener('click', check);
-(window as unknown as { threeDemoChecks: () => CheckResult[] }).threeDemoChecks = check;
 
-resize();
-battle.update(0, canvas.height);
-drawPortraits();
-check();
-requestAnimationFrame(frame);
+function mount(renderer: THREE.WebGLRenderer): void {
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+  renderer.shadowMap.enabled = true;
+  // Reset just before the field pass so its shadow calls count and the portraits never do.
+  renderer.info.autoReset = false;
+  const count = $<HTMLInputElement>('#count'), zoom = $<HTMLInputElement>('#zoom');
+  const paused = $<HTMLInputElement>('#paused'), levels = $<HTMLInputElement>('#levels');
+  const detail = $<HTMLSelectElement>('#detail'), every = $<HTMLInputElement>('#every');
+  const portraits = [$<HTMLCanvasElement>('#portrait-0'), $<HTMLCanvasElement>('#portrait-1')];
+  const controls = document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, #clear, #run-checks');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  paused.checked = reduced.matches;
+  reduced.addEventListener('change', () => { if (reduced.matches) paused.checked = true; });
+  $('#thresholds').textContent = LOD_PX.join(' and ');
+  let scene: ReturnType<typeof createScene> | undefined;
+  let angle = 0;
+  let t = 0, last = 0, frames = 0, fpsAt = 0, request = 0;
+  const cancelGesture = interact(canvas, () => scene?.battle, zoom);
+
+  function populate(): void {
+    if (!scene) return;
+    const n = count.valueAsNumber, snakes = Math.round(n / 8);
+    scene.battle.populate([n, snakes]);
+    $('#count-out').textContent = `${n} spearmen + ${snakes} serpents`;
+    count.setAttribute('aria-valuetext', `${n} spearmen and ${snakes} serpents`);
+  }
+
+  function drawPortraits(): void {
+    if (!scene) return;
+    const { models, studio } = scene;
+    const name = team.selectedOptions[0]?.text ?? '';
+    models.forEach((m, i) => {
+      PortraitStudio.paint(portraits[i], studio.shoot(m, TEAMS[Number(team.value)]), studio.size);
+      portraits[i].setAttribute('aria-label', `${name} ${['spearman', 'serpent'][i]} portrait`);
+    });
+  }
+
+  function update(battle: Battle): void {
+    const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
+    if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
+      renderer.setSize(w, h, false);
+    }
+    if (battle.camera.aspect !== w / h) {
+      battle.camera.aspect = w / h;
+      battle.camera.updateProjectionMatrix();
+    }
+    if (battle.distance !== zoom.valueAsNumber) battle.view(zoom.valueAsNumber, battle.angle);
+    battle.showLevels = levels.checked;
+    battle.level = detail.value === 'auto' ? undefined : Number(detail.value);
+    battle.update(t, canvas.height);
+  }
+
+  function stats(): void {
+    const battle = scene?.battle;
+    const { geometries, textures } = renderer.info.memory;
+    const units = battle?.armies.reduce((n, a) => n + a.units.length, 0) ?? 0;
+    const batches = battle?.armies.reduce((n, a) => n + a.lods.batches.filter(b => b.count > 0).length, 0) ?? 0;
+    const [full, mid, low] = battle?.perLevel ?? [0, 0, 0];
+    display('#calls', String(renderer.info.render.calls));
+    display('#visible', `${full + mid + low} / ${units}`);
+    display('#batches', `${batches} / ${battle?.props.children.length ?? 0}`);
+    display('#memory', `${geometries} / ${textures}`);
+    display('#capacity', battle?.armies[0].lods.batches.map(b => b.capacity).join(' / ') ?? '–');
+    display('#full', String(full));
+    display('#mid', String(mid));
+    display('#low', String(low));
+    $('.levels').classList.toggle('tint', levels.checked);
+    const unit = battle?.selected;
+    const label = unit ? `${team.options[unit.team].text} · ${unit.label}` : 'No unit selected';
+    display('#selection', label);
+    display('#selected-level', unit ? unit.level === undefined ? 'Outside view' : ['Full', 'Mid', 'Low'][unit.level] : '');
+    display('#zoom-out', battle ? `${battle.camera.position.length().toFixed(1)} m` : '–');
+  }
+
+  function frame(now: number): void {
+    if (!scene) return;
+    const { battle } = scene;
+    if (!paused.checked) t += Math.max(0, Math.min(0.1, (now - last) / 1000));
+    last = now;
+    update(battle);
+    renderer.info.reset();
+    renderer.render(battle.scene, battle.camera);
+    stats();
+    if (every.checked) drawPortraits();
+    frames++;
+    if (now - fpsAt >= 500) {
+      $('#fps').textContent = String(Math.round(frames * 1000 / (now - fpsAt)));
+      frames = 0;
+      fpsAt = now;
+    }
+    request = requestAnimationFrame(frame);
+  }
+
+  function check(): CheckResult[] {
+    if (!scene) return [];
+    const { battle, studio, models } = scene;
+    update(battle);
+    const results = runChecks(renderer, battle, studio, models[0], models[1]);
+    showChecks(results);
+    return results;
+  }
+
+  function release(): void {
+    cancelAnimationFrame(request);
+    cancelGesture();
+    if (scene) angle = scene.battle.angle;
+    scene?.dispose();
+    scene = undefined;
+    renderer.renderLists.dispose();
+    renderer.info.reset();
+    renderer.clear();
+    stats();
+    $('#fps').textContent = '–';
+    $('#checks').replaceChildren();
+    $('#checks-status').textContent = 'Rebuild the scene to run checks.';
+  }
+
+  function rebuild(reset = false): void {
+    release();
+    scene = createScene(renderer);
+    scene.battle.view(zoom.valueAsNumber, reset ? 0 : angle);
+    t = frames = 0;
+    for (const control of controls) control.disabled = false;
+    canvas.tabIndex = 0;
+    $('#empty').hidden = true;
+    $('.portraits').hidden = false;
+    populate();
+    drawPortraits();
+    $('#checks-status').textContent = 'Run the checks on this scene.';
+    last = fpsAt = performance.now();
+    request = requestAnimationFrame(frame);
+  }
+
+  count.addEventListener('input', () => {
+    populate();
+    if (scene) update(scene.battle);
+  });
+  team.addEventListener('change', drawPortraits);
+  $('#run-checks').addEventListener('click', check);
+  (window as unknown as { threeDemoChecks: () => CheckResult[] }).threeDemoChecks = check;
+  $('#clear').addEventListener('click', () => {
+    release();
+    for (const control of controls) control.disabled = true;
+    canvas.tabIndex = -1;
+    $('#empty').hidden = false;
+    $('.portraits').hidden = true;
+    $('#scene-status').textContent = renderer.info.memory.textures
+      ? 'Scene cleared. The renderer keeps a lighting texture for reuse.'
+      : 'Scene cleared. The renderer is ready to reuse.';
+    $('#rebuild').focus({ preventScroll: true });
+  });
+  $('#rebuild').addEventListener('click', () => {
+    rebuild();
+    $('#scene-status').textContent = 'Scene rebuilt with your settings. Pick a unit to inspect it.';
+  });
+  $('#reset').addEventListener('click', () => {
+    count.value = count.defaultValue;
+    zoom.value = zoom.defaultValue;
+    levels.checked = every.checked = false;
+    team.selectedIndex = detail.selectedIndex = 0;
+    paused.checked = reduced.matches;
+    rebuild(true);
+    $('#scene-status').textContent = 'Default army, camera and detail restored.';
+  });
+  window.addEventListener('pagehide', e => {
+    if (e.persisted) return;
+    release();
+    renderer.dispose();
+  });
+  rebuild();
+  check();
+  last = fpsAt = performance.now();
+}
+
+function createRenderer(): THREE.WebGLRenderer | undefined {
+  try {
+    const context = canvas.getContext('webgl2', { antialias: true });
+    if (context) return new THREE.WebGLRenderer({ canvas, context });
+  } catch {
+    // A browser may expose WebGL 2 but fail to initialize the driver.
+  }
+}
+
+const renderer = createRenderer();
+if (renderer) {
+  mount(renderer);
+} else {
+  $('#no-webgl').hidden = false;
+  $('main .workbench').hidden = $('.portraits').hidden = true;
+  for (const el of document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button')) el.disabled = true;
+  $('#checks-status').textContent = 'The checks could not run without WebGL 2.';
+}

@@ -1,136 +1,315 @@
 import './style.css';
-import { mountMinimap } from '@pocketrts/input/minimap/kit';
-import { GestureRecognizer } from '@pocketrts/input';
+import { advance, arrival, coords, depart, type Flight } from './flight.js';
+import { CameraController, type Point } from '@pocketrts/input';
+import { attachCamera } from '@pocketrts/input/browser';
+import type { SelectionBox } from '@pocketrts/input/battlefield/core';
+import { mountBattlefield } from '@pocketrts/input/battlefield/kit';
+import { mountMinimap, worldLayer } from '@pocketrts/input/minimap/kit';
+import { FlightView, bounds, width, height } from './view.js';
 
 const map = document.querySelector<SVGSVGElement>('#map')!;
-const status = document.querySelector('#status')!;
-const zoomIn = document.querySelector<HTMLButtonElement>('#in')!;
-const zoomOut = document.querySelector<HTMLButtonElement>('#out')!;
-let x = 0, y = 0, zoom = 1, startX = 0, startY = 0;
-
-// The tactical view can pan 96 units west and 60 north of its initial origin.
-const radarPoint = (x: number, y: number) => ({ x: x + 96, y: y + 60 });
-let flag = radarPoint(240, 150);
 const canvas = document.querySelector<HTMLCanvasElement>('#radar')!;
-const radar = mountMinimap(canvas, {
-  worldWidth: 672, worldHeight: 420,
-  action(action, at) {
-    if (action === 'order') return mark(x + (at.x - 96) * zoom, y + (at.y - 60) * zoom);
-    x = 240 - (at.x - 96) * zoom;
-    y = 150 - (at.y - 60) * zoom;
-    draw('Pan');
+const world = document.querySelector('#world')!;
+const reticle = document.querySelector('#reticle')!;
+const box = document.querySelector('#box')!;
+const anchor = document.querySelector('#anchor')!;
+const flag = document.querySelector('#flag')!;
+const status = document.querySelector('#status')!;
+const gesture = document.querySelector('#gesture')!;
+const count = document.querySelector('#count')!;
+const scale = document.querySelector('#scale')!;
+const button = (id: string) => document.querySelector<HTMLButtonElement>(`#${id}`)!;
+const extend = button('extend'), clear = button('clear'), zoomIn = button('in'), zoomOut = button('out');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const view = new FlightView();
+const start = [{ x: 327, y: 250 }, { x: 399, y: 250 }, { x: 327, y: 315 },
+  { x: 399, y: 315 }, { x: 582, y: 384 }, { x: 654, y: 384 }];
+const pads = [{ x: 264, y: 420 }, { x: 686, y: 212 }];
+
+function makeDrone(at: Point, index: number) {
+  const node = document.createElementNS(map.namespaceURI, 'g');
+  node.innerHTML = `<g class="ring" fill="none">
+    <circle r="23" stroke="#142f2b" stroke-width="6"/><circle r="23" stroke="#cdff73" stroke-width="3"/>
+  </g><use href="#craft"/><text x="0" y="-26" text-anchor="middle" fill="white" stroke="#142f2b"
+    stroke-width="4" paint-order="stroke" font-size="14" font-weight="800">${index + 1}</text>`;
+  document.querySelector('#drones')!.append(node);
+  const route = document.createElementNS(map.namespaceURI, 'path');
+  document.querySelector('#routes')!.append(route);
+  return { at, node, route, selected: false, goal: null as Point | null, angle: 0 };
+}
+type Drone = ReturnType<typeof makeDrone>;
+const drones = start.map(makeDrone);
+let pending: Drone[] = [];
+let target: Point | null = null;
+let lastOrder: Flight | null = null;
+let additive = false;
+let action = 'Ready', dirty = true;
+const selected = () => drones.filter(d => d.selected);
+const translate = (at: Point) => `translate(${at.x} ${at.y})`;
+
+function select(hits: Drone[], toggle: boolean): void {
+  for (const d of drones) {
+    if (toggle) {
+      if (hits.includes(d)) d.selected = !d.selected;
+    } else d.selected = hits.includes(d);
+  }
+  dirty = true;
+  const ids = drones.flatMap((d, i) => d.selected ? [i + 1] : []);
+  action = ids.length ? 'Selected' : 'Cleared';
+  status.textContent = ids.length ? `Selected ${ids.join(', ')}. Tap open ground to move.` : 'Selection cleared.';
+}
+
+function hit(at: Point): Drone | undefined {
+  let best = Math.max(22, 20 * view.scale), result: Drone | undefined;
+  for (const drone of drones) {
+    const p = view.project(drone.at);
+    const distance = Math.hypot(at.x - p.x, at.y - p.y);
+    if (distance <= best) { best = distance; result = drone; }
+  }
+  return result;
+}
+
+function inBox(box: SelectionBox): Drone[] {
+  return drones.filter(d => view.boxHits(d.at, box, pending.includes(d)));
+}
+
+function order(point: Point): void {
+  dirty = true;
+  target = bounds(point);
+  const squad = selected();
+  if (!squad.length) {
+    action = 'Waypoint';
+    status.textContent = `Flag at ${coords(target)}. Select drones to move them.`;
+    return;
+  }
+  lastOrder = depart(squad, target);
+  action = 'Moving';
+  status.textContent = `Moving ${squad.length} to the flag at ${coords(target)}.`;
+}
+
+function fly(dt: number): void {
+  if (advance(drones, dt)) dirty = true;
+  if (!lastOrder) return;
+  const message = arrival(lastOrder, target);
+  if (message) {
+    action = 'Arrived';
+    status.textContent = message;
+    lastOrder = null;
+  }
+}
+
+const camera: CameraController = new CameraController(view, {
+  minZoom: 1, maxZoom: 4, rotate: true, fingersDown: () => field.active,
+});
+camera.edgeScroll = false;
+const field = mountBattlefield(map, {
+  camera, extend: () => additive,
+  // A second finger on the map must not leave a pending order or pan on the radar.
+  accept() {
+    pending = [];
+    radar.cancel();
+    return true;
+  },
+  intent(intent) {
+    if (intent.kind === 'box') return select(inBox(intent), intent.extend);
+    if (intent.kind === 'tap') {
+      const drone = hit(intent.at);
+      if (drone) return select([drone], intent.extend);
+    }
+    order(view.toWorld(intent.at.x, intent.at.y));
   },
 });
+const detach = attachCamera(map, camera, { window, middleDrag: false });
+const radar = mountMinimap(canvas, {
+  worldWidth: width, worldHeight: height, initialObserver: 0,
+  accept: () => !field.active,
+  action(kind, at) {
+    if (kind === 'order') order(at);
+    else camera.focus(at.x, at.y);
+  },
+});
+const river = new Path2D(document.querySelector('#river')!.getAttribute('d')!);
+const road = new Path2D(document.querySelector('#road')!.getAttribute('d')!);
+const terrain = worldLayer((ctx, ratio) => {
+  ctx.fillStyle = '#416550';
+  ctx.fillRect(0, 0, width * ratio, height * ratio);
+  ctx.scale(ratio, ratio);
+  ctx.strokeStyle = '#69b9c1';
+  ctx.lineWidth = 52;
+  ctx.stroke(river);
+  ctx.strokeStyle = '#dec78e';
+  ctx.lineWidth = 15;
+  ctx.stroke(road);
+});
 
-function overview(): void {
-  const corner = (a: number, b: number) => radarPoint((a - x) / zoom, (b - y) / zoom);
-  const forts = [radarPoint(90, 207), radarPoint(371, 67)];
+function draw(nowMs: number): void {
+  world.setAttribute('transform', view.transform);
+  const preview = field.box;
+  pending = preview ? inBox(preview) : [];
+  const total = selected().length;
+  box.classList.toggle('visible', !!preview);
+  anchor.classList.toggle('visible', !!preview);
+  if (preview) {
+    const { from, to } = preview;
+    anchor.setAttribute('transform', translate(from));
+    box.setAttribute('x', String(Math.min(from.x, to.x)));
+    box.setAttribute('y', String(Math.min(from.y, to.y)));
+    box.setAttribute('width', String(Math.abs(to.x - from.x)));
+    box.setAttribute('height', String(Math.abs(to.y - from.y)));
+  }
+  for (const d of drones) {
+    d.node.setAttribute('transform', translate(d.at));
+    d.node.querySelector('use')!.setAttribute('transform', `rotate(${d.angle})`);
+    d.node.classList.toggle('selected', d.selected);
+    d.node.classList.toggle('preview', pending.includes(d));
+    d.route.setAttribute('d', d.goal ? `M${coords(d.at)}L${coords(d.goal)}` : '');
+  }
+  flag.classList.toggle('visible', !!target);
+  if (target) {
+    const p = view.project(target);
+    const sx = p.x > view.width - 45 ? -1 : 1, sy = p.y < 42 ? -1 : 1;
+    flag.setAttribute('transform', `${translate(p)} scale(${sx} ${sy})`);
+  }
+  count.textContent = `${total} of ${drones.length} selected`;
+  gesture.textContent = field.pinching ? 'Pinch' : preview ? `Box · ${pending.length}` : action;
+  scale.textContent = Math.round(view.zoom * 100) + '%';
+  zoomIn.disabled = view.zoom >= camera.maxZoom;
+  zoomOut.disabled = view.zoom <= camera.minZoom;
+  clear.disabled = !total;
   radar.update({
-    nowMs: performance.now(), observer: 0,
-    markers: [...forts.map(at => ({ at, color: '#ffe2a1', radiusPx: 4 })), { at: flag, color: '#ff8554', radiusPx: 4 }],
-    routes: [{ points: [forts[0], flag], color: '#ffd78e', dash: [3, 3] }],
-    camera: [corner(0, 0), corner(480, 0), corner(480, 300), corner(0, 300)],
-    layers: {
-      terrain(c, panel) {
-        c.fillStyle = '#467154';
-        c.fillRect(0, 0, panel.width, panel.height);
-        const p = panel.project(flag);
-        c.strokeStyle = '#9ed9af';
-        c.beginPath();
-        c.arc(p.x, p.y, 12, 0, Math.PI * 2);
-        c.stroke();
-      },
-    },
+    nowMs, observer: 0, camera: view.corners, layers: { terrain },
+    markers: [
+      ...pads.map(at => ({ at, color: '#f6de9c', radiusPx: 3 })),
+      ...drones.map(d => ({ at: d.at, color: d.selected ? '#cdff73' : '#85eaff', radiusPx: d.selected ? 4 : 3 })),
+      ...(target ? [{ at: target, color: '#ff9248', radiusPx: 4 }] : []),
+    ],
+    routes: drones.flatMap(d => d.goal ? [{ points: [d.at, d.goal], color: '#f5e6b1', dash: [3, 3] }] : []),
   });
 }
-new ResizeObserver(overview).observe(canvas);
-canvas.onkeydown = e => {
-  const step = e.shiftKey ? 1 : 10;
-  let a = flag.x, b = flag.y;
-  switch (e.key) {
-    case 'ArrowLeft': a -= step; break;
-    case 'ArrowRight': a += step; break;
-    case 'ArrowUp': b -= step; break;
-    case 'ArrowDown': b += step; break;
-    case 'Enter':
-      x = 240 - (a - 96) * zoom;
-      y = 150 - (b - 60) * zoom;
-      draw('Pan');
-      e.preventDefault();
-      return;
-    default: return;
-  }
-  e.preventDefault();
-  mark(x + (Math.max(0, Math.min(672, a)) - 96) * zoom, y + (Math.max(0, Math.min(420, b)) - 60) * zoom);
-};
 
-function draw(action: string): void {
-  x = Math.min(96 * zoom, Math.max(480 - 576 * zoom, x));
-  y = Math.min(60 * zoom, Math.max(300 - 360 * zoom, y));
-  document.querySelector('#terrain')!.setAttribute('transform', `translate(${x} ${y}) scale(${zoom})`);
-  document.querySelector('#gesture')!.textContent = action;
-  document.querySelector('#scale')!.textContent = Math.round(zoom * 100) + '%';
-  overview();
-  zoomIn.disabled = zoom >= 4;
-  zoomOut.disabled = zoom <= 1;
+function toggleExtend(): void {
+  additive = !additive;
+  extend.setAttribute('aria-pressed', String(additive));
 }
 
-function scale(factor: number, x0 = 240, y0 = 150, x1 = x0, y1 = y0): void {
-  const next = Math.max(1, Math.min(4, zoom * factor));
-  x = x1 - (x0 - x) * next / zoom;
-  y = y1 - (y0 - y) * next / zoom;
-  zoom = next;
-  draw('Zoom');
-}
-
-function mark(px: number, py: number): void {
-  const a = Math.round((px - x) / zoom), b = Math.round((py - y) / zoom);
-  flag = radarPoint(a, b);
-  document.querySelector('#flag')!.setAttribute('transform', `translate(${a} ${b})`);
-  status.textContent = `Flag at ${a}, ${b}.`;
-  draw('Waypoint');
-}
-
-const gestures = new GestureRecognizer({
-  tap: mark,
-  dragStart() { startX = x; startY = y; },
-  drag(x0, y0, px, py) { x = startX + px - x0; y = startY + py - y0; draw('Pan'); },
-  pinch({ scale: ratio, x0, y0, x1, y1 }) { scale(ratio, x0, y0, x1, y1); },
-});
-
-function point(e: PointerEvent): [number, number] {
-  const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(map.getScreenCTM()!.inverse());
-  return [p.x, p.y];
-}
-map.onpointerdown = e => {
-  if (e.button !== 0) return;
-  map.setPointerCapture(e.pointerId);
-  gestures.down(e.pointerId, ...point(e));
-};
-map.onpointermove = e => gestures.move(e.pointerId, ...point(e));
-map.onpointerup = e => gestures.up(e.pointerId, ...point(e));
-map.onpointercancel = () => gestures.cancel();
-window.addEventListener('blur', () => gestures.cancel());
-map.onkeydown = e => {
-  const step = 24;
-  switch (e.key) {
-    case 'ArrowLeft': x += step; break;
-    case 'ArrowRight': x -= step; break;
-    case 'ArrowDown': y -= step; break;
-    case 'ArrowUp': y += step; break;
-    case 'Enter': mark(240, 150); e.preventDefault(); return;
-    default: return;
-  }
-  draw('Pan');
-  e.preventDefault();
-};
-zoomIn.onclick = () => scale(1.25);
-zoomOut.onclick = () => scale(0.8);
-document.querySelector('#reset')!.addEventListener('click', () => {
-  gestures.cancel();
+function resetView(): void {
+  field.cancel();
   radar.cancel();
-  x = y = 0;
-  zoom = 1;
-  draw('Ready');
+  camera.release();
+  camera.reset(!reduced.matches);
+  view.zoom = 1;
+  camera.focus(width / 2, height / 2);
+}
+
+function restart(): void {
+  resetView();
+  if (additive) toggleExtend();
+  dirty = true;
+  target = null;
+  lastOrder = null;
+  drones.forEach((d, i) => {
+    d.at = start[i];
+    d.angle = 0;
+    d.goal = null;
+    d.selected = false;
+  });
+  action = 'Ready';
+  status.textContent = 'Select a drone or drag a box to begin.';
+}
+
+const events = new AbortController();
+const { signal } = events;
+function click(id: string, fn: () => void): void {
+  button(id).addEventListener('click', fn, { signal });
+}
+click('extend', toggleExtend);
+click('all', () => select(drones, false));
+click('clear', () => select([], false));
+click('in', () => camera.zoomCenter(1.25));
+click('out', () => camera.zoomCenter(0.8));
+click('turn', () => camera.turn(Math.PI / 6));
+click('reset', resetView);
+click('restart', restart);
+
+function arrow(key: string, step: number): Point | undefined {
+  switch (key) {
+    case 'ArrowLeft': return { x: -step, y: 0 };
+    case 'ArrowRight': return { x: step, y: 0 };
+    case 'ArrowUp': return { x: 0, y: -step };
+    case 'ArrowDown': return { x: 0, y: step };
+  }
+}
+function shortcut(e: KeyboardEvent): boolean {
+  return !e.defaultPrevented && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing;
+}
+map.addEventListener('keydown', e => {
+  if (!shortcut(e) || field.active) return;
+  const delta = arrow(e.key, 24);
+  const d = e.code.startsWith('Digit') ? drones[Number(e.code.slice(5)) - 1] : undefined;
+  if (delta) camera.pan(delta.x, delta.y);
+  else if (d) {
+    if (!e.repeat) select([d], e.shiftKey || additive);
+    const p = view.project(d.at);
+    if (p.x < 0 || p.x > view.width || p.y < 0 || p.y > view.height) camera.focus(d.at.x, d.at.y);
+  } else if (e.key.toLowerCase() === 'a') select(drones, false);
+  else if (e.key === 'Escape') select([], false);
+  else if (e.key === 'Enter') order(view.toWorld(view.width / 2, view.height / 2));
+  else if (e.key === 'Home') resetView();
+  else return;
+  e.preventDefault();
+}, { signal });
+canvas.addEventListener('keydown', e => {
+  if (!shortcut(e)) return;
+  const delta = arrow(e.key, e.shiftKey ? 1 : 10);
+  const at = target ?? { x: view.x, y: view.y };
+  if (delta) {
+    dirty = true;
+    target = bounds({ x: at.x + delta.x, y: at.y + delta.y });
+    action = 'Waypoint';
+    status.textContent = `Flag at ${coords(target)}.`;
+  } else if (e.key === 'Enter') camera.focus(at.x, at.y);
+  else if (e.key === 'Escape') radar.cancel();
+  else return;
+  e.preventDefault();
+}, { signal });
+
+const resize = new ResizeObserver(() => {
+  field.cancel();
+  dirty = true;
+  view.width = map.clientWidth || 1;
+  view.height = map.clientHeight || 1;
+  const fontSize = Math.max(14, 11 * view.zoom / view.scale);
+  for (const d of drones) d.node.querySelector('text')!.setAttribute('font-size', String(fontSize));
+  reticle.setAttribute('transform', translate({ x: view.width / 2, y: view.height / 2 }));
 });
-draw('Ready');
+resize.observe(map);
+resize.observe(canvas);
+let drawnTransform = '', drawnBox: SelectionBox | null = null, drawnPinch = false;
+let frame = 0, last = performance.now();
+function animate(now: number): void {
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+  last = now;
+  fly(dt);
+  camera.update(dt);
+  if (dirty || drawnTransform !== view.transform || drawnBox !== field.box || drawnPinch !== field.pinching) {
+    dirty = false;
+    drawnTransform = view.transform;
+    drawnBox = field.box;
+    drawnPinch = field.pinching;
+    draw(now);
+  }
+  frame = requestAnimationFrame(animate);
+}
+frame = requestAnimationFrame(animate);
+
+function dispose(): void {
+  cancelAnimationFrame(frame);
+  events.abort();
+  resize.disconnect();
+  field.dispose();
+  radar.dispose();
+  detach();
+  for (const d of drones) { d.node.remove(); d.route.remove(); }
+}
+window.addEventListener('pagehide', e => { if (!e.persisted) dispose(); }, { signal });
+if (import.meta.hot) import.meta.hot.dispose(dispose);

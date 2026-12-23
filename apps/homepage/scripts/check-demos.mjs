@@ -43,23 +43,96 @@ async function exercise(page, demo) {
     }
     case 'input': {
       const map = page.locator('#map')
-      await map.click({ position: { x: 42, y: 50 } })
-      assert.equal(await text('#gesture'), 'Waypoint')
-      const waypoint = await text('#status')
-      await map.dragTo(map, { sourcePosition: { x: 35, y: 40 }, targetPosition: { x: 110, y: 80 } })
-      assert.equal(await text('#gesture'), 'Pan')
-      assert.equal(await text('#status'), waypoint)
+      const selected = page.locator('#drones > .selected')
+      await map.scrollIntoViewIfNeeded()
+      await page.waitForFunction(() => document.querySelector('#drones > g')?.hasAttribute('transform'))
+      const position = () => page.locator('#drones > g').first().getAttribute('transform')
+      const home = await position()
+      const first = await droneCenter(page, 0)
+      const fourth = await droneCenter(page, 3)
+      await page.mouse.click(first.x, first.y)
+      await page.waitForSelector('#drones > .selected')
+      assert.equal(await selected.count(), 1)
+      await map.press('Shift+2')
+      await page.waitForFunction(() => document.querySelectorAll('#drones > .selected').length === 2)
+      await map.press('Escape')
+      await selected.first().waitFor({ state: 'detached' })
+      // A small reversal while releasing a box across the same row must keep both dashed rings.
+      const fifth = await droneCenter(page, 4)
+      const sixth = await droneCenter(page, 5)
+      const radius = await page.locator('#world').evaluate(world => 8 * world.getScreenCTM().a)
+      for (const edge of [sixth.y, sixth.y - radius]) {
+        await page.mouse.move(fifth.x - 14, fifth.y - 14)
+        await page.mouse.down()
+        await page.mouse.move(sixth.x + 14, edge + 1)
+        await page.waitForFunction(() => document.querySelectorAll('#drones > .preview').length === 2)
+        await page.mouse.move(sixth.x + 14, edge - 2)
+        await page.mouse.up()
+        await page.locator('#status').filter({ hasText: 'Selected 5, 6.' }).waitFor()
+        await map.press('Escape')
+        await selected.first().waitFor({ state: 'detached' })
+      }
+      await page.mouse.move(first.x - 14, first.y - 14)
+      await page.mouse.down()
+      await page.mouse.move(fourth.x + 14, fourth.y + 14, { steps: 5 })
+      await page.mouse.up()
+      await page.waitForFunction(() => document.querySelectorAll('#drones > .selected').length === 4)
+      await map.click()
+      await page.locator('#status').filter({ hasText: /4 arrived/ }).waitFor()
+      assert.notEqual(await position(), home)
       await page.click('#in')
-      assert.equal(await text('#scale'), '125%')
+      await page.getByText('125%', { exact: true }).waitFor()
       await page.click('#reset')
-      assert.equal(await text('#scale'), '100%')
+      await page.getByText('100%', { exact: true }).waitFor()
+      await page.click('#restart')
+      await selected.first().waitFor({ state: 'detached' })
+      assert.equal(await position(), home)
+      await map.click({ position: { x: 32, y: 38 } })
+      const flag = await text('#status')
+      assert.match(flag, /Flag at/)
+      const view = () => page.locator('#world').getAttribute('transform')
+      const initial = await view()
+      await page.keyboard.down('Space')
+      await map.dragTo(map, { sourcePosition: { x: 32, y: 38 }, targetPosition: { x: 120, y: 80 } })
+      await page.keyboard.up('Space')
+      await page.waitForFunction(start => document.querySelector('#world').getAttribute('transform') !== start, initial)
+      assert.equal(await text('#status'), flag)
+      await page.click('#reset')
       const radar = page.locator('#radar')
       await radar.click({ button: 'right' })
-      assert.equal(await text('#status'), 'Flag at 240, 150.')
+      assert.match(await text('#status'), /Flag at 480, 320/)
       await radar.press('ArrowRight')
-      assert.equal(await text('#status'), 'Flag at 250, 150.')
+      assert.match(await text('#status'), /Flag at 490, 320/)
       await radar.click()
-      assert.equal(await text('#gesture'), 'Pan')
+      break
+    }
+    case 'netplay': {
+      // The live clients have their own test with a local signaling service.
+      assert.equal(await page.locator('iframe[src]').count(), 0)
+      const summary = page.locator('#summary')
+      const start = page.getByRole('button', { name: 'Get ready and start' })
+      await start.click()
+      await page.getByRole('button', { name: 'Cut the network' }).click()
+      await summary.filter({ hasText: /computer plays its seat/ }).waitFor()
+      await page.getByRole('button', { name: 'Reconnect' }).click()
+      await summary.filter({ hasText: /verified.*in control again/ }).waitFor()
+      await page.click('#reset')
+      await start.waitFor()
+      assert.equal(await page.locator('iframe[src]').count(), 0)
+      break
+    }
+    case 'lockstep': {
+      const summary = page.locator('#summary')
+      await summary.filter({ hasText: /player is in control/ }).waitFor()
+      await page.selectOption('#latency', '100')
+      await page.click('#main')
+      await summary.filter({ hasText: /computer steers/ }).waitFor()
+      await page.getByRole('button', { name: 'Reconnect' }).click()
+      await summary.filter({ hasText: /verified.*in control again/ }).waitFor()
+      assert.match(await text('#log'), /checksum.*matches/)
+      await page.click('#reset')
+      await summary.filter({ hasText: /connected.*in control/ }).waitFor()
+      assert.equal(await page.locator('#latency').inputValue(), '0')
       break
     }
     case 'audio':
@@ -97,40 +170,165 @@ async function exercise(page, demo) {
     case 'three': {
       await page.waitForFunction(() => typeof window.threeDemoChecks === 'function')
       const results = await page.evaluate(() => window.threeDemoChecks())
-      assert.ok(results.length && results.every(result => result.ok))
+      assert.ok(results.length && results.every(result => result.ok && !result.skipped), JSON.stringify(results))
+      await page.locator('#paused').check()
+      await page.locator('#field').press('Enter')
+      await page.waitForFunction(() => document.querySelector('#selection').textContent !== 'No unit selected')
+      await page.selectOption('#detail', '2')
+      await page.waitForFunction(() => Number(document.querySelector('#low').textContent) > 0)
+      await page.click('#reset')
+      await page.waitForFunction(() => Number(document.querySelector('#calls').textContent) > 0)
+      const memory = await text('#memory')
+      for (let i = 0; i < 2; i++) {
+        await page.click('#clear')
+        assert.equal(await text('#visible'), '0 / 0')
+        assert.equal(await text('#batches'), '0 / 0')
+        assert.equal(await text('#selection'), 'No unit selected')
+        assert.notEqual(await text('#memory'), memory)
+        await page.click('#rebuild')
+        await page.waitForFunction(() => Number(document.querySelector('#calls').textContent) > 0)
+        assert.equal(await text('#memory'), memory)
+      }
       break
     }
   }
 }
 
+function watch(context, errors) {
+  context.on('page', page => page.on('pageerror', error => errors.push(error.message)))
+  context.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  context.on('response', response => {
+    if (response.status() >= 400) errors.push(response.url() + ' ' + response.status())
+  })
+}
+
+// Two simultaneous touches and touchcancel are not available through Playwright's tap helper.
+async function touchMap(url, errors) {
+  const context = await browser.newContext({
+    hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce',
+  })
+  watch(context, errors)
+  try {
+    const page = await context.newPage()
+    const cdp = await context.newCDPSession(page)
+    const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const selected = n => page.waitForFunction(n => document.querySelectorAll('#drones > .selected').length === n, n)
+    await page.goto(url)
+    const map = page.locator('#map')
+    await map.scrollIntoViewIfNeeded()
+    await page.waitForFunction(() => document.querySelector('#drones > g')?.hasAttribute('transform'))
+    const first = await droneCenter(page, 0)
+    const last = await droneCenter(page, 3)
+    await page.touchscreen.tap(first.x, first.y)
+    await selected(1)
+    await touch('touchStart', { x: first.x - 16, y: first.y - 16 })
+    await page.locator('#box.visible').waitFor({ state: 'attached' })
+    await touch('touchMove', { x: last.x + 16, y: last.y + 16 })
+    await touch('touchEnd')
+    await selected(4)
+    const rect = await map.boundingBox()
+    const pair = span => [-1, 1].map((side, id) => ({
+      x: rect.x + rect.width / 2 + side * span, y: rect.y + rect.height / 2, id,
+    }))
+    await touch('touchStart', ...pair(35))
+    await touch('touchMove', ...pair(60))
+    await touch('touchEnd')
+    await page.waitForFunction(() => parseInt(document.querySelector('#scale').textContent) > 100)
+    await selected(4)
+    assert.equal(await page.locator('#flag').isVisible(), false)
+    await page.tap('#restart')
+    await selected(0)
+    await map.scrollIntoViewIfNeeded()
+    const point = await droneCenter(page, 0)
+    await touch('touchStart', point)
+    await page.locator('#box.visible').waitFor({ state: 'attached' })
+    await touch('touchMove', { x: point.x + 65, y: point.y + 60 })
+    await touch('touchCancel')
+    await page.locator('#box.visible').waitFor({ state: 'detached' })
+    await selected(0)
+
+    // The second finger starts a map tap while the radar still holds the first.
+    await page.setViewportSize({ width: 390, height: 1300 })
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const radar = await page.locator('#radar').boundingBox()
+    const held = { x: radar.x + radar.width / 2, y: radar.y + radar.height / 2, id: 1 }
+    const drone = { ...await droneCenter(page, 0), id: 2 }
+    await touch('touchStart', held)
+    await touch('touchStart', held, drone)
+    await touch('touchEnd', held)
+    await touch('touchEnd')
+    await selected(1)
+    assert.equal(await page.locator('#flag').isVisible(), false)
+  } finally {
+    await context.close()
+  }
+}
+
+async function droneCenter(page, i) {
+  return page.locator('#drones > g').nth(i).evaluate(drone => {
+    const { e, f } = drone.getScreenCTM()
+    return { x: e, y: f }
+  })
+}
+
+async function launch(catalog, { id, levels, path }) {
+  await catalog.locator(`.package-index a[href="#${id}"]`).click()
+  const card = catalog.locator('#' + id)
+  assert.ok(await card.evaluate(el => el === document.activeElement))
+  if (levels.length) {
+    await card.locator('summary').press('Enter')
+    const imports = card.locator('code')
+    assert.ok(await imports.first().isVisible())
+    assert.deepEqual(await imports.allTextContents(), levels.map(level => level.path))
+  }
+  const [page] = await Promise.all([catalog.waitForEvent('popup'), card.locator('.launch').click()])
+  await page.waitForLoadState()
+  assert.equal(page.url(), new URL(path, preview).href)
+  await page.reload()
+  return page
+}
+
 try {
-  for (const { id, demo, path } of packages) {
-    // The network demos have dedicated e2e suites with a local signaling service and isolated peers.
-    if (id === 'net' || id === 'lockstep') continue
-    let server
-    const page = await browser.newPage({ viewport: { width: 1200, height: 820 } })
-    const errors = []
-    page.on('pageerror', error => errors.push(error.message))
+  const errors = []
+  const context = await browser.newContext({ viewport: { width: 1200, height: 820 }, reducedMotion: 'reduce' })
+  watch(context, errors)
+  let catalog
+  if (preview) {
+    catalog = await context.newPage()
+    await catalog.goto(new URL('/packages/', preview).href)
+    const decline = catalog.locator('.analytics-consent-actions button').last()
+    if (await catalog.locator('[data-analytics-settings]').count()) await decline.click()
+  }
+  for (const pkg of packages) {
+    const { id, demo } = pkg
+    let server, page
     try {
-      if (!preview) {
+      if (catalog) {
+        page = await launch(catalog, pkg)
+      } else {
         const root = fileURLToPath(new URL('../../' + demo + '-demo/', import.meta.url))
         const require = createRequire(root + 'package.json')
         const vite = await import(pathToFileURL(require.resolve('vite')))
         server = await vite.createServer({ root, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
         await server.listen()
+        page = await context.newPage()
+        await page.goto(server.resolvedUrls.local[0])
       }
-      await page.goto(preview ? new URL(path, preview).href : server.resolvedUrls.local[0])
       await page.getByRole('heading', { level: 1 }).waitFor()
-      assert.equal(await page.locator('.packages').innerText(), '@pocketrts/' + id)
+      const label = await page.locator('.packages').innerText()
+      assert.ok(label === pkg.name || label.startsWith(pkg.name + '/'), label)
       for (const width of [1200, 320, 390]) {
         await page.setViewportSize({ width, height: 820 })
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), demo + ' overflows at ' + width)
       }
       await exercise(page, demo)
+      if (demo === 'input') await touchMap(page.url(), errors)
       assert.deepEqual(errors, [])
       console.log('Passed', demo)
     } finally {
-      await page.close()
+      await page?.close()
       await server?.close()
     }
   }

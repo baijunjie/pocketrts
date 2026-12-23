@@ -72,7 +72,17 @@ An early returner waits with `waitingForRoom` and cannot edit until the roster r
 
 By default the match has no ticket. With `match.resumable` enabled, `ticket` is a promise for that member's private recovery ticket. Open match channels synchronously in `enter` before awaiting the ticket. Rejection means the session failed. On a fresh recovered session, pass the original playing lobby as `options.resume`. The game restores its match directly, without another `enter` callback. An invalid recovery setup throws `TypeError`.
 
-Room eligibility and match recovery are separate. With `@pocketrts/lockstep` 0.4.0, supply the same `mayReturn(id)` policy on all candidate hosts. Connect the scheduler's verified `returned` notification to the match hook that calls `session.confirmReturn`. See `docs/product/netplay-lockstep.md` "Recovering a match" for admission and verification.
+Room eligibility and match recovery are separate. For lockstep, supply the same `mayReturn(id)` policy on all candidate hosts. When driving Core directly, connect the scheduler's verified `returned` notification to the match hook that calls `session.confirmReturn`. The lockstep Kit handles that notification. See `docs/product/netplay-lockstep.md` "Recovering a match" for admission and verification.
+
+### Host-authoritative seats
+
+For a match whose host broadcasts the whole state, `connectSeats(channel, setup, game, options?)` from `@pocketrts/net/lobby/kit` takes its own channel on each original and replacement connection. Use the frozen playing setup throughout the match. A setup outside `playing` throws `Error`. The game retains the private ticket and opens each replacement session.
+
+- The game provides immutable JSON `initial` data, an `isData` validator and a pure `reduce(data, member, action)`. Returning `null` or the same object refuses an action. Each peer rebuilds the local game in `apply(data)`, which can run again for the same data, and computes an integer `checksum()` of the rebuilt game.
+- `state` can be `null` until the first broadcast. It carries a revision, game data, the `away` member IDs without control and the subset `connected` with restored links. `onChange` reports subsequent states. `status(member)` distinguishes `offline`, `verifying` and `active`. An active spectator still has no seat.
+- `canAct` requires an open channel, a local active human seat and authority to advance. `request(action)` returns false otherwise. True means submitted. The host can still reject an action, including one arriving after loss of authority. Only an authorized host can call `update(next)` successfully. The game receives the current data and away list and decides how to play for absent members.
+- A returning member stays in `away` while it rebuilds and reports its checksum for the received revision. If the host no longer has that comparison, the client requests fresh state and retries automatically. The host reports `checked` with the member, revision and result. It confirms a matching return with the session and removes the member from `away` only while still authorized and the member remains eligible and connected. Every candidate host must use the same `mayReturn(member)` policy, which defaults to allowing everyone.
+- `onEvent` reports `away` and `returned` transitions. A `refused` event leaves the computer or other stand-in in control. The reasons are `mismatch` for a different checksum, `denied` for policy refusal and `unavailable` for missing host authority. Call `retry()` to request fresh state and try again. A pending claim is renewed when the host changes. `dispose()` closes only this channel.
 
 ### Ordered match controls
 

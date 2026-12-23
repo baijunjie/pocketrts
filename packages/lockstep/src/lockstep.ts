@@ -205,6 +205,8 @@ export interface LockstepHooks {
   returned?(id: number): void;
   /** This recovery attempt failed. Discard the connection and scheduler before retrying. */
   resumeFailed?(reason: ResumeFailure): void;
+  /** Host only: member `id`'s checksum for turn `turn` was compared with this peer's, also while it is recovering. */
+  checked?(id: number, turn: number, matches: boolean): void;
 }
 
 export interface LockstepConfig {
@@ -747,6 +749,7 @@ export class Lockstep {
         if (who === this.self) continue;
         if (val !== mine) this.drop(who, 'desync');
         m.delete(who);
+        this.hooks.checked?.(who, n, val === mine);
       }
     }
     // Keep only recent ones

@@ -5,38 +5,62 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>%VITE_SITE_NAME% · Lockstep playground</title>
   </head>
-  <body class="playground">
+  <body class="playground lab match-lab">
     <header class="overview">
       <div class="heading">
         <p class="packages">@pocketrts/lockstep</p>
         <h1>Lockstep playground</h1>
-        <p class="intro">Three simulated players exchange commands and compare checksums in one tab. Freeze a guest briefly, then unfreeze it to watch the match catch up. No network connection is needed.</p>
+        <p class="intro">Three independent clients play one match on this page. Cut one off, let the computer cover its seat, then bring it back. It gets control only after its checksum matches.</p>
+        <p class="intro">Core · <code>Lockstep</code> &nbsp; Kit · <code>connectMatch</code> &nbsp; Network · simulated</p>
       </div>
     </header>
 
     <main>
-      <div class="toolbar">
-        <label><input type="checkbox" id="autopilot" checked /> Ships move on their own</label>
-        <button id="restart" type="button">Restart match</button>
+      <div class="workbench">
+        <section class="turn-action" aria-labelledby="target">
+          <h2 id="target"></h2>
+          <p id="summary" role="status"></p>
+          <button id="main" type="button" class="primary"></button>
+        </section>
+
+        <section class="stage" aria-label="Clients">
+          <div id="clients" class="clients"></div>
+          <p class="hint">Each field is that client's own world. Tap one, or focus it and use the arrow keys, to steer its ship.</p>
+        </section>
+
+        <section class="controls" aria-label="Recovery and match options">
+          <ol id="steps" class="steps"></ol>
+          <div class="toolbar">
+            <button id="freeze" type="button"></button>
+            <button id="corrupt" type="button">Corrupt its world</button>
+          </div>
+          <div class="toolbar options">
+            <label>Latency <select id="latency"></select></label>
+            <label><input id="allowed" type="checkbox" checked /> May return to its seat</label>
+          </div>
+          <div class="toolbar options">
+            <label><input id="autopilot" type="checkbox" checked /> Players give orders on their own</label>
+            <label><input id="slow" type="checkbox" /> Slow motion</label>
+            <button id="reset" type="button">Reset</button>
+          </div>
+        </section>
+
+        <section class="events" aria-labelledby="events-title">
+          <h2 id="events-title">Events</h2>
+          <ol id="log" class="log" tabindex="0" aria-labelledby="events-title"></ol>
+        </section>
       </div>
-      <p>Tap any field to steer its ship. Compare the same turn on all three panels.</p>
-      <div id="players" class="players"></div>
 
-      <section class="card">
-        <h2>What happened</h2>
-        <ol id="log" class="log" reversed aria-live="polite"></ol>
-      </section>
-
-      <details class="card notes">
-        <summary>More experiments with latency, disconnects and desyncs</summary>
+      <details class="explanation">
+        <summary>More to try</summary>
         <ul>
-          <li><strong>Latency:</strong> commands take effect later for everyone (they run in the turn the host orders them into), but all three fields stay identical.</li>
-          <li><strong>Freeze</strong> a player that is not the host: once it falls behind, the host halts the match and every player shows whom it is waiting for. Unfreeze it within 6&nbsp;s and it catches up; otherwise the host drops it for holding everyone up.</li>
-          <li><strong>Freeze the host:</strong> the others stop hearing from it, drop it after 6&nbsp;s and the next player takes over without losing a turn.</li>
-          <li><strong>Cut off</strong> a player: the others notice its links closing and carry on without it; cut off on its own, it becomes host of nobody and leaves.</li>
-          <li><strong>Desync</strong> a player other than the host (the host's checksum is the reference): its world changes behind the scheduler's back, its next checksum differs from the host's, and the host drops it.</li>
+          <li><strong>Spoil the return.</strong> Cut a client off, corrupt its world, then reconnect. The checksum differs, so the computer keeps the seat. Reconnect again and the client loads a full snapshot.</li>
+          <li><strong>Refuse the return.</strong> Clear “May return to its seat” before or during the return. Being connected is not enough.</li>
+          <li><strong>Lose the host.</strong> Cut Client A off. Client B becomes the host, and Client A can come back as a guest.</li>
+          <li><strong>Freeze briefly.</strong> The others wait, and the client catches up when it runs again. After about five seconds the match goes on without it.</li>
+          <li><strong>Add latency.</strong> Orders take effect later, but every world stays the same.</li>
         </ul>
-        <p class="muted">The time limits here are shorter than the package defaults so the outcomes show within seconds.</p>
+        <p>The network and its faults are simulated in this page and nothing is sent anywhere. The scheduler, recovery and checksums are the real package code. Time limits are shorter than its defaults.</p>
       </details>
     </main>
 

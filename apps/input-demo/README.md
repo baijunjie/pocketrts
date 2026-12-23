@@ -1,19 +1,30 @@
 # @pocketrts/input-demo
 
-Try the [`@pocketrts/input`](../../packages/input) gesture recognizer on a tactical map. [`apps/input-demo/src/main.ts`](src/main.ts) passes pointer events to `GestureRecognizer` and applies its callbacks to the SVG map.
+Select blue drones on the [flight map](src/main.ts), send them to open ground and follow their routes on the radar.
 
-1. Tap or click to place the flag and read its coordinates.
-2. Drag to pan. The flag stays at the same map coordinates.
-3. Pinch with two fingers to zoom around their midpoint, or use **+** and **−** to zoom around the center. **Reset view** restores the initial view.
+- Click or tap a drone. Drag a box with the mouse or hold a finger still for 400 ms before dragging.
+  Use Shift or **Add / remove** to toggle individual drones or the contents of a box.
+- Tap open ground or right-click to order a flight. Without a selection this places a flag.
+  The map and radar show each route. A new order redirects the selected drones.
+- Pan by dragging with one finger, the middle mouse button or Space on a focused map.
+  Scroll, pinch or use **+** and **−** to zoom. Twist or use **Turn** to rotate.
+  **Reset view** returns to the starting camera, easing the turn unless reduced motion is requested.
+  **Restart drill** also clears orders, selection and the flag and returns all drones to their starting places.
+- With the map focused, 1–6 select a drone, A selects all, Escape cancels an active gesture or clears
+  the selection, arrows pan, Enter orders a flight to the crosshair and Home resets the camera.
+- Click the radar to recenter, right-click or tap to order, or hold to pan. With radar focus, arrows
+  move the flag (Shift for fine movement) and Enter centers on it. Moving the flag leaves flights in progress
+  bound to their original destinations.
 
-For keyboard control, focus the map, pan with the arrow keys and press Enter to place the flag at the center.
-
-The Canvas radar uses `mountMinimap` from `@pocketrts/input/minimap/kit`. Click to recenter, right-click or tap to order, or hold to pan. With the radar focused, move the flag with the arrow keys and press Enter to center on it. For projection alone, use `Minimap` from `@pocketrts/input/minimap/core`.
+The [input package](../../packages/input) provides `BattlefieldInput` and `mountBattlefield` for gesture
+intents and browser input, `CameraController` for camera motion, and `mountMinimap` for the Canvas radar.
+The demo supplies the [map projection](src/view.ts), SVG artwork, hit tests and [flight animation](src/flight.ts).
 
 ## Run
 
 After `pnpm install` at the repository root, run `pnpm --filter @pocketrts/input-demo dev` there and open the URL Vite prints (default `http://localhost:5186/`).
 
+- `pnpm --filter @pocketrts/input-demo test` checks flight progress, redirection, destination feedback and map projection.
 - `pnpm --filter @pocketrts/input-demo typecheck` checks the page and Vite configuration.
 - `pnpm --filter @pocketrts/input-demo build` type-checks the app and creates the static site in `dist/`.
 - `pnpm --filter @pocketrts/input-demo preview` serves the static build locally.

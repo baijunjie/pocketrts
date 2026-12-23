@@ -3,58 +3,123 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Navigate by touch · @pocketrts/input</title>
+    <title>Move a squad · @pocketrts/input</title>
   </head>
   <body class="playground lab">
     <header class="overview">
       <div class="heading">
         <p class="packages">@pocketrts/input</p>
-        <h1>Navigate by touch</h1>
-        <p class="intro">Core · <code>Minimap</code> &nbsp; Kit · <code>mountMinimap</code></p>
-        <p class="intro">Turn pointer events into taps, drags and pinches. Try placing a waypoint, moving the map and zooming in without losing your target.</p>
+        <h1>Move a squad</h1>
       </div>
+      <p class="intro">Pick a blue drone, then tap open ground to fly there. Drag a box to select several drones. On touch, hold before dragging the box.</p>
     </header>
     <main>
       <div class="workbench">
-        <div class="stage">
-          <div class="readout"><b id="gesture">Ready</b><span class="number" id="scale">100%</span></div>
-          <svg id="map" tabindex="0" role="img" aria-label="Tactical map. Arrow keys pan, Enter marks the center." viewBox="0 0 480 300">
+        <section class="stage" aria-label="Squad controls">
+          <div class="readout"><b id="count">0 of 6 selected</b><span id="gesture" class="number">Ready</span></div>
+          <svg id="map" tabindex="0" role="application" aria-label="Flight map" aria-describedby="shortcuts">
             <defs>
-              <pattern id="mesh" width="36" height="36" patternUnits="userSpaceOnUse">
-                <path d="M0 36V0H36" fill="none" stroke="#d4efcf" opacity=".24"/>
+              <pattern id="mesh" width="60" height="60" patternUnits="userSpaceOnUse">
+                <path d="M0 60V0H60" fill="none" stroke="#314c36" opacity=".17"/>
+                <path d="M0 5V0H5M55 0H60V5M0 55V60H5M55 60H60V55" fill="none" stroke="#405e41" opacity=".28"/>
               </pattern>
-              <g id="woods" fill="#305d49" stroke="#254c3a" stroke-width="2"><path d="M0 0 11-27 22 0Z M19 6 28-19 38 6Z M8 12 16-7 24 12Z"/></g>
-              <g id="fort" stroke="#563d27" stroke-width="3" fill="#ffe2a1"><path d="M-16 12V-14H-9V-7H-3V-14H3V-7H9V-14H16V12Z"/><path d="M-4 12V3H4V12" fill="#563d27"/></g>
+              <pattern id="grass" width="68" height="49" patternUnits="userSpaceOnUse">
+                <path d="M13 8l-3-4m6 4 2-5m26 29 3-4m-8 4-2-4" stroke="#557a4b" opacity=".46" stroke-width="2"/>
+                <path d="M8 31h5m-3 5h6m25-24h4" stroke="#f4efb0" stroke-width="2" opacity=".45"/>
+              </pattern>
+              <g id="pine">
+                <ellipse cx="4" cy="4" rx="14" ry="8" fill="#294638" opacity=".32"/>
+                <path d="M-11 3 0-26 11 3 0 8Z" fill="#305c45" stroke="#274d3b" stroke-width="2"/>
+                <path d="M-8 1 0-22V5Z" fill="#638855"/>
+              </g>
+              <g id="grove">
+                <use href="#pine" x="13" y="-18"/><use href="#pine" x="36" y="-11"/><use href="#pine"/>
+                <use href="#pine" x="19" y="9"/><use href="#pine" x="43" y="16"/>
+              </g>
+              <g id="pad">
+                <path d="M-30-10-10-30H10L30-10V10L10 30H-10L-30 10Z" fill="#818773" stroke="#59644d" stroke-width="4"/>
+                <circle r="22" fill="#667262" stroke="#eae0b3" stroke-width="2"/>
+                <path d="M-8-11V11M8-11V11M-8 0H8" stroke="#eae0b3" stroke-width="5"/>
+                <path d="M-27-6V6M27-6V6" stroke="#ffb450" stroke-width="4"/>
+              </g>
+              <path id="river" d="M360-30C310 160 578 102 497 287S700 419 595 680"/>
+              <path id="road" d="M-10 560 264 420 490 320 686 212 980 120"/>
+              <g id="craft" stroke="#112f43" stroke-linejoin="round">
+                <ellipse cx="2" cy="6" rx="17" ry="13" fill="#233c36" opacity=".36" stroke="none"/>
+                <path d="M-17-12 2-8 16 0 2 8-17 12-11 0Z" fill="#2678d5" stroke-width="3"/>
+                <path d="M-9-6H6L18 0 6 6H-9Z" fill="#85eaff" stroke-width="2.5"/>
+                <path d="M0-3H6L10 0 6 3H0Z" fill="#21539c" stroke="none"/>
+                <path d="M-15-6V6" stroke="#e6fcff" stroke-width="3"/>
+              </g>
             </defs>
-            <g id="terrain">
-              <rect x="-500" y="-400" width="1500" height="1100" fill="#91ad78"/>
-              <path d="M-380 320Q30 90 220 220T880 30V670H-380Z" fill="#7b9e69"/>
-              <path d="M-500 60Q110-60 190 98T382 210T940 390" stroke="#d0d5a1" stroke-width="52" fill="none"/>
-              <path d="M-500 60Q110-60 190 98T382 210T940 390" stroke="#5ba9b4" stroke-width="40" fill="none"/>
-              <path d="M-160 357 90 207 240 150 371 67 620-49" stroke="#ead39d" stroke-width="11" fill="none"/>
-              <path d="M206 166 263 137" stroke="#7a583a" stroke-width="17"/>
-              <rect x="-500" y="-400" width="1500" height="1100" fill="url(#mesh)"/>
-              <use href="#woods" x="25" y="108"/><use href="#woods" x="68" y="121"/><use href="#woods" x="47" y="143"/>
-              <use href="#woods" x="260" y="53"/><use href="#woods" x="310" y="40"/><use href="#woods" x="393" y="260"/>
-              <use href="#fort" x="90" y="207"/><use href="#fort" x="371" y="67"/>
-              <g id="flag" transform="translate(240 150)" stroke="#412c25" stroke-width="3"><path d="M0 0V-40"/><path d="M0-40H28L20-30 28-20H0Z" fill="#f78253"/></g>
+            <g id="world">
+              <rect x="-600" y="-600" width="2160" height="1840" fill="#3b5948"/>
+              <rect width="960" height="640" fill="#9eb878"/>
+              <path d="M0 40 222 0 413 112 304 198 174 188 133 283 0 324ZM570 330 674 276 898 427 960 374V640H700L694 505Z" fill="#86a569"/>
+              <path d="M0 457 290 369 467 452 590 445 713 534 545 640H0Z" fill="#b1c484"/>
+              <rect width="960" height="640" fill="url(#grass)"/>
+              <g fill="none">
+                <use href="#river" stroke="#587e5a" stroke-width="74"/>
+                <use href="#river" stroke="#e5cf96" stroke-width="65"/>
+                <use href="#river" stroke="#71bcb5" stroke-width="52"/>
+                <use href="#river" stroke="#4a9ba2" stroke-width="40"/>
+                <use href="#river" stroke="#a0d9c9" stroke-width="3" stroke-dasharray="17 35 9 13"/>
+                <use href="#road" stroke="#9d8656" stroke-width="19"/>
+                <use href="#road" stroke="#e4ca8e" stroke-width="15"/>
+                <use href="#road" stroke="#af975c" stroke-dasharray="6 9" stroke-width="2"/>
+              </g>
+              <path d="M448 339 535 295" stroke="#543f32" stroke-width="30"/>
+              <path d="M448 339 535 295" stroke="#ba8856" stroke-width="23"/>
+              <path d="M448 339 535 295" stroke="#774d36" stroke-width="22" stroke-dasharray="2 9"/>
+              <use href="#grove" x="190" y="168"/><use href="#grove" x="217" y="205"/>
+              <use href="#grove" x="294" y="136"/><use href="#grove" x="347" y="163"/>
+              <use href="#grove" x="512" y="492"/><use href="#grove" x="463" y="476"/>
+              <use href="#grove" x="730" y="354"/><use href="#grove" x="694" y="326"/>
+              <use href="#grove" x="702" y="160"/><use href="#grove" x="148" y="488"/>
+              <use href="#grove" x="822" y="510"/><use href="#grove" x="518" y="58"/>
+              <use href="#pad" x="264" y="420"/><use href="#pad" x="686" y="212"/>
+              <rect width="960" height="640" fill="url(#mesh)" stroke="#355441" stroke-width="4"/>
+              <g id="routes"></g>
+              <g id="drones"></g>
             </g>
+            <g id="flag" stroke="#542b1e" stroke-width="2.5">
+              <path d="M0 0 20-9V-39" fill="none"/>
+              <path d="M20-39H42L36-31 42-23H20Z" fill="#ff9248"/>
+            </g>
+            <circle id="anchor" r="6" fill="#cdff73" stroke="#19332e" stroke-width="2"/>
+            <rect id="box" fill="#c3ff87" fill-opacity=".25" stroke="#19332e" stroke-width="2" stroke-dasharray="5 3"/>
+            <path id="reticle" d="M-14 0H-4M14 0H4M0-14V-4M0 14V4" stroke="#173830" stroke-width="2.5"/>
           </svg>
-        </div>
+          <div class="toolbar">
+            <button id="extend" aria-pressed="false">Add / remove</button>
+            <button id="all">Select all</button>
+            <button id="clear">Clear</button>
+          </div>
+          <p id="status" role="status">Select a drone or drag a box to begin.</p>
+        </section>
         <section class="controls">
-          <h2>Try a gesture</h2>
-          <p>Tap to move the flag. Drag to pan or pinch with two fingers to zoom. A drag cancels the tap.</p>
+          <div class="readout"><h2>Radar</h2><span id="scale">100%</span></div>
+          <div class="panel"><canvas id="radar" tabindex="0" aria-label="Radar. Arrow keys move the flag. Enter centers the camera on it."></canvas></div>
+          <p>Click the radar to look around. Tap or right-click to send the squad. Hold and drag to pan.</p>
           <div class="toolbar">
             <button id="out" aria-label="Zoom out">−</button>
             <button id="in" aria-label="Zoom in">+</button>
+            <button id="turn">Turn</button>
             <button id="reset">Reset view</button>
           </div>
-          <canvas id="radar" tabindex="0" aria-label="Supply route and camera view. Arrow keys move the flag. Enter centers the camera on it."></canvas>
-          <p>Click the radar to recenter. Right-click or tap to order. Hold to pan.</p>
-          <p id="status" role="status">Flag at 240, 150. Focus the map to use the arrow keys and Enter.</p>
+          <button id="restart" class="primary">Restart drill</button>
         </section>
       </div>
-      <p class="explanation"><code>GestureRecognizer</code> separates a tap from a drag and tracks two pointers together. The map applies the reported scale around the midpoint of your fingers.</p>
+      <div class="notes">
+        <section><h2>Map controls</h2>
+          <p>Shift or <b>Add / remove</b> toggles drones. Right-click to order directly. Drag with Space or one finger to pan. Scroll or pinch to zoom. Twist to turn.</p>
+          <p id="shortcuts">Focus the map. Keys 1–6 select drones, A selects all and Esc cancels or clears. Arrows pan, Enter sends the squad to the crosshair and Home resets the view.</p>
+        </section>
+        <section><h2>How it works</h2>
+          <p>Core turns gestures into taps, boxes and orders with <code>BattlefieldInput</code>. The Kit captures pointers and times holds with <code>mountBattlefield</code>. The scene checks hits and moves drones.</p>
+          <p><code>CameraController</code> anchors zoom and eases the turn home. <code>mountMinimap</code> draws the camera outline and routes on the radar.</p>
+        </section>
+      </div>
     </main>
     <script type="module" src="./src/main.ts"></script>
   </body>

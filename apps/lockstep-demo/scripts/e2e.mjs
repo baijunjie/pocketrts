@@ -3,11 +3,10 @@
  * End-to-end check of the lockstep playground in a real Chrome. Not part of `pnpm test`: run
  * `CHROME_PATH=/path/to/chrome pnpm --filter @pocketrts/lockstep-demo e2e`.
  *
- * Starts a Vite dev server on a free port and checks, each from a fresh match: the three players report the same
- * checksums while the ships move; latency keeps them identical; a desynced player is dropped by the host; a frozen
- * player is waited for and then dropped for stalling; a frozen host is replaced by the next player and leaves once
- * thawed; a player cut off leaves while the others carry on. Everything it starts is stopped before it exits.
- * Screenshots go to E2E_OUT (default: a temp directory).
+ * Starts a Vite dev server on a free port and checks what a visitor sees: a client that is cut off, covered by the
+ * computer and brought back; a spoiled return refused and then recovered from a snapshot; a barred return; a new host;
+ * a desync, a short freeze and latency; steering by tap and by keyboard; reset; right-to-left and phone layouts.
+ * Everything it starts is stopped before it exits. Screenshots go to E2E_OUT (default: a temp directory).
  *
  * Environment: CHROME_PATH (required), E2E_OUT, HEADED=1 to watch.
  */
@@ -31,7 +30,7 @@ if (!chromePath) {
 let step = 0;
 const ok = text => console.log(`  ok ${++step} - ${text}`);
 
-const vite = await createViteServer({ root: appDir, configFile: resolve(appDir, 'vite.config.ts'), server: { port: 0, strictPort: false }, logLevel: 'error' });
+const vite = await createViteServer({ root: appDir, configFile: resolve(appDir, 'vite.config.ts'), server: { hmr: false, watch: null, port: 0, strictPort: false }, logLevel: 'error' });
 await vite.listen();
 const url = vite.resolvedUrls.local[0];
 const browser = await chromium.launch({ executablePath: chromePath, headless: !process.env.HEADED });
@@ -44,108 +43,123 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(url);
 
-  const player = i => page.locator('.player').nth(i);
-  const textOf = (i, sel) => player(i).locator(sel).innerText();
+  const client = i => page.locator('.client').nth(i);
+  const fact = (i, term) => client(i).locator('dl div', { hasText: term }).locator('dd').innerText();
+  const summary = () => page.locator('#summary').innerText();
+  const pick = i => client(i).locator('input').check();
+  const main = label => page.getByRole('button', { name: label, exact: true }).click();
+  const log = text => page.locator('#log li', { hasText: text }).first().waitFor();
   /** Poll until `cond` holds, or fail with `what`. */
   async function until(cond, what) {
     const deadline = Date.now() + TIMEOUT;
     while (Date.now() < deadline) {
       if (await cond()) return;
-      await page.waitForTimeout(100);
+      await page.waitForTimeout(50);
     }
-    throw new Error(`timed out: ${what}`);
+    throw new Error(`timed out: ${what}; ${await summary()}`);
   }
-  const isOut = async i => (await player(i).getAttribute('class')).includes('out');
-  const isHost = async i => (await player(i).locator('.badge.host').count()) > 0;
-  /** Every listed player shows the same last reported checksum (at the same turn). */
-  async function sameChecks(ids) {
-    await until(async () => {
-      const seen = await Promise.all(ids.map(i => textOf(i, '.last-check')));
-      return seen[0] !== '—' && seen.every(t => t === seen[0]);
-    }, `players ${ids.join(', ')} report the same checksum`);
-    return textOf(ids[0], '.last-check');
+  const seat = (i, who) => until(async () => (await fact(i, 'Seat')) === who, `seat ${i} belongs to ${who}`);
+  const stage = (i, text) => until(async () => (await fact(i, 'Client')) === text, `client ${i} is ${text}`);
+  async function reset() {
+    await page.click('#reset');
+    await until(async () => (await fact(1, 'Checksum')).includes('matches'), 'a fresh match compares checksums');
   }
-  async function restart() {
-    await page.click('#restart');
-    await until(async () => (await textOf(0, '.status')).startsWith('Phase: running'), 'the match runs');
+  async function cutOff(i) {
+    await pick(i);
+    await main('Cut the network');
+    await stage(i, 'Offline');
+    await seat(i, 'Computer');
   }
 
-  await until(async () => (await textOf(0, '.status')).startsWith('Phase: running'), 'the match runs');
+  await until(async () => (await fact(1, 'Checksum')).includes('matches') && (await fact(2, 'Checksum')).includes('matches'), 'checksums match');
+  ok('three clients play and their checksums match the host');
+
+  // Slow motion leaves time to see each state
+  await cutOff(2);
+  ok('a client cut off goes offline and the computer takes its seat');
+  await page.screenshot({ path: join(outDir, 'covered.png') });
+  await page.check('#slow');
+  await main('Reconnect');
+  await until(async () => (await summary()).includes('is connected, but the computer still controls the seat'), 'connected without control');
+  if ((await fact(2, 'Seat')) !== 'Computer') throw new Error('the seat was returned before verification');
+  await page.screenshot({ path: join(outDir, 'connected.png') });
+  ok('reconnected, it is shown as connected while the computer still has the seat');
+  await page.uncheck('#slow');
+  await seat(2, 'Player');
+  await log('the checksum of Client C matches');
+  await log('Client C is verified');
+  if ((await page.locator('#steps .done').count()) !== 6) throw new Error('not every step is done');
+  ok('after its checksum matched the player is in control again');
+
+  await cutOff(2);
+  await page.click('#corrupt');
+  await main('Reconnect');
+  await until(async () => (await summary()).startsWith('Not returned: its checksum differs'), 'the spoiled return is refused');
+  if ((await fact(2, 'Seat')) !== 'Computer') throw new Error('a diverged client got its seat');
+  await page.screenshot({ path: join(outDir, 'refused.png') });
+  await main('Reconnect');
+  await log('a full snapshot');
+  await seat(2, 'Player');
+  ok('a diverged world is refused, and the next attempt recovers from a snapshot');
+
+  await cutOff(1);
+  await page.uncheck('#allowed');
+  await main('Reconnect');
+  await until(async () => (await summary()).includes('the host does not admit it'), 'the barred return is refused');
+  if ((await fact(1, 'Seat')) !== 'Computer') throw new Error('a barred client got its seat');
+  await page.check('#allowed');
+  await main('Reconnect');
+  await seat(1, 'Player');
+  ok('a barred client stays out until it is allowed back');
+
+  await cutOff(0);
+  await client(1).locator('.host').waitFor({ state: 'visible' });
+  await main('Reconnect');
+  await seat(0, 'Player');
+  if (!(await client(1).locator('.host').isVisible())) throw new Error('Client B should still host');
+  ok('a lost host is replaced and comes back as a guest');
+
+  await reset();
+  await pick(2);
+  await page.click('#corrupt');
+  await stage(2, 'Offline');
+  await log('does not match');
+  ok('a client that diverges during play is dropped');
+
+  await reset();
+  await pick(1);
+  await page.selectOption('#latency', '300');
+  await main('Freeze');
+  await page.waitForTimeout(1500);
+  await main('Unfreeze');
   await page.waitForTimeout(3000);
-  ok(`three players report the same checksum while ships move (${await sameChecks([0, 1, 2])})`);
-  await page.screenshot({ path: join(outDir, 'running.png') });
+  await stage(1, 'Playing');
+  ok('a slow client that freezes briefly catches up');
 
-  await player(1).locator('select').selectOption('300');
-  await player(0).locator('canvas').click({ position: { x: 40, y: 40 } });
-  await page.waitForTimeout(3000);
-  ok(`with +300 ms on P1 the checksums still agree (${await sameChecks([0, 1, 2])})`);
-  await player(1).locator('select').selectOption('800');
-  await page.waitForTimeout(3000);
-  await player(1).locator('select').selectOption('0');
-  await page.waitForTimeout(8000);
-  if (await isOut(1)) throw new Error(`P1 dropped after lowering its latency: ${await textOf(1, '.status')}`);
-  ok(`lowering the latency again keeps every message in order (${await sameChecks([0, 1, 2])})`);
+  await reset();
+  await page.uncheck('#autopilot');
+  const pixels = i => client(i).locator('canvas').evaluate(c => c.toDataURL());
+  await page.waitForTimeout(3500);
+  const before = await pixels(0);
+  await client(0).locator('.field').click({ position: { x: 20, y: 20 } });
+  await until(async () => (await pixels(0)) !== before, 'a tap steers the ship');
+  await page.waitForTimeout(3500);
+  const tapped = await pixels(0);
+  await client(0).locator('.field').focus();
+  await page.keyboard.press('ArrowRight');
+  await until(async () => (await pixels(0)) !== tapped, 'an arrow key steers the ship');
+  await page.locator('.client input').nth(0).focus();
+  await page.keyboard.press('ArrowRight');
+  if ((await page.locator('#target').innerText()) !== 'Client B') throw new Error('arrow keys should choose the next client');
+  ok('ships and the client choice work by tap and by keyboard');
 
-  await restart();
-  // With latency: the verdict must still arrive although the host closes the link right after sending it
-  await player(2).locator('select').selectOption('300');
-  await page.waitForTimeout(1000);
-  await player(2).getByRole('button', { name: 'Desync' }).click();
-  await until(() => isOut(2), 'P2 is dropped for desync');
-  if (!(await textOf(2, '.status')).includes('out of sync')) throw new Error(`P2 status: ${await textOf(2, '.status')}`);
-  await page.waitForTimeout(1500);
-  ok(`a desynced player is dropped by the host; the others still agree (${await sameChecks([0, 1])})`);
-
-  await restart();
-  await player(2).getByRole('button', { name: 'Freeze' }).click();
-  await until(async () => (await textOf(0, '.status')).includes('waiting for P2'), 'the host waits for P2');
-  ok('the host halts and shows it is waiting for the frozen player');
-  await page.screenshot({ path: join(outDir, 'waiting.png') });
-  await until(async () => {
-    const s = await textOf(0, '.status');
-    return s.startsWith('Phase: running') && s.includes('sees P0, P1');
-  }, 'the host drops P2 and resumes');
-  ok('the frozen player is dropped for stalling and the match resumes without it');
-  // Thawed, it handles what arrived meanwhile, the host's verdict included
-  await player(2).getByRole('button', { name: 'Unfreeze' }).click();
-  await until(() => isOut(2), 'P2 learns it was dropped');
-  if (!(await textOf(2, '.status')).includes('held everyone up')) throw new Error(`P2 status: ${await textOf(2, '.status')}`);
-  ok('once thawed, the dropped player learns why');
-
-  await restart();
-  await player(1).getByRole('button', { name: 'Freeze' }).click();
-  await page.waitForTimeout(1500);
-  await player(1).getByRole('button', { name: 'Unfreeze' }).click();
-  await page.waitForTimeout(2000);
-  if (await isOut(1)) throw new Error('P1 was dropped after a short freeze');
-  ok(`a short freeze is caught up without a drop (${await sameChecks([0, 1, 2])})`);
-
-  await restart();
-  await player(0).getByRole('button', { name: 'Freeze' }).click();
-  await until(async () => (await isHost(1)) && (await textOf(2, '.status')).includes('sees P1, P2'), 'P1 takes over');
-  await page.waitForTimeout(1500);
-  ok(`a frozen host is replaced by the next player (${await sameChecks([1, 2])})`);
-  // Thawed, the old host leaves instead of playing on alone next to the new one
-  await player(0).getByRole('button', { name: 'Unfreeze' }).click();
-  await until(() => isOut(0), 'P0 leaves after thawing');
-  if (!(await textOf(0, '.status')).includes('froze for so long')) throw new Error(`P0 status: ${await textOf(0, '.status')}`);
-  await page.waitForTimeout(1500);
-  if (!(await isHost(1)) || (await isOut(1)) || (await isOut(2))) throw new Error('P1 and P2 should carry on with P1 as host');
-  ok(`once thawed, the replaced host leaves as frozen; the others carry on (${await sameChecks([1, 2])})`);
-
-  await restart();
-  await player(2).getByRole('button', { name: 'Cut off' }).click();
-  await until(() => isOut(2), 'P2 leaves');
-  await until(async () => (await textOf(0, '.status')).includes('sees P0, P1'), 'P0 carries on with P1');
-  await page.waitForTimeout(1500);
-  ok(`a player cut off leaves; the others carry on (${await sameChecks([0, 1])})`);
-  await page.screenshot({ path: join(outDir, 'cut-off.png') });
-
-  await page.setViewportSize({ width: 390, height: 900 });
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-  if (overflow) throw new Error('the page scrolls sideways at phone width');
-  await page.screenshot({ path: join(outDir, 'phone.png'), fullPage: true });
-  ok('no sideways scrolling at phone width');
+  for (const [dir, width] of [['rtl', 1280], ['ltr', 390], ['rtl', 320]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(d => { document.documentElement.dir = d; }, dir);
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error(`the page scrolls sideways at ${width} ${dir}`);
+    await page.screenshot({ path: join(outDir, `${dir}-${width}.png`), fullPage: true });
+  }
+  ok('no sideways scrolling on phones or right to left');
 
   if (errors.length) throw new Error(`page errors: ${errors.join('; ')}`);
   console.log(`all ${step} checks passed; screenshots in ${outDir}`);

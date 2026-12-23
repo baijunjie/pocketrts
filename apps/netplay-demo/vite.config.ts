@@ -5,11 +5,14 @@
  *   `packages/net` needs no build first.
  * - Build version: a production build fills `VITE_BUILD_VERSION` with a hash of everything that ends up in the
  *   bundle (this app's `src/`, the sources of `packages/net` and the lockfile).
- *   Identical code gives the same version, any change gives another one, and only identical versions share a room. An explicit `VITE_BUILD_VERSION` wins; the dev server uses `dev`.
+ *   Identical code gives the same version, any change gives another one, and only identical versions share a room.
+ *   The simulated network never meets other pages, so the signaling core it bundles is left out. An explicit
+ *   `VITE_BUILD_VERSION` wins; the dev server uses `dev`.
  */
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defaultClientConditions, defineConfig } from 'vite';
 import brand from '../brand.json' with { type: 'json' };
 
@@ -36,7 +39,7 @@ export default defineConfig(({ command }) => {
   }
   return {
     define,
-    build: { rollupOptions: { input: ['index.html', 'client.html'] } },
+    build: { rollupOptions: { input: ['index.html', 'client.html'].map(path => fileURLToPath(new URL(path, import.meta.url))) } },
     resolve: { conditions: ['@pocketrts/source', ...defaultClientConditions] },
     server: { port: 5180 },
     preview: { port: 5180 },

@@ -12,7 +12,7 @@
 
 ## What stays in the game
 
-The game provides the models, maps game states to clips and chooses how to measure clip phase (elapsed seconds, distance walked over a stride or a simulation timer). It culls units before adding them, sets level-of-detail thresholds, applies fog, chooses which objects to outline and supplies effect assets and animation. For the shell material and effect pool, see `docs/product/rendering-scene.md` "Outline shells" and "Effect lifetime".
+The game provides the models, maps game states to clips and chooses how to measure clip phase (elapsed seconds, distance walked over a stride or a simulation timer). It can cull and pick units directly or delegate both to the Kit described in `docs/product/rendering-scene.md` "Scene lifecycle and picking". The game sets level-of-detail thresholds, applies fog, chooses which objects to outline and supplies effect assets and animation. For the shell material and effect pool, see `docs/product/rendering-scene.md` "Outline shells" and "Effect lifetime".
 
 ## Model space and placement
 
@@ -178,3 +178,5 @@ Scenes that need different looks (a battlefield under fog, an offscreen portrait
 ## Demo checks
 
 The demo (`apps/three-demo`, served on the homepage at `/demos/three/`) reads rendered pixels back on the GPU it runs on, on load and on demand, and `window.threeDemoChecks()` returns the results for automated runs. The checks: an attack's frames differ, the same row draws identically and a full fade back to the start matches the start (for a rigid model and a two-bone skinned one); two instances keep their own team colors; a batch grown after its first draw (capacity 16 to 2048) draws all 1200 units; coarser levels cover fewer pixels; and the battlefield's frame stays pixel-identical after portraits of its model are drawn by the same renderer and after another batch of its model is drawn and disposed, while the portrait is unaffected by the battlefield's fog. The check that the battlefield and portrait stay apart is skipped when the battlefield has no units.
+
+A lifecycle check runs twice with a static prop and a pickable unit. It checks that an empty unit frame loses the pick, that both objects contribute pixels and that disposal restores the empty image and the baseline geometry and texture counts. While the scene is cleared, `window.threeDemoChecks()` returns an empty array.

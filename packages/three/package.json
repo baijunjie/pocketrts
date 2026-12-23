@@ -17,6 +17,8 @@
   "typesVersions": {
     "*": {
       "scene": ["./dist/scene.d.ts"],
+      "scene/core": ["./dist/scene.d.ts"],
+      "scene/kit": ["./dist/sceneKit.d.ts"],
       "quality": ["./dist/quality.d.ts"]
     }
   },
@@ -35,6 +37,16 @@
       "@pocketrts/source": "./src/scene.ts",
       "types": "./dist/scene.d.ts",
       "import": "./dist/scene.js"
+    },
+    "./scene/core": {
+      "@pocketrts/source": "./src/scene.ts",
+      "types": "./dist/scene.d.ts",
+      "import": "./dist/scene.js"
+    },
+    "./scene/kit": {
+      "@pocketrts/source": "./src/sceneKit.ts",
+      "types": "./dist/sceneKit.d.ts",
+      "import": "./dist/sceneKit.js"
     },
     "./package.json": "./package.json"
   },

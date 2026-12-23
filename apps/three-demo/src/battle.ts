@@ -3,7 +3,9 @@
  * army of spearmen and serpents walking in circles, stopping to attack and to rest. The fog lives in this scene's own
  * uniforms and its own material hooks; the portrait scene knows nothing of it.
  */
-import { type BakedModel, ClipTransitions, type UnitDraw, UnitLodBatches, clipRow, lodLevel, loopPhase, screenHeight } from '@pocketrts/three';
+import { type BakedModel, ClipTransitions, type UnitDraw, type UnitLodBatches, clipRow, loopPhase } from '@pocketrts/three';
+import { SceneKit } from '@pocketrts/three/scene/kit';
+import { forest } from './scenery.js';
 import * as THREE from 'three';
 import type { ClipName } from './models.js';
 
@@ -14,7 +16,7 @@ const FIELD = 60;
 const BLEND = 0.2;
 
 /** This scene's fog uniforms, shared by its own materials only */
-const fog = { uVisionCenter: { value: new THREE.Vector2(0, 0) }, uVisionRadius: { value: 16 }, uFogOn: { value: 1 } };
+const fog = { uVisionCenter: { value: new THREE.Vector2(0, 0) }, uVisionRadius: { value: 20 }, uFogOn: { value: 1 } };
 
 const FOG_FRAGMENT = /* glsl */ `
 uniform vec2 uVisionCenter;
@@ -23,7 +25,7 @@ uniform float uFogOn;
 varying vec3 vFogPos;
 float fogShade(){
   float d = length(vFogPos.xz - uVisionCenter);
-  return mix(1.0, mix(1.0, 0.42, smoothstep(uVisionRadius - 2.0, uVisionRadius + 2.0, d)), uFogOn);
+  return mix(1.0, mix(1.0, 0.56, smoothstep(uVisionRadius - 2.0, uVisionRadius + 2.0, d)), uFogOn);
 }
 `;
 
@@ -32,31 +34,42 @@ export function setFog(on: boolean): void {
   fog.uFogOn.value = on ? 1 : 0;
 }
 
-/**
- * Adds the fog to a material through its own onBeforeCompile; for unit materials (`unit`) it also tints units by
- * their level of detail when `vUnitCustom.x` is set (1 + level), to show the switching.
- */
-function fogged<M extends THREE.Material>(m: M, unit: boolean): M {
+const GROUND = /* glsl */ `
+vec2 p = vFogPos.xz;
+float grass = sin(p.y * 1.7 + sin(p.x)) * sin(p.x * 2.6) + cos(p.x * 0.5 + p.y * 0.8);
+float path = 1.0 - smoothstep(1.5, 2.7, abs(p.y * 0.58 + p.x - 3.0 * sin(p.y * 0.23)) + grass * 0.2);
+gl_FragColor.rgb *= 1.0 + grass * 0.036;
+gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(1.36, 1.02, 0.97), path);
+`;
+
+function fogged(m: THREE.MeshLambertMaterial, level?: number): THREE.MeshLambertMaterial {
+  const tint = ['0.2, 0.95, 1.0', '1.0, 0.82, 0.08', '0.98, 0.32, 0.84'][level ?? 0];
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, fog);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFogPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvFogPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FOG_FRAGMENT}${unit ? 'varying vec4 vUnitCustom;' : ''}`)
+      .replace('#include <common>', `#include <common>\n${FOG_FRAGMENT}${level !== undefined ? 'varying vec4 vUnitCustom;' : ''}`)
       .replace('#include <dithering_fragment>', `#include <dithering_fragment>
-${unit ? `if (vUnitCustom.x > 1.5) gl_FragColor.rgb = mix(gl_FragColor.rgb, vUnitCustom.x > 2.5 ? vec3(0.9, 0.2, 0.9) : vec3(0.95, 0.85, 0.2), 0.55);` : ''}
-gl_FragColor.rgb *= fogShade();`);
+${level === undefined ? GROUND : `if (vUnitCustom.x > 0.5) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${tint}), 0.78);`}
+gl_FragColor.rgb *= fogShade();
+${level === undefined ? '' : 'if (vUnitCustom.y > 0.5) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 1.0, 0.64), 0.8);'}`);
   };
-  m.customProgramCacheKey = () => `demo-fog:${unit}`;
+  m.customProgramCacheKey = () => `demo-fog:${level}`;
   return m;
+}
+
+interface Unit {
+  cx: number; cz: number; r: number; w: number; off: number; team: number;
+  label: string;
+  level?: number;
 }
 
 interface Army {
   model: BakedModel;
   lods: UnitLodBatches;
-  /** Per unit: circle center x, z, radius, angular speed, phase offset, team, level last frame */
-  units: { cx: number; cz: number; r: number; w: number; off: number; team: number; level: number }[];
+  units: Unit[];
   transitions: ClipTransitions;
 }
 
@@ -66,28 +79,59 @@ export class Battle {
   readonly armies: Army[];
   /** Units per level of detail drawn in the last frame */
   readonly perLevel = [0, 0, 0];
+  readonly kit = new SceneKit<Unit>();
+  private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
+  private readonly trees = forest();
+  readonly props = this.kit.addStatic(this.trees.items);
+  private readonly ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(FIELD * 3, FIELD * 3).rotateX(-Math.PI / 2),
+    fogged(new THREE.MeshLambertMaterial({ color: 0x88a66b })),
+  );
+  private readonly marker = new THREE.Mesh(
+    new THREE.RingGeometry(0.95, 1.13, 48).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xfff39b, depthTest: false, transparent: true }),
+  );
+  selected?: Unit;
+  central?: Unit;
   showLevels = false;
+  level?: number;
+  angle = 0;
+  distance = 0.21;
   private rand = 1;
   private readonly draw: UnitDraw = { x: 0, y: 0, z: 0, yaw: 0, row: 0, tint: TEAMS[0], custom: [0, 0, 0, 0] };
 
   constructor(models: BakedModel[]) {
     this.scene.background = new THREE.Color(0x9fb6a6);
     this.scene.add(new THREE.HemisphereLight(0xf2f6ff, 0x5a6a48, 1.6));
-    const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
+    const sun = this.sun;
     sun.position.set(-20, 40, 15);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 120 });
     this.scene.add(sun);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(FIELD + 10, FIELD + 10).rotateX(-Math.PI / 2), fogged(new THREE.MeshLambertMaterial({ color: 0x7c9a5c }), false));
-    ground.receiveShadow = true;
-    this.scene.add(ground);
-    this.armies = models.map(model => {
-      const lods = new UnitLodBatches(model, () => fogged(new THREE.MeshLambertMaterial(), true), { capacity: 16 });
-      this.scene.add(lods.group);
+    this.ground.receiveShadow = true;
+    for (const mesh of this.props.children) mesh.castShadow = true;
+    this.marker.visible = false;
+    this.scene.add(this.ground, this.kit.group, this.marker);
+    this.armies = models.map((model, i) => {
+      const lods = this.kit.addModel(model, level => fogged(new THREE.MeshLambertMaterial(), level), {
+        radius: i === 0 ? 2.4 : 1.7, pickRadius: i === 0 ? 0.79 : 1, thresholdsPx: LOD_PX, capacity: 16,
+      });
       return { model, lods, units: [], transitions: new ClipTransitions() };
     });
-    this.zoom(0.5);
+    this.view(this.distance, this.angle);
+  }
+
+  dispose(): void {
+    this.selected = undefined;
+    this.kit.dispose();
+    this.trees.dispose();
+    this.sun.dispose();
+    this.ground.geometry.dispose();
+    this.ground.material.dispose();
+    this.marker.geometry.dispose();
+    this.marker.material.dispose();
+    this.scene.clear();
   }
 
   private random(): number {
@@ -98,23 +142,28 @@ export class Battle {
   /** Sets how many units each army has; new units start without a transition. */
   populate(counts: number[]): void {
     this.armies.forEach((a, k) => {
-      while (a.units.length > counts[k]) a.units.pop();
+      while (a.units.length > counts[k]) {
+        if (a.units.pop() === this.selected) this.selected = undefined;
+      }
       while (a.units.length < counts[k]) {
         const i = a.units.length;
         a.transitions.reset(i);
         a.units.push({
           cx: (this.random() - 0.5) * FIELD * 0.8, cz: (this.random() - 0.5) * FIELD * 0.8,
           r: 1.5 + this.random() * 5, w: (this.random() < 0.5 ? -1 : 1) * (0.15 + this.random() * 0.25),
-          off: this.random() * 40, team: i % TEAMS.length, level: 0,
+          off: this.random() * 40, team: i % TEAMS.length,
+          label: `${k === 0 ? 'Spearman' : 'Serpent'} #${i + 1}`,
         });
       }
     });
   }
 
   /** 0 = close, 1 = far */
-  zoom(z: number): void {
-    const d = 12 + z * 70;
-    this.camera.position.set(0, d * 0.8, d * 0.62);
+  view(distance: number, angle: number): void {
+    this.distance = distance;
+    this.angle = angle;
+    const d = 12 + distance * 70;
+    this.camera.position.set(d * 0.72 * Math.sin(angle), d * 0.7, d * 0.72 * Math.cos(angle));
     this.camera.lookAt(0, 0, 0);
     this.camera.updateMatrixWorld();
   }
@@ -124,10 +173,13 @@ export class Battle {
    * clip changes fade through ClipTransitions.
    */
   update(t: number, viewportPx: number): void {
+    this.kit.begin(this.camera, viewportPx);
+    this.central = undefined;
+    let closest = Infinity;
     this.perLevel.fill(0);
+    this.marker.visible = false;
     const d = this.draw;
     for (const a of this.armies) {
-      a.lods.begin();
       const clips = a.model.clips as Record<ClipName, (typeof a.model.clips)[string]>;
       a.units.forEach((u, i) => {
         const local = (t + u.off) % 9.4;
@@ -144,13 +196,23 @@ export class Battle {
         d.prevRow = a.transitions.prevRow;
         d.blend = a.transitions.weight;
         d.tint = TEAMS[u.team];
-        u.level = lodLevel(screenHeight(this.camera, viewportPx, d.x, d.y, d.z, a.model.height), u.level, LOD_PX);
-        const level = Math.min(u.level, a.model.levels - 1);
-        (d.custom as number[])[0] = this.showLevels ? 1 + level : 0;
-        a.lods.at(level).add(d);
-        this.perLevel[level]++;
+        (d.custom as number[])[0] = this.showLevels ? 1 : 0;
+        (d.custom as number[])[1] = this.selected === u ? 1 : 0;
+        u.level = this.kit.add(u, a.model, d, this.level);
+        if (u.level === undefined) return;
+        this.perLevel[u.level]++;
+        const distance = d.x * d.x + d.z * d.z;
+        if (distance < closest) {
+          this.central = u;
+          closest = distance;
+        }
+        if (this.selected === u) {
+          this.marker.visible = true;
+          this.marker.position.set(d.x, 0.05, d.z);
+          this.marker.scale.setScalar(Math.max(1, this.distance * 1.8));
+        }
       });
-      a.lods.end();
     }
+    this.kit.end();
   }
 }

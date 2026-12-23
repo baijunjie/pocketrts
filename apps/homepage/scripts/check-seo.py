@@ -69,7 +69,10 @@ netplay_url = ORIGIN + "/demos/netplay/"
 playground = Page(asset(netplay_url) / "index.html")
 frames = playground.select("iframe")
 assert len(frames) == 2
-assert {urljoin(netplay_url, frame["src"]) for frame in frames} == {
+assert playground.select("section", id="simulated")
+assert playground.select("a", href="#webrtc")
+assert all("src" not in frame for frame in frames)
+assert {urljoin(netplay_url, frame["data-src"]) for frame in frames} == {
     netplay_url + "client.html?player=A", netplay_url + "client.html?player=B"}
 client = Page(asset(netplay_url + "client.html"))
 client_script, = client.select("script", type="module")
@@ -145,7 +148,13 @@ for code, canonical in urls.items():
     assert not package_page.select("iframe")
     hints = re.findall(r'<p[^>]*class="demo-hint"[^>]*>(.*?)</p>', (asset(package_url) / "index.html").read_text())
     assert len(hints) == sum(bool(pkg["hint"]) for pkg in PACKAGES) and all(unescape(h) in package_md for h in hints)
+    examples = REPOSITORY + "/blob/main/docs/rts-integration.md"
+    assert package_page.select("a", href=examples) and examples in package_md
     for pkg in PACKAGES:
+        assert package_page.select("a", href=pkg["source"]) and pkg["source"] in package_md
+        for level in pkg["levels"]:
+            path = level["path"]
+            assert path in package_page.chunks and f"`{path}`" in package_md, (code, path)
         npm = "https://www.npmjs.com/package/@pocketrts/" + pkg["id"]
         assert package_page.select("a", href=npm) and npm in package_md
         assert len(package_page.select("a", href=f"/demos/{pkg['demo']}/", target="_blank")) == 1

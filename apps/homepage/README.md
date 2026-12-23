@@ -29,7 +29,7 @@ Each public package has its own demo under `apps/*-demo`. To work on one demo wi
 
 [`apps/homepage/scripts/catalog.ts`](scripts/catalog.ts) matches public `packages/*` manifests to direct dependencies in the demo manifests. It prefers a matching directory name and can infer a different name from a single public dependency, as with [`apps/netplay-demo`](../netplay-demo) and `@pocketrts/net`. Missing, duplicate or ambiguous matches stop the build.
 
-The site supplies the `<id>Description` message in every locale and the icon in [`apps/homepage/app/pages/packages.vue`](app/pages/packages.vue). The catalog generates each public package’s npm link from its manifest name and adds hints for the two network demos.
+The site supplies the `<id>Description` message in every locale and the icon in [`apps/homepage/app/pages/packages.vue`](app/pages/packages.vue). The catalog generates each public package’s npm link from its manifest name and pairs each Kit export with the corresponding Core export. The HTML and Markdown catalogs share those paths, localized labels and trial hints for the input, three, lockstep and netplay demos.
 
 ### Browser checks
 
@@ -57,7 +57,7 @@ Shell variables override the file for a single build. When switching to a differ
 | `shared/locales.ts` | The single list of supported languages and their URL helpers; language selection, the pre-rendered routes and the sitemap all derive from it |
 | `shared/site.ts` | Site identity (brand, origin, operator), game-site root URLs in `site.gameSites`, brand formatting helpers, and the ordered vision principles and FAQ items shared by the page, SEO data, and agent documents |
 | `shared/game-card.ts` | Validates game-card resources and resolves links and media URLs against the game-site root |
-| `shared/packages.ts` | Defines the `PackageEntry` type and base URLs for the repository and npm. |
+| `shared/packages.ts` | Defines the `PackageEntry` type and the shared links for the repository, integration examples and npm. |
 | `i18n/locales/<code>.ts` | One translation object per language (navigation, accessibility labels, search and sharing metadata, page copy); `en.ts` defines the full set of keys |
 | `modules/agent-documents.ts` | Nuxt module that builds the Markdown pages, `llms.txt`, `llms-full*.txt` and `sitemap.md` from the translations and shared site and package data, and publishes them as static assets |
 | `nuxt.config.ts` | Modules (`@nuxtjs/i18n`; `@nuxtjs/robots` for the crawler policy in `/robots.txt`; `@nuxtjs/sitemap` for the XML sitemap), the static prerender route list, the Nitro mounts for staged demos, the public runtime config (`packages`, `packageDemos`; `analyticsEnabled`, true only when `NUXT_PUBLIC_GTAG_ID` is set, otherwise the consent UI is hidden; `analyticsCookieDomain`), the hook that derives `404.html` from the pre-rendered `/404/` page, and the `nitro:build:public-assets` hook that writes redirect pages for the legacy `/pt-BR/` URLs and copies the Portuguese Markdown, `llms-full` and share-card files under their `pt-BR` names |
@@ -65,7 +65,7 @@ Shell variables override the file for a single build. When switching to a differ
 | `scripts/catalog.ts` | Matches packages with demos and pairs Kit exports with their Core paths and translation keys for the HTML and Markdown catalogs. |
 | `scripts/build-demos.mjs` | Builds each discovered Vite app into `.demo-build/<demo>/` before `dev`, `generate` and `build`, then writes `.demo-build/catalog.json` for the release check. Nitro serves each build at `/demos/<demo>/`. |
 | `scripts/catalog.test.mjs` | Checks demo discovery and Core and Kit pairs against temporary manifests and the workspace exports. |
-| `scripts/check-demos.mjs` | Checks demo layout and interactions in Chromium against individual dev servers or a running site preview. |
+| `scripts/check-demos.mjs` | Exercises all ten demos in Chromium, including touch gestures on the flight map. Preview checks also open the demos from the package cards, verify import paths and reload each deep link. |
 | `scripts/check-seo.py` | Checks `.output/public/` against the locales and `.demo-build/catalog.json` and verifies that every public package has a distinct demo that depends on it. |
 | `scripts/generate-share-cards.mjs` | Renders the per-language share cards into `public/` with a local Chromium and the wordmark from `shared/site.ts` |
 | `scripts/preview.py` | Serves `.output/public/` locally, answering misses with `404.html`. It reads `apps/brand.json` for the startup message |

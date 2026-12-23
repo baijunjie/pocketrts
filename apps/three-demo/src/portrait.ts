@@ -21,6 +21,12 @@ export class PortraitStudio {
     this.pixels = new Uint8Array(size * size * 4);
   }
 
+  dispose(): void {
+    for (const batch of this.batches.values()) batch.dispose();
+    this.batches.clear();
+    this.target.dispose();
+  }
+
   /** Renders the model in its idle pose and returns the RGBA pixels, top row first. */
   shoot(model: BakedModel, tint: THREE.Color): Uint8Array {
     let batch = this.batches.get(model);

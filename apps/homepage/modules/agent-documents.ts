@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { addTemplate, defineNuxtModule } from 'nuxt/kit'
 import { defaultLocale, homePath, locales, markdownPath } from '../shared/locales'
 import { formatSiteName, principles, questions, site } from '../shared/site'
+import { examples } from '../shared/packages'
 import { packages } from '../scripts/catalog'
 import english from '../i18n/locales/en'
 
@@ -50,6 +51,7 @@ export default defineNuxtModule({
       const demos = nuxt.options.runtimeConfig.public.packageDemos as string[]
       const packageBody = [
         '# ' + copy.packagesTitle, 'Canonical: ' + packageUrl, copy.packagesIntro,
+        `[${copy.integrationExamples}](${examples})`,
         ...packages.flatMap(pkg => {
           const description = copy[pkg.description as keyof Copy]
           const hint = pkg.hint ? copy[pkg.hint as keyof Copy] : ''

@@ -1,31 +1,44 @@
 # @pocketrts/netplay-demo
 
-Minimal browser demo of the Pocket RTS netplay layer (private workspace package, plain TypeScript with Vite, no framework). Use it as the reference for wiring a new game onto [`@pocketrts/net`](../../packages/net). The lockstep simulation of [`@pocketrts/lockstep`](../../packages/lockstep) has its own demo, [`apps/lockstep-demo`](../lockstep-demo).
+Browser demo of the Pocket RTS netplay layer (private workspace package, plain TypeScript with Vite, no framework). Use it as the reference for wiring a new game onto [`@pocketrts/net`](../../packages/net). The lockstep simulation of [`@pocketrts/lockstep`](../../packages/lockstep) has its own demo, [`apps/lockstep-demo`](../lockstep-demo).
 
-What it shows:
+The page has two views:
 
-- Hosting a room (optional password, the room sizes the service allows for the game; until it tells, the page offers 2, 3, 4, 6 or 8), the list of rooms on the same network, joining by room code or from the list.
-- The member list with the host marked; the host migrates when the host leaves or the host's page closes.
-- Chat over a `channels()` sub-channel with `ChatGate` from `@pocketrts/net/lobby/core`.
-- The host changes the title and members toggle readiness through `connectLobby` from `@pocketrts/net/lobby/kit`.
-- The demo's own English text for every reason code, including a system chat line when the host's room cannot be listed (`onRegisterFailed`).
+- **Simulated network** (default, `#simulated`): three clients on one page, with no service and no connection outside it. Rooms, elections, private tickets and checks are the real package code on the signaling core of [`apps/signal`](../signal); only the sockets and direct links are simulated.
+- **Real WebRTC** (`#webrtc`): two clients in iframes that connect through a signaling service. The frames load only when this view is opened.
+
+## Try the simulated network
+
+1. Pick a client, send a message, press **Ready** on a panel, or let the host leave the room to see the next client take over.
+2. Press **Get ready and start**. **Advance** moves a client's own piece.
+3. Press **Cut the network**. The computer plays the seat.
+4. Press **Reconnect**. The client returns with its private ticket and gets control only after the host has compared its checksum. With **Rebuild its game wrongly**, or without **May return to its seat**, it is connected but refused.
+5. Cut off the host to see an election. The signaling service names a new host only when the old lease ends, after up to about 15 seconds.
+
+The real clients also show hosting with a password, the room list, room sizes offered by the service, chat through `ChatGate`, a shared title and ready flags through `connectLobby`, host migration, and the demo's own English text for every reason code.
 
 ## Run
 
-From the repository root, after `pnpm install`, in two terminals:
+From the repository root, after `pnpm install`:
 
 ```sh
-pnpm --filter @pocketrts/signal dev          # signaling service, ws://localhost:8787/<game>, game "demo" registered
 pnpm --filter @pocketrts/netplay-demo dev    # page, http://localhost:5180
 ```
 
-Open `http://localhost:5180/` in one tab. Create a room in Player A and enter its code in Player B; press **Leave** in Player A to see the host move to Player B. To play across windows or devices, use **Open a single client** or go directly to `/client.html` on each device. For LAN access, start Vite with `pnpm --filter @pocketrts/netplay-demo dev --host 0.0.0.0` and use the computer’s LAN address in the URL. By default each client connects to port 8787 on that host.
+The real clients also need the signaling service, in a second terminal:
+
+```sh
+pnpm --filter @pocketrts/signal dev          # ws://localhost:8787/<game>, game "demo" registered
+```
+
+Then open `http://localhost:5180/#webrtc`. Create a room in Player A and enter its code in Player B; press **Leave** in Player A to see the host move to Player B. To play across windows or devices, use **open a single client** or go directly to `/client.html` on each device. For LAN access, start Vite with `pnpm --filter @pocketrts/netplay-demo dev --host 0.0.0.0` and use the computer’s LAN address in the URL. By default each client connects to port 8787 on that host.
 
 Other commands:
 
 ```sh
 pnpm --filter @pocketrts/netplay-demo build      # typecheck + production build into dist/
 pnpm --filter @pocketrts/netplay-demo typecheck
+pnpm --filter @pocketrts/netplay-demo test
 CHROME_PATH=/path/to/chrome pnpm --filter @pocketrts/netplay-demo e2e
 ```
 
@@ -44,18 +57,23 @@ The default game id `demo` is registered by default on the Node signaling servic
 
 | Path | Role |
 |------|------|
-| `index.html` | Playground entry point with one iframe per player and a link to the standalone client |
-| `src/playground.ts`, `src/playground.css` | Fit each iframe to its client content and lay out the panels side by side on wide screens or stacked on narrow screens |
+| `index.html` | Playground entry point with both views and a link to the standalone client |
+| `src/memoryNetwork.ts` | The simulated sockets and direct links, with latency and cuts, around the signaling core |
+| `src/simulation.ts` | The three simulated clients, from room to match and back, without DOM: `connectLobby`, `connectSeats`, `resumeMatch` |
+| `src/race.ts` | The race rules, simulation step, validation and checksum shared by the three clients |
+| `src/simulated.ts` | Panels, controls and event log of the simulated view |
+| `src/playground.ts`, `src/playground.css` | Switch views, load each iframe on demand and fit it to its client content, and lay out the page |
 | `client.html` | Single-client entry point and verification widget mount for both player panels and standalone windows. |
 | `src/config.ts` | Builds the `NetConfig` and wires up the optional browser ticket provider. |
 | `src/main.ts` | Handles verification and room discovery, connects the `room` channel through `connectLobby` and filters the `chat` channel with `ChatGate`. |
 | `src/text.ts` | English text for `JoinReason` and `CloseReason` codes, and for a failed room registration |
 | `vite.config.ts` | Vite build entries for the playground and standalone client, source-condition resolution of the workspace packages, and the build version hash |
+| `tests/simulation.test.ts` | Checks signaling cleanup after failed or cancelled connections and guards the race against nondeterministic operations |
 | `scripts/e2e.mjs` | End-to-end check in a real Chrome (below) |
 
 ## End-to-end check
 
-`scripts/e2e.mjs` drives a real Chrome through `playwright-core`. It starts the Node signaling service and a Vite dev server on free ports. On the playground, it creates and joins a room across the two panels, sends a chat message, toggles a ready flag, and has Player A leave so Player B becomes the host. It checks desktop and mobile panel layout and captures screenshots at both widths.
+`scripts/e2e.mjs` drives a real Chrome through `playwright-core`. It starts the Node signaling service and a Vite dev server on free ports. In the simulated view it checks chat, readiness and start, a cut client covered, refused and returned, a replaced host, a host leaving the room, reset, narrow and right-to-left layouts, and that nothing connects outside the page. In the WebRTC view it creates and joins a room across the two panels, sends a chat message, toggles a ready flag, and has Player A leave so Player B becomes the host. It checks desktop and mobile panel layout and captures screenshots at both widths.
 
 Using the standalone client in three isolated browser contexts, it checks: hosting with a password, the room list, joining by code, a wrong password refused, joining from the list, chat both ways, `HostState` changes seen alike, host migration after the host's page closes, room sizes following the service limits, the name field locked in a room, leaving shown as a notice rather than an error, a long default room name cut to fit, and (on a second dev server built with `VITE_GAME`) a page whose game the service does not serve. It stops everything it started before exiting.
 

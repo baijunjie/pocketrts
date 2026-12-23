@@ -1,17 +1,48 @@
 @import '../../demo-theme.css';
 
-.connection { display: flex; align-items: center; padding-inline: 16px }
-.connection b { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 16px; background: var(--green); color: #203528; font: 700 27px ui-monospace, monospace; transform: rotate(-5deg) }
-.connection b:last-child { background: var(--blue); transform: rotate(5deg) }
-.connection i { width: 48px; border-top: 3px dotted #85a99b }
-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin: 14px 2px; font-size: .9rem; font-weight: 600 }
-nav a { color: #315744; padding-block: 5px; text-underline-offset: 4px }
-nav a:last-child { margin-inline-start: auto }
+[hidden] { display: none !important }
+.modes { display: flex; gap: 6px; margin-top: 14px }
+.modes a { padding: 9px 16px; min-height: 44px; border: 1px solid var(--edge); border-radius: 8px; color: #243e33; background: #fffefa; font-weight: 650; text-decoration: none }
+.modes [aria-current] { background: #243e33; border-color: #243e33; color: white }
+.lab .workbench { margin-top: 10px }
+
+.client { --player: #b5ef83 }
+.client:nth-child(2) { --player: #9edee0 }
+.client:nth-child(3) { --player: #f5c16a }
+
+.track { display: grid; gap: 5px; padding: 10px; background: #14261f; background-image: repeating-linear-gradient(90deg, transparent 0 23px, #294439 23px 24px) }
+.track div { container-type: inline-size; height: 24px; border-radius: 12px; background: #243f35 }
+.lane {
+  display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--green); color: #14261f;
+  font: 700 .8rem ui-monospace, monospace; translate: calc(var(--at, 0) * (100cqi - 24px));
+}
+.track div:nth-child(2) .lane { background: var(--blue) }
+.track div:nth-child(3) .lane { background: var(--signal) }
+/* A square marker: the computer plays this seat */
+.lane.computer { border-radius: 4px; box-shadow: 0 0 0 2px #f4f7eb }
+.lane:empty { visibility: hidden }
+:dir(rtl) .lane { translate: calc(var(--at, 0) * (24px - 100cqi)) }
+.away .track { filter: grayscale(.85) brightness(.8) }
+.lab .client > button { display: block; width: calc(100% - 20px); margin: 10px 10px 0; padding-inline: 4px; touch-action: manipulation }
+
+.chat { list-style: none; margin: 0; padding: 6px 10px; min-height: 3.9em; border-top: 1px solid #40594d; font-size: .82rem; line-height: 1.5; overflow-wrap: anywhere }
+
+#say input { flex: 1 1 8rem; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 7px; background: white; color: inherit }
+.lab #say button { flex: none }
+
 .players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 2vw, 28px); align-items: start }
 .players section { border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; background: #f9faf5; scroll-margin-top: 8px }
-h2 { margin: 0; padding: 13px 18px; display: flex; gap: 12px; align-items: center; background: #e5eedc; font-size: 1.08rem }
-h2 span { display: grid; place-items: center; width: 30px; height: 30px; background: #324b38; color: white; border-radius: 6px; font: bold 1rem ui-monospace, monospace }
+.players h2 { padding: 13px 18px; display: flex; gap: 12px; align-items: center; background: #e5eedc; font-size: 1.08rem }
+.players h2 span { display: grid; place-items: center; width: 30px; height: 30px; background: #324b38; color: white; border-radius: 6px; font: bold 1rem ui-monospace, monospace }
 #player-b h2 { background: #dceced }
 #player-b h2 span { background: #32565a }
 iframe { display: block; border: 0; width: 100%; height: 540px }
-@media (max-width: 780px) { .players { grid-template-columns: 1fr } .connection { display: none } }
+
+@media (max-width: 760px) {
+  .track { padding: 6px }
+  .lab .client > button { width: calc(100% - 12px); margin: 6px 6px 0; padding-inline: 0; font-size: .85rem }
+  .chat { padding: 4px 6px; font-size: .75rem }
+  .players { grid-template-columns: 1fr }
+}
+
+@media (prefers-reduced-motion: no-preference) { .lane { transition: translate .15s } }

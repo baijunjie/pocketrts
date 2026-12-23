@@ -5,55 +5,103 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Three.js army demo</title>
   </head>
-  <body class="playground">
+  <body class="playground lab">
     <header class="overview">
       <div class="heading">
         <p class="packages">@pocketrts/three</p>
         <h1>Animated armies in Three.js</h1>
-        <p class="intro">Draw thousands of animated units in a few calls. Increase the army size, then zoom out and tint the levels of detail to see how the renderer saves work.</p>
+        <p class="intro">Pick a unit, then pull back to see how thousands of characters share a few draw calls.</p>
       </div>
     </header>
 
     <main>
-      <section class="card">
-        <h2>The battlefield</h2>
-        <div class="row">
-          <label>Army <input id="count" type="range" min="0" max="4000" step="50" value="600" /></label>
-          <span id="count-out"></span>
-          <label>Camera distance <input id="zoom" type="range" min="0" max="1" step="0.01" value="0.5" /></label>
-          <label><input id="levels" type="checkbox" /> Tint by level of detail</label>
-          <label><input id="paused" type="checkbox" /> Pause</label>
-        </div>
-        <p id="no-webgl" role="alert" hidden>This demo needs WebGL 2, which this browser did not provide.</p>
-        <canvas id="field" role="img" aria-label="Battlefield with animated units"></canvas>
-        <p id="stats" class="muted"></p>
-        <details>
-          <summary>How the batches work</summary>
-          <p>Each model uses one batch per detail level. Spearmen use packed vertices and serpents use two bones per vertex. A texture stores the animation frames. The game supplies the fog.</p>
-        </details>
-      </section>
+      <p id="no-webgl" role="alert" hidden>This demo needs WebGL 2. Enable hardware acceleration or try a browser with WebGL 2 support.</p>
+      <div class="workbench">
+        <section class="stage" aria-label="Battlefield">
+          <dl class="metrics">
+            <div><dt>FPS</dt><dd id="fps">–</dd></div>
+            <div><dt>Draw calls</dt><dd id="calls">–</dd></div>
+            <div><dt>Visible / total</dt><dd id="visible">–</dd></div>
+          </dl>
+          <div class="viewport">
+            <canvas id="field" tabindex="0" role="application" aria-label="Interactive battlefield" aria-describedby="gestures"></canvas>
+            <p id="empty" hidden>Scene cleared. Choose Rebuild to load it again.</p>
+          </div>
+          <div class="readout">
+            <strong id="selection" aria-live="polite">No unit selected</strong>
+            <span id="selected-level"></span>
+          </div>
+          <p id="gestures">Drag to orbit. Tap a unit to highlight it. Use arrow keys to orbit and zoom, Enter to pick near the center and Escape to deselect.</p>
+        </section>
 
-      <section class="card">
-        <h2>Portraits from the same renderer</h2>
-        <p>Drawn offscreen by the battlefield's renderer, with their own scene, lights and a plain standard material, no fog, from the same baked models in batches of their own.</p>
-        <div class="row">
-          <label>Team <select id="team"></select></label>
-          <label><input id="every" type="checkbox" /> Redraw both portraits every frame, between battlefield frames</label>
+        <section class="controls" aria-label="Scene controls">
+          <div class="readout">
+            <h2>Scene controls</h2>
+            <button type="button" id="reset">Reset</button>
+          </div>
+          <label>
+            <span class="readout">Army size <strong id="count-out"></strong></span>
+            <input id="count" type="range" min="0" max="4000" step="50" value="600" />
+          </label>
+          <label>
+            <span class="readout">Camera distance <strong id="zoom-out"></strong></span>
+            <input id="zoom" type="range" min="0" max="1" step="0.01" value="0.21" />
+          </label>
+          <label class="readout">Detail
+            <select id="detail">
+              <option value="auto">Automatic</option>
+              <option value="0">Full</option>
+              <option value="2">Coarsest</option>
+            </select>
+          </label>
+          <div class="toolbar">
+            <label><input id="levels" type="checkbox" /> Tint by detail</label>
+            <label><input id="paused" type="checkbox" /> Pause</label>
+          </div>
+          <div class="levels" aria-label="Visible units by level of detail">
+            <span>Full <b id="full">–</b></span>
+            <span>Mid <b id="mid">–</b></span>
+            <span>Low <b id="low">–</b></span>
+          </div>
+          <dl class="resources">
+            <div><dt>Unit / static batches</dt><dd id="batches">–</dd></div>
+            <div><dt>Geometries / textures</dt><dd id="memory">–</dd></div>
+          </dl>
+          <div class="toolbar">
+            <button id="clear" type="button">Clear scene</button>
+            <button id="rebuild" type="button" class="primary">Rebuild</button>
+          </div>
+          <p role="status" id="scene-status">Clear the scene to release its resources. Rebuild keeps your settings.</p>
+        </section>
+      </div>
+      <details class="card">
+        <summary>How the batches work</summary>
+        <p>Core groups the trees with <code>staticBatches</code>. The <code>SceneKit</code> class manages those groups, animated units, detail changes and picking. The demo adds lighting, fog and the selection marker.</p>
+        <p>Visible counts include units whose bounding spheres touch the view. Each model uses one batch per active detail level. The trees use three static batches for trunks, crowns and tips. Draw calls include battlefield shadows and exclude portraits.</p>
+        <p>Spearmen use packed vertices and switch detail around <span id="thresholds"></span> pixels tall. Serpents always use their single, two-bone level. A texture holds animation frames. The battlefield adds its own fog.</p>
+        <p>Spearman batch capacity, full to low: <span id="capacity"></span>. Geometry and texture counts cover the whole renderer, including portraits and shadow maps.</p>
+      </details>
+      <section class="card studio">
+        <div>
+          <h2>Portraits from the same renderer</h2>
+          <p>Draw the same models offscreen with separate batches, lights and materials, away from the battlefield fog.</p>
+          <div class="toolbar">
+            <label>Team <select id="team"></select></label>
+            <label><input id="every" type="checkbox" /> Redraw both every frame</label>
+          </div>
         </div>
-        <div class="row portraits">
+        <div class="portraits">
           <figure><canvas id="portrait-0" width="128" height="128" role="img" aria-label="Spearman portrait"></canvas><figcaption>Spearman</figcaption></figure>
           <figure><canvas id="portrait-1" width="128" height="128" role="img" aria-label="Serpent portrait"></canvas><figcaption>Serpent</figcaption></figure>
         </div>
       </section>
-
       <details class="card">
         <summary>Inspect the pixel checks on this GPU</summary>
-        <p>Rendered pixels read back: animation, team colors, a batch that grows after its first draw, levels of detail, and the battlefield's frame compared before and after portraits.</p>
-        <div class="row"><button id="run-checks" type="button">Run again</button> <span id="checks-status" role="status"></span></div>
+        <p>Compare rendered pixels for animation, team colors, batch growth, detail levels, portrait isolation and resource cleanup.</p>
+        <div class="toolbar"><button id="run-checks" type="button">Run again</button> <span id="checks-status" role="status"></span></div>
         <ul id="checks"></ul>
       </details>
     </main>
-
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

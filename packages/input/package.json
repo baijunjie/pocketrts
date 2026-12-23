@@ -20,6 +20,16 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./battlefield/core": {
+      "@pocketrts/source": "./src/battlefield.ts",
+      "types": "./dist/battlefield.d.ts",
+      "import": "./dist/battlefield.js"
+    },
+    "./battlefield/kit": {
+      "@pocketrts/source": "./src/battlefieldKit.ts",
+      "types": "./dist/battlefieldKit.d.ts",
+      "import": "./dist/battlefieldKit.js"
+    },
     "./browser": {
       "@pocketrts/source": "./src/browser.ts",
       "types": "./dist/browser.d.ts",
@@ -49,6 +59,8 @@
   },
   "typesVersions": {
     "*": {
+      "battlefield/core": ["./dist/battlefield.d.ts"],
+      "battlefield/kit": ["./dist/battlefieldKit.d.ts"],
       "minimap/core": ["./dist/minimap.d.ts"],
       "minimap/kit": ["./dist/minimapKit.d.ts"],
       "hud": ["./dist/hud.d.ts"],

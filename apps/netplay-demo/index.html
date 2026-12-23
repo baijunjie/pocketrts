@@ -5,28 +5,83 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>%VITE_SITE_NAME% · Netplay playground</title>
   </head>
-  <body>
-    <main class="playground">
-      <header class="overview">
-        <div class="heading">
-          <p class="packages"><span>@pocketrts/net</span></p>
-          <h1>Netplay playground</h1>
-          <p class="intro">Core · <code>reduceLobby</code> &nbsp; Kit · <code>connectLobby</code></p>
-          <p class="intro">Connect two real WebRTC clients in this tab. Create a room as A, join by code as B, then send a message. Leave as A to transfer hosting to B.</p>
-        </div>
-        <div class="connection" aria-hidden="true"><b>A</b><i></i><b>B</b></div>
-      </header>
-      <nav aria-label="Player panels"><a href="#player-a">Player A ↓</a><a href="#player-b">Player B ↓</a><a href="./client.html" target="_blank" rel="noopener">Open a single client ↗</a></nav>
-      <div class="players">
-        <section id="player-a" tabindex="-1" aria-labelledby="heading-a">
-          <h2 id="heading-a"><span aria-hidden="true">A</span> Player A</h2>
-          <iframe title="Player A multiplayer client" src="./client.html?player=A"></iframe>
-        </section>
-        <section id="player-b" tabindex="-1" aria-labelledby="heading-b">
-          <h2 id="heading-b"><span aria-hidden="true">B</span> Player B</h2>
-          <iframe title="Player B multiplayer client" src="./client.html?player=B"></iframe>
-        </section>
+  <body class="playground lab match-lab">
+    <header class="overview">
+      <div class="heading">
+        <p class="packages">@pocketrts/net</p>
+        <h1>Netplay playground</h1>
+        <p class="intro">Play all three clients yourself: get ready, chat, change hosts, cut one off and bring it back to its seat.</p>
+        <p class="intro">Core · <code>reduceLobby</code> &nbsp; Kit · <code>connectLobby</code>, <code>connectSeats</code></p>
       </div>
+    </header>
+
+    <nav class="modes" aria-label="Network">
+      <a href="#simulated">Simulated network</a>
+      <a href="#webrtc">Real WebRTC</a>
+    </nav>
+
+    <main>
+      <section id="simulated" aria-label="Simulated network">
+        <div class="workbench">
+          <section class="turn-action" aria-labelledby="target">
+            <h2 id="target"></h2>
+            <p id="summary" role="status"></p>
+            <button id="main" type="button" class="primary"></button>
+          </section>
+
+          <section class="stage" aria-label="Clients">
+            <div id="clients" class="clients"></div>
+            <p class="hint">Each panel shows what that client itself holds. The network is simulated in this page and nothing is sent anywhere.</p>
+          </section>
+
+          <section class="controls" aria-label="Recovery and match options">
+            <ol id="steps" class="steps"></ol>
+            <div class="toolbar">
+              <button id="leave" type="button">Leave the room</button>
+              <button id="finish" type="button">Finish the match</button>
+            </div>
+            <form id="say" class="toolbar">
+              <input id="text" maxlength="80" autocomplete="off" placeholder="Message" aria-label="Message from the selected client" />
+              <button type="submit">Send</button>
+            </form>
+            <div class="toolbar options">
+              <label>Latency <select id="latency"></select></label>
+              <label><input id="allowed" type="checkbox" checked /> May return to its seat</label>
+              <label><input id="spoil" type="checkbox" /> Rebuild its game wrongly</label>
+              <button id="reset" type="button">Reset</button>
+            </div>
+          </section>
+
+          <section class="events" aria-labelledby="events-title">
+            <h2 id="events-title">Events</h2>
+            <ol id="log" class="log" tabindex="0" aria-labelledby="events-title"></ol>
+          </section>
+        </div>
+
+        <details class="explanation">
+          <summary>More to try</summary>
+          <ul>
+            <li><strong>Lose the host.</strong> Cut the host off during a match. The simulated signaling service names a new host once the old lease ends, after up to about 15 seconds. The old host can then return as a guest.</li>
+            <li><strong>Refuse a return.</strong> Clear “May return to its seat”, or let the client rebuild its game wrongly, then reconnect. It is connected, but the computer keeps the seat.</li>
+            <li><strong>Change hosts in the room.</strong> Let the host leave before the match. The next client takes over and the room gets a new code.</li>
+          </ul>
+          <p>Rooms, elections, private tickets and checks are the real package code, with the same signaling core that the service runs. Only the sockets and direct links are simulated.</p>
+        </details>
+      </section>
+
+      <section id="webrtc" aria-label="Real WebRTC" hidden>
+        <p class="explanation">These two clients connect through a signaling service and then talk directly over WebRTC. Create a room as A, join by code as B, then send a message. Leave as A to transfer hosting to B. To play across devices, <a href="./client.html" target="_blank" rel="noopener">open a single client ↗</a>.</p>
+        <div class="players">
+          <section id="player-a" tabindex="-1" aria-labelledby="heading-a">
+            <h2 id="heading-a"><span aria-hidden="true">A</span> Player A</h2>
+            <iframe title="Player A multiplayer client" data-src="./client.html?player=A"></iframe>
+          </section>
+          <section id="player-b" tabindex="-1" aria-labelledby="heading-b">
+            <h2 id="heading-b"><span aria-hidden="true">B</span> Player B</h2>
+            <iframe title="Player B multiplayer client" data-src="./client.html?player=B"></iframe>
+          </section>
+        </div>
+      </section>
     </main>
     <script type="module" src="/src/playground.ts"></script>
   </body>

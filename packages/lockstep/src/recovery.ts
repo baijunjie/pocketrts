@@ -149,9 +149,13 @@ export class RecoveryHost {
   sum(id: number, n: number, value: number, mine?: number): void {
     const t = this.transfers.get(id);
     if (t?.live === undefined || n < t.live || n > this.source.tip() || !count(n) || !Number.isInteger(value)) return;
-    if (mine === undefined) t.sums.set(n, value);
-    else if (mine !== value) this.fail(id, 'desync');
+    if (mine === undefined) {
+      t.sums.set(n, value);
+      return;
+    }
+    if (mine !== value) this.fail(id, 'desync');
     else t.verified = n;
+    this.hooks.checked?.(id, n, mine === value);
   }
 
   checkpoint(n: number, mine: number): void {

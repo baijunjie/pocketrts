@@ -19,7 +19,7 @@ ES module, TypeScript types included. `three` is a peer dependency: versions 0.1
 - **Team colors.** Parts modeled for team colors (in white or grey) are multiplied by each instance's `tint`. All teams share one batch.
 - **Levels of detail.** Source vertices may carry `LOD_ATTRIBUTE` (`_lod`): the coarsest level that still draws them. Baking sorts triangles coarsest first, so level k draws a prefix of the index and all levels share one vertex buffer and texture. `lodLevel` picks a unit's level from its screen height with hysteresis.
 - **Your materials.** A batch takes a material you made (Lambert, Phong, Standard, Physical, Toon, Basic…) with your parameters, uniforms and `onBeforeCompile`. It patches the vertex shader to place and skin the unit, then runs your hook, which sees the patched code. Two scenes that need different looks (a battlefield under fog, a portrait with its own lights) each use their own batch and material; batches share nothing but the model's read-only data, so drawing one scene never changes another.
-- **What stays in the game:** the models and which clip plays when, the mapping of game states to clips, fog, which objects to outline, effect assets and animation, culling units outside the view before adding them, and the level thresholds.
+- **What stays in the game:** the models and which clip plays when, the mapping of game states to clips, fog, which objects to outline, effect assets and animation, and the level thresholds. Cull and pick units yourself with the low-level batches, or provide their bounding spheres to the scene kit.
 
 ## Example
 
@@ -121,7 +121,68 @@ A model whose vertex normals all equal their face normals and that has one bone 
 
 The batch sets `vertexColors` (and `flatShading` for flat models) on the material, patches it before your `onBeforeCompile` and combines your `customProgramCacheKey` (or your hook's source) with the model's variant. Give each batch its own material: its uniforms hold the model's texture. In your hook, `transformed` is already the unit's position in mesh space after `#include <begin_vertex>`; the vertex shader has `aCustom` and a `varying vec4 vUnitCustom` you can declare in your fragment shader. Shadows use depth and distance materials the batch makes, without frame interpolation or transitions. A three.js shader without the expected chunks throws when it compiles rather than drawing nothing.
 
-### Scene helpers (`@pocketrts/three/scene`)
+### Scene Kit (`@pocketrts/three/scene/kit`)
+
+Use `SceneKit<Id>` to own the batches in one scene. It culls animated units against a WebGL
+camera's frustum, remembers detail levels by stable ID and picks from the last completed frame.
+The game still decides which units to submit, what to highlight and when to draw.
+
+```ts
+import * as THREE from 'three';
+import { SceneKit } from '@pocketrts/three/scene/kit';
+import type { StaticInstance } from '@pocketrts/three/scene/core';
+
+// model is a BakedModel. Attach the group at the world origin, with identity transforms.
+const kit = new SceneKit<number>();
+scene.add(kit.group);
+const props: StaticInstance[] = [{ geometry, material, matrix: new THREE.Matrix4() }];
+kit.addStatic(props);
+kit.addModel(model, () => new THREE.MeshLambertMaterial(), {
+  radius: 2, pickRadius: 0.7, thresholdsPx: [48, 24],
+});
+
+camera.updateMatrixWorld();
+kit.begin(camera, canvas.height);
+const level = kit.add(42, model, { x: 0, y: 0, z: 0, yaw: 0, row: 0 });
+kit.end();
+renderer.render(scene, camera);
+const caster = new THREE.Raycaster();
+caster.setFromCamera(new THREE.Vector2(0, 0), camera);
+const picked = kit.pick(caster.ray);
+
+// On teardown, release shared assets only after their last user.
+kit.dispose();
+geometry.dispose();
+material.dispose();
+model.dispose();
+```
+
+- Call `addStatic(items)` per culling region. It returns the group's static meshes as a
+  `THREE.Group`. Register each model once with `addModel(model, materialFactory, options)`.
+  The returned `UnitLodBatches` exposes per-level counts and capacities. Let the kit drive
+  its frame and disposal methods. Each level takes a fresh material.
+- `SceneModelOptions` takes the batch options except `level`, plus a positive finite `radius`
+  in model units covering all poses around (0, model.height / 2, 0). `pickRadius` defaults
+  to that radius and may be smaller for a closer fit to the body. Both scale with the
+  instance. `thresholdsPx` defaults to an empty array (full detail). Use descending positive
+  heights with the same hysteresis as `lodLevel`.
+- Repeat `begin(camera, viewportPx)`, `add(id, model, draw, level?)` and `end()` for each
+  frame. Supply current camera matrices, positive viewport height and positive scales.
+  Submit each ID once. `add` returns the chosen level or `undefined` when culled.
+  A supplied level overrides automatic detail, clamped to the model's levels. Missing
+  and culled units lose their detail history at frame end.
+- `pick(ray)` returns the nearest submitted body's ID along a normalized world ray,
+  or `undefined` for a miss, during a frame or after disposal. This approximates units
+  with spheres and ignores scenery and pixel occlusion. Use IDs distinct from `undefined`.
+- `dispose()` detaches the group and frees static instance resources and unit batches
+  once. Create another kit to rebuild. The renderer, models, static geometries, static
+  materials and their textures remain yours. Invalid dimensions throw `RangeError`,
+  and invalid lifecycle calls throw `Error`.
+
+### Scene Core (`@pocketrts/three/scene/core`)
+
+The existing `@pocketrts/three/scene` import exposes these same helpers. Combine them with
+`UnitLodBatches` from the package root for direct control of each batch.
 
 | Export | Role |
 |--------|------|

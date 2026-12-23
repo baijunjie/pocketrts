@@ -11,14 +11,36 @@
   },
   "keywords": ["lockstep", "deterministic", "multiplayer", "netplay", "rts", "game"],
   "type": "module",
+  "checkInputs": [
+    "packages/determinism/src/guard.ts",
+    "apps/lockstep-demo/src/{lab,network,world}.ts",
+    "apps/signal/src/{core,matches,sha256}.ts",
+    "packages/net/{package.json,src/**,tests/{fakes,harness}.ts}"
+  ],
   "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "core": ["./dist/index.d.ts"],
+      "kit": ["./dist/kit.d.ts"]
+    }
+  },
   "exports": {
     ".": {
       "@pocketrts/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./core": {
+      "@pocketrts/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./kit": {
+      "@pocketrts/source": "./src/kit.ts",
+      "types": "./dist/kit.d.ts",
+      "import": "./dist/kit.js"
     },
     "./package.json": "./package.json"
   },

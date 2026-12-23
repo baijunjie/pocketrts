@@ -4,6 +4,9 @@ import { store, type Lobby, type LobbyRequest, type LobbyRules } from './seats.j
 import type { SignalClient } from './signalClient.js';
 
 export type { LobbyAction, LobbyEdit, LobbyReceipt } from './lobbyRequests.js';
+export {
+  connectSeats, type ReturnRefusal, type SeatEvent, type SeatGame, type SeatOptions, type SeatState, type SeatStatus,
+} from './seatsKit.js';
 
 export interface LobbyLifecycle<S, D = never> {
   /** Original playing state on a fresh recovery session. Default starts in the room. */

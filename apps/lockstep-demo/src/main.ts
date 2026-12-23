@@ -1,15 +1,15 @@
-/** Lockstep playground: one card per simulated player (field, state, controls), an event log and the render loop. */
-import { Match, name, type Peer } from './sim.js';
+/** Lockstep playground: draws the clients of a `Lab`, and lets the visitor break and restore the selected one. */
+import type { MatchStage } from '@pocketrts/lockstep/kit';
+import { Lab, name, type Client } from './lab.js';
 import { FIELD_H, FIELD_W } from './world.js';
 import './style.css';
 
-const PLAYERS = 3;
-const COLORS = ['#3f7d4f', '#2f6f8f', '#a2572f'];
+const COLORS = ['#b5ef83', '#9edee0', '#f5c16a'];
 const LATENCIES = [0, 100, 300, 800];
-/** How often (ms) each running player's autopilot picks a new target. */
-const AUTOPILOT_MS = 2500;
+/** How far one arrow key press steers. */
+const KEY_STEP = 40;
 
-const $ = <T extends HTMLElement>(sel: string, root: ParentNode = document): T => root.querySelector<T>(sel)!;
+const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = Object.assign(document.createElement(tag), props);
@@ -17,179 +17,243 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
   return e;
 }
 
-interface Card {
+/** Assign only on change: some of these are live regions, and render runs several times a second. */
+function setText(e: Element, text: string): void {
+  if (e.textContent !== text) e.textContent = text;
+}
+
+const STAGE: Record<MatchStage, string> = {
+  loading: 'Loading', playing: 'Playing', offline: 'Offline', connecting: 'Connecting', restoring: 'Restoring',
+  'catching-up': 'Catching up', verifying: 'Verifying', over: 'Finished', closed: 'Closed',
+};
+
+const STEPS = ['Connection lost', 'Computer holds the seat', 'Connected again', 'Missed frames replayed', 'Checksum matches', 'Player in control'];
+
+let lab = new Lab();
+let selected = 2;
+
+// ---- One panel per client ----------------------------------------------------------------------------------
+
+interface Panel {
   root: HTMLElement;
-  badges: HTMLElement;
-  status: HTMLElement;
+  radio: HTMLInputElement;
+  host: HTMLElement;
   canvas: HTMLCanvasElement;
-  slot: HTMLElement;
+  link: HTMLElement;
+  seat: HTMLElement;
+  frame: HTMLElement;
   check: HTMLElement;
-  lastCheck: HTMLElement;
-  latency: HTMLSelectElement;
-  freeze: HTMLButtonElement;
-  cut: HTMLButtonElement;
-  desync: HTMLButtonElement;
 }
 
-let match: Match;
-let cards: Card[] = [];
-const log = $<HTMLOListElement>('#log');
-const autopilot = $<HTMLInputElement>('#autopilot');
-
-function addLog(text: string): void {
-  const li = el('li', { textContent: text });
-  log.prepend(li);
-  while (log.children.length > 40) log.lastElementChild!.remove();
-}
-
-function buildCard(p: Peer): Card {
-  const id = p.id;
-  const label = name(id);
+function buildPanel(id: number): Panel {
+  const radio = el('input', { type: 'radio', name: 'client', value: String(id), checked: id === selected });
+  radio.onchange = () => {
+    selected = id;
+    render();
+  };
+  const host = el('span', { className: 'host', textContent: 'host' });
   const canvas = el('canvas', { width: FIELD_W * 2, height: FIELD_H * 2 });
-  canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', `${label}'s world; click to move its ship`);
-  canvas.onclick = e => {
+  const field = el('button', { type: 'button', className: 'field' }, canvas);
+  field.setAttribute('aria-label', `Steer the ship of ${name(id)}. Click a point or use the arrow keys.`);
+  const steer = (x: number, y: number) =>
+    lab.move(id, Math.min(Math.max(Math.floor(x), 0), FIELD_W - 1), Math.min(Math.max(Math.floor(y), 0), FIELD_H - 1));
+  field.onclick = e => {
+    // Enter and Space also click a button, without a position
+    if (!e.detail) return;
     const r = canvas.getBoundingClientRect();
-    const x = Math.floor(((e.clientX - r.left) / r.width) * FIELD_W);
-    const y = Math.floor(((e.clientY - r.top) / r.height) * FIELD_H);
-    match.move(match.peers[id], Math.min(Math.max(x, 0), FIELD_W - 1), Math.min(Math.max(y, 0), FIELD_H - 1));
+    steer(((e.clientX - r.left) / r.width) * FIELD_W, ((e.clientY - r.top) / r.height) * FIELD_H);
   };
-  const latency = el('select', {}, ...LATENCIES.map(ms => el('option', { value: String(ms), textContent: ms ? `+${ms} ms` : 'none' })));
-  latency.onchange = () => {
-    match.peers[id].latency = Number(latency.value);
-    addLog(`${name(id)}'s latency: ${latency.value === '0' ? 'none' : `+${latency.value} ms each way`}.`);
+  field.onkeydown = e => {
+    const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const ship = lab.clients[id].world.ships[id];
+    steer(ship.tx + by[0] * KEY_STEP, ship.ty + by[1] * KEY_STEP);
   };
-  const freeze = el('button', { type: 'button', textContent: 'Freeze' });
-  freeze.onclick = () => match.setFrozen(match.peers[id], !match.peers[id].frozen);
-  const cut = el('button', { type: 'button', textContent: 'Cut off' });
-  cut.onclick = () => match.disconnect(match.peers[id]);
-  const desync = el('button', { type: 'button', textContent: 'Desync' });
-  desync.onclick = () => match.corrupt(match.peers[id]);
-  const badges = el('span', { className: 'badges' });
-  const status = el('p', { className: 'status' });
-  status.setAttribute('aria-live', 'polite');
-  const slot = el('dd'), check = el('dd'), lastCheck = el('dd', { className: 'last-check' });
-  const root = el('section', { className: 'player' },
-    el('h2', {}, el('span', { className: 'swatch', textContent: String(id) }), label, badges),
-    status,
-    canvas,
-    el('dl', { className: 'stats' }, el('div', {}, el('dt', { textContent: 'Slot' }), slot), el('div', {}, el('dt', { textContent: 'Checksum' }), check),
-      el('div', {}, el('dt', { textContent: 'Last reported to the host' }), lastCheck)),
-    el('div', { className: 'controls' }, el('label', {}, 'Latency ', latency), el('div', { className: 'buttons' }, freeze, cut, desync)),
-  );
+  const link = el('dd'), seat = el('dd'), frame = el('dd'), check = el('dd');
+  const fact = (term: string, value: HTMLElement) => el('div', {}, el('dt', { textContent: term }), value);
+  const root = el('article', { className: 'client' },
+    el('label', {}, radio, el('span', { className: 'name', textContent: name(id) }), host),
+    field,
+    el('dl', {}, fact('Client', link), fact('Seat', seat), fact('Frame', frame), fact('Checksum', check)));
   root.style.setProperty('--player', COLORS[id]);
-  return { root, badges, status, canvas, slot, check, lastCheck, latency, freeze, cut, desync };
+  return { root, radio, host, canvas, link, seat, frame, check };
 }
 
-function start(): void {
-  match?.end();
-  log.replaceChildren();
-  // The schedulers report status while the match is being built: render once the cards exist
-  cards = [];
-  match = new Match(PLAYERS, { changed: () => cards.length && render(), log: addLog });
-  cards = match.peers.map(buildCard);
-  $('#players').replaceChildren(...cards.map(c => c.root));
-  addLog('Match started: P0 is the host.');
-  render();
+const panels = lab.clients.map(c => buildPanel(c.id));
+$('#clients').append(...panels.map(p => p.root));
+const steps = STEPS.map(text => el('li', { textContent: text }));
+$('#steps').append(...steps);
+$('#latency').append(...LATENCIES.map(ms => el('option', { value: String(ms), textContent: ms ? `+${ms} ms` : 'none' })));
+
+// ---- What the selected client goes through -------------------------------------------------------------------
+
+/** How many of STEPS the client has passed. Zero until it is first cut off. */
+function progress(c: Client): number {
+  const { stage, connected } = c.match;
+  if (stage === 'playing') {
+    if (!lab.net.connected(c.id)) return 0;
+    return c.wasAway ? (lab.controller(c.id) === 'player' ? 6 : 5) : 0;
+  }
+  if (!connected) return lab.controller(c.id) === 'computer' ? 2 : 1;
+  if (stage !== 'verifying') return 3;
+  return c.check?.matches ? 5 : 4;
 }
+
+function summary(c: Client): string {
+  const who = name(c.id);
+  if (lab.net.host === null) return 'No verified client is left to continue the match. Reset to start again.';
+  if (c.frozen) return `${who} is frozen. Its messages wait until it runs again.`;
+  const computer = lab.controller(c.id) === 'computer';
+  switch (c.match.stage) {
+    case 'playing':
+      if (!lab.net.connected(c.id)) return `The network of ${who} is down. Nobody has noticed yet.`;
+      if (computer) return `${who} is verified. Control passes back in a moment.`;
+      return c.wasAway ? `${who} is verified and its player is in control again.` : `${who} is connected and its player is in control.`;
+    case 'offline':
+      if (c.failure) return `Not returned: ${c.failure}. The computer keeps the seat.`;
+      return computer ? `${who} is offline. The computer steers its ship.` : `${who} is offline. The host is about to hand its seat to the computer.`;
+    case 'connecting': return `${who} is opening a new connection.`;
+    default: return `${who} is connected, but the computer still controls the seat.`;
+  }
+}
+
+// ---- Rendering -----------------------------------------------------------------------------------------------
 
 function render(): void {
-  match.peers.forEach((p, i) => {
-    const c = cards[i];
-    if (!c) return;
-    const ls = p.ls;
-    const out = p.out !== null;
-    c.root.classList.toggle('out', out);
-    c.root.classList.toggle('frozen', p.frozen);
-    c.badges.replaceChildren(
-      ...(!out && ls.isHost ? [el('span', { className: 'badge host', textContent: 'host' })] : []),
-      ...(p.frozen ? [el('span', { className: 'badge', textContent: 'frozen' })] : []),
-      ...(p.cut && !out ? [el('span', { className: 'badge', textContent: 'cut off' })] : []),
-      ...(out ? [el('span', { className: 'badge gone', textContent: 'out' })] : []),
-    );
-    const waiting = ls.waiting.filter(id => id !== p.id);
-    const status = out ? `Out: it ${p.out}.`
-      : p.frozen ? 'Frozen: not running, messages pile up.'
-      : `${waiting.length ? `Halted, waiting for ${waiting.map(name).join(', ')}` : `Phase: ${ls.phase}`}`
-        + `${ls.migrating ? ' · host changing' : ''} · sees ${[...p.members].map(name).join(', ')}`;
-    // Assign only on change: the status is a live region, and render runs several times a second
-    if (c.status.textContent !== status) c.status.textContent = status;
-    c.slot.textContent = String(p.world.slot);
-    const hex = (v: number): string => (v >>> 0).toString(16).padStart(8, '0');
-    c.check.textContent = hex(p.world.checksum());
-    c.lastCheck.textContent = p.lastCheck ? `turn ${p.lastCheck.turn}: ${hex(p.lastCheck.value)}` : '—';
-    c.freeze.textContent = p.frozen ? 'Unfreeze' : 'Freeze';
-    c.latency.disabled = c.freeze.disabled = out;
-    c.cut.disabled = out || p.cut;
-    c.desync.disabled = out || ls.isHost;
-    c.desync.title = ls.isHost ? 'The host\'s checksum is the reference: desync another player' : '';
+  lab.clients.forEach((c, i) => {
+    const p = panels[i], { stage } = c.match;
+    const computer = lab.controller(i) === 'computer';
+    const linked = c.match.connected && lab.net.connected(i);
+    p.root.classList.toggle('selected', i === selected);
+    p.root.classList.toggle('away', !linked || c.frozen);
+    p.host.hidden = lab.net.host !== i;
+    setText(p.link, c.frozen ? 'Frozen' : c.match.connected && !linked ? 'Network down' : STAGE[stage]);
+    p.link.dataset.tone = c.frozen || !linked ? 'bad' : stage === 'playing' ? 'good' : 'wait';
+    setText(p.seat, computer ? 'Computer' : 'Player');
+    p.seat.dataset.tone = computer ? 'wait' : 'good';
+    const behind = lab.behind(i);
+    // A few frames of difference are the normal network delay
+    setText(p.frame, behind > 15 ? `${c.match.slot} (−${behind})` : String(c.match.slot));
+    const isHost = lab.net.host === i;
+    setText(p.check, isHost ? 'Reference' : !c.check ? '—' : c.check.matches ? '✓ matches' : '✕ differs');
+    p.check.dataset.tone = isHost || !c.check ? '' : c.check.matches ? 'good' : 'bad';
   });
+
+  const c = lab.clients[selected], { stage } = c.match;
+  setText($('#target'), name(selected));
+  setText($('#summary'), summary(c));
+  const done = progress(c);
+  steps.forEach((li, i) => {
+    li.classList.toggle('done', i < done);
+    if (i === done && done > 0) li.setAttribute('aria-current', 'step');
+    else li.removeAttribute('aria-current');
+  });
+  const main = $<HTMLButtonElement>('#main');
+  const playing = c.match.connected && lab.net.connected(selected);
+  setText(main, stage === 'offline' ? 'Reconnect' : playing ? 'Cut the network' : stage === 'connecting' ? 'Connecting…' : 'Waiting for the timeout…');
+  // Not `disabled`: that would drop the keyboard focus halfway through the exercise
+  main.setAttribute('aria-disabled', String(stage !== 'offline' && !playing));
+  const freeze = $<HTMLButtonElement>('#freeze');
+  setText(freeze, c.frozen ? 'Unfreeze' : 'Freeze');
+  freeze.setAttribute('aria-disabled', String(!c.frozen && !c.match.connected));
+  $<HTMLSelectElement>('#latency').value = String(lab.net.latency[selected]);
+  $<HTMLInputElement>('#allowed').checked = !lab.barred.has(selected);
+  renderLog();
+}
+
+let shown: Lab['log'][number] | undefined;
+function renderLog(): void {
+  if (lab.log[0] === shown) return;
+  const fresh = lab.log.slice(0, shown ? Math.max(0, lab.log.indexOf(shown)) : undefined);
+  shown = lab.log[0];
+  const list = $('#log');
+  list.prepend(...fresh.map(e => {
+    const li = el('li', {}, el('time', { textContent: `${(e.at / 1000).toFixed(1)} s` }), el('span', { textContent: e.text }));
+    li.dataset.kind = e.kind;
+    return li;
+  }));
+  while (list.children.length > 60) list.lastElementChild!.remove();
 }
 
 function draw(): void {
-  match.peers.forEach((p, i) => {
-    const c = cards[i];
-    if (!c) return;
-    const g = c.canvas.getContext('2d')!;
+  lab.clients.forEach((c, i) => {
+    const g = panels[i].canvas.getContext('2d')!;
     g.setTransform(2, 0, 0, 2, 0, 0);
-    g.fillStyle = '#f6f8f1';
+    g.fillStyle = '#14261f';
     g.fillRect(0, 0, FIELD_W, FIELD_H);
-    g.strokeStyle = '#e1e7dc';
+    g.strokeStyle = '#294439';
     g.lineWidth = 1;
-    for (let x = 25; x < FIELD_W; x += 25) g.strokeRect(x, -1, 0, FIELD_H + 2);
-    for (let y = 25; y < FIELD_H; y += 25) g.strokeRect(-1, y, FIELD_W + 2, 0);
-    p.world.ships.forEach((s, id) => {
-      const color = s.alive ? COLORS[id] : '#b8c0b6';
-      if (s.alive && (s.tx !== s.x || s.ty !== s.y)) {
-        g.strokeStyle = color;
-        g.setLineDash([3, 3]);
+    g.beginPath();
+    for (let x = 50; x < FIELD_W; x += 50) g.rect(x, -1, 0, FIELD_H + 2);
+    for (let y = 50; y < FIELD_H; y += 50) g.rect(-1, y, FIELD_W + 2, 0);
+    g.stroke();
+    c.world.ships.forEach((s, id) => {
+      g.strokeStyle = g.fillStyle = COLORS[id];
+      g.lineWidth = 2;
+      if (s.tx !== s.x || s.ty !== s.y) {
+        g.setLineDash([4, 5]);
         g.beginPath();
         g.moveTo(s.x, s.y);
         g.lineTo(s.tx, s.ty);
         g.stroke();
         g.setLineDash([]);
       }
-      g.fillStyle = color;
+      const r = id === i ? 15 : 12;
       g.beginPath();
-      g.arc(s.x, s.y, id === p.id ? 9 : 7, 0, Math.PI * 2);
+      // The computer's ships are square
+      if (s.ai) g.rect(s.x - r, s.y - r, 2 * r, 2 * r);
+      else g.arc(s.x, s.y, r, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = 'white';
-      g.font = 'bold 9px ui-monospace, monospace';
+      g.fillStyle = '#14261f';
+      g.font = 'bold 16px ui-monospace, monospace';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(String(id), s.x, s.y + 0.5);
+      g.fillText(s.ai ? 'AI' : 'ABC'[id], s.x, s.y + 1);
     });
   });
 }
 
-let last = performance.now();
-let lastRender = 0;
+// ---- Controls ------------------------------------------------------------------------------------------------
+
+/** Act on the selected client unless the button is marked unavailable, then show the result at once. */
+function on(id: string, act: () => void): void {
+  const button = $<HTMLButtonElement>(id);
+  button.onclick = () => {
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    act();
+    render();
+  };
+}
+
+on('#main', () => {
+  if (lab.clients[selected].match.stage === 'offline') void lab.reconnect(selected);
+  else lab.cut(selected);
+});
+on('#freeze', () => lab.setFrozen(selected, !lab.clients[selected].frozen));
+on('#corrupt', () => lab.corrupt(selected));
+on('#reset', () => {
+  lab.dispose();
+  lab = new Lab();
+  lab.autopilot = $<HTMLInputElement>('#autopilot').checked;
+  shown = undefined;
+  $('#log').replaceChildren();
+});
+$<HTMLSelectElement>('#latency').onchange = e => lab.setLatency(selected, Number((e.target as HTMLSelectElement).value));
+$<HTMLInputElement>('#allowed').onchange = e => lab.setBarred(selected, !(e.target as HTMLInputElement).checked);
+$<HTMLInputElement>('#autopilot').onchange = e => { lab.autopilot = (e.target as HTMLInputElement).checked; };
+
+let last = performance.now(), rendered = 0;
 function loop(t: number): void {
-  const dt = Math.min(Math.max((t - last) / 1000, 0), 1);
+  // The lab has its own clock: a hidden or stalled page pauses the whole experiment instead of timing it out
+  lab.advance(Math.min(Math.max(t - last, 0), 100) * ($<HTMLInputElement>('#slow').checked ? 0.2 : 1));
   last = t;
-  match.frame(dt);
   draw();
-  if (t - lastRender > 150) {
-    lastRender = t;
+  if (t - rendered > 100) {
+    rendered = t;
     render();
   }
   requestAnimationFrame(loop);
 }
-
-// Render frames stop while the page is hidden; keep the schedulers' clocks and heartbeats going meanwhile. The page's
-// visibility is not passed to the schedulers: every player lives in this page, so all of them would leave together
-// after silentMs in another tab (Freeze shows a busy or background player instead)
-setInterval(() => {
-  if (document.hidden) match.frame(0);
-}, 100);
-
-setInterval(() => {
-  if (!autopilot.checked) return;
-  for (const p of match.peers) {
-    if (Math.random() < 0.6) match.move(p, 15 + Math.floor(Math.random() * (FIELD_W - 30)), 15 + Math.floor(Math.random() * (FIELD_H - 30)));
-  }
-}, AUTOPILOT_MS);
-
-$('#restart').onclick = start;
-start();
+render();
 requestAnimationFrame(loop);

@@ -1,6 +1,6 @@
 # Netplay: lockstep scheduler (@pocketrts/lockstep)
 
-`@pocketrts/lockstep` is an optional deterministic lockstep turn scheduler: the host orders every player's commands into turns and broadcasts them on a fixed beat, and every peer simulates up to the end of a turn only after it has received that turn. It also handles loading, waiting for slow peers, checksum comparison, drops and host migration. It is pure logic with no connections, timers or game rules: the game feeds it messages, the current time and membership changes, and it answers through hooks. Terms (member, host, host migration) are defined in `docs/product/netplay-overview.md` "Terms".
+`@pocketrts/lockstep` is an optional deterministic lockstep turn scheduler: the host orders every player's commands into turns and broadcasts them on a fixed beat, and every peer simulates up to the end of a turn only after it has received that turn. It also handles loading, waiting for slow peers, checksum comparison, drops and host migration. The scheduler is available from both the package root and `@pocketrts/lockstep/core`. It is pure logic with no connections, timers or game rules: the game feeds it messages, the current time and membership changes, and it answers through hooks. Terms (member, host, host migration) are defined in `docs/product/netplay-overview.md` "Terms".
 
 ## When to use lockstep
 
@@ -12,6 +12,18 @@ Lockstep requires every peer to run the same deterministic simulation. The same 
 - A checksum mismatch drops the diverging peer. A fresh recovery attempt can replace its simulation with a host snapshot.
 
 Anything where one peer can own the state (turn-based games, lobbies, menus) uses host-authoritative state instead (`docs/product/netplay-rooms.md` "Host-authoritative state").
+
+## Synchronous match Kit
+
+`connectMatch(channel, game, options)` from `@pocketrts/lockstep/kit` takes a dedicated reliable ordered channel and drives a synchronous world on the same thread. Its `MatchChannel` accepts a room channel from `@pocketrts/net`. The session supplies member and host identity, advancement authority, drops, return confirmation and departure. For asynchronous simulation steps use Core as described in `docs/product/netplay-overview.md` "Lockstep with the simulation in a worker".
+
+Supply the original `members` including self, a monotonic millisecond clock `now`, optional `lockstep` settings and the return policy in "Recovering a match". The game encodes and decodes commands, authorizes peer input, advances one slot with `step(commands)` and supplies an integer `checksum()`. Decoding invalid commands returns `null`. The game gates its own host input and can supply pure `takeover` and `handback` command builders. Apply those commands in the world step in order.
+
+- Call `ready()` when the initial world is loaded. Drive `frame(elapsedMs)` throughout play and recovery, including on a timer when frames stop. Report visibility through `visibility(hidden)`. The Kit advances available slots and submits checkpoints. `slot` counts applied steps even while offline. A thrown step disconnects as a desync and propagates the exception.
+- Read `stage` on `onStatus`, which can run synchronously. An ordinary start moves from `loading` to `playing`. `submit(command)` accepts input only in `playing`. `connected` indicates an attached channel. During recovery a peer can be connected while `restoring`, `catching-up` or `verifying`. It cannot submit until the host has ordered its return.
+- `disconnect()` cancels a pending attempt or leaves the current session, retaining the world offline. `reconnect(open, cancel?)` enters `connecting` while the game opens a replacement channel. True means attached. An already attached, superseded, finished or disposed attempt returns false. A newer attempt cancels the older one and discards a late connection. Failure to open or attach rejects and leaves the match offline for retry.
+- Provide both `save()` and `restore(data)` for snapshot recovery. Saving is synchronous and restoring can be asynchronous. Restores run one at a time. A former host, a diverged world or an incomplete step or restore requires a snapshot. Set `resume: true` on a fresh Kit with a replacement connection to request one immediately. Without snapshot support such a return fails.
+- `onEvent` reports `connected` with the requested recovery source (`retained` or `snapshot`), `disconnected`, `resume-failed`, `host`, `dropped`, `checked` and `returned`. The Kit handles session drops and return confirmation. `finish()` enters `over` with the channel open. `dispose()` enters `closed`, cancels outstanding attempts and closes the channel, leaving the room session available.
 
 ## Phases
 
@@ -43,7 +55,7 @@ Anything where one peer can own the state (turn-based games, lobbies, menus) use
 
 ## Checksums and desync
 
-At the end of turn n, when `(n + 1)` is a multiple of `checkTurns`, every peer passes an integer checksum of its world. The host compares each member's value with its own and drops a member whose value differs with `desync`.
+At the end of turn n, when `(n + 1)` is a multiple of `checkTurns`, every peer passes an integer checksum of its world. The host compares each member's value with its own and drops a member whose value differs with `desync`. The optional host hook `checked(id, turn, matches)` reports comparisons during ordinary play and recovery. A matching comparison alone does not grant control.
 
 ## Drops
 

@@ -189,6 +189,7 @@ Keep the state well below `MAX_MSG_BYTES`: it travels whole in one message.
 | `LobbyAction`, `LobbyEdit` (Kit) | Describe a request or build an edit from the latest confirmed state when its turn comes. |
 | `LobbyReceipt`, `onReceipt` (Kit) | Report acceptance or rejection for each local request. |
 | `pending`, `awaitingHost`, `canEdit`, `onStatus` (Kit) | Track outstanding edits and when the lobby is ready for input. |
+| `connectSeats` (Kit) | Host-authoritative match state with stand-ins and verified returns. See [Covering and returning seats](#covering-and-returning-seats). |
 | `started`, `backToRoom`, `waitingForRoom`, `waitingForSpectators` (Kit) | Keep the local match setup until this peer returns and track whether the host and spectators have returned. |
 
 #### Editing a room
@@ -243,6 +244,33 @@ An early returner cannot edit while `waitingForRoom`. If elected it finishes the
 On a fresh recovery session pass the original playing setup as `resume` and open the recovery channel yourself. The Kit skips `enter` for that match. The frozen roster survives disconnects. Room eligibility does not authorize match recovery. With a compatible lockstep scheduler, supply `mayReturn` separately to check game policy at recovery and again before handback. Only a verified, ordered return should invoke `matchHooks(...).returned` and hence `session.confirmReturn`. Apply the handback command in simulation order.
 
 Run `node packages/net/examples/divisions.mjs` after building the package for a two-peer Normandy lobby. To exercise verified, divergent and revoked returns, copy `packages/net/examples/verified-return.mjs` to a consumer with this package and `@pocketrts/lockstep` 0.4 and run `node --test verified-return.mjs`.
+
+#### Covering and returning seats
+
+`connectSeats` is for games where the host owns the match state and broadcasts it. Use `@pocketrts/lockstep` instead if every peer simulates. Start with `resumable: true`, and open one dedicated channel synchronously in `enter`, and again on every session from `resumeMatch`, always with the original playing setup.
+
+```ts
+import { connectSeats } from '@pocketrts/net/lobby/kit';
+
+const seats = connectSeats<Board, Move>(channels(session).channel('seats'), setup, {
+  initial, isData,
+  reduce: (board, member, move) => play(board, member, move), // null refuses
+  apply: board => view.load(board),                          // rebuild the local game
+  checksum: () => view.checksum(),                           // digest of the rebuilt game
+}, { mayReturn: member => !banned.has(member) });
+
+seats.onChange = render;
+seats.onEvent = event => log(event);
+seats.request(move);                                         // false without control of the seat
+// Host, on its own clock: play for the members in `away`
+seats.update((board, away) => standIns(board, away));
+```
+
+- A member that disconnects is listed in `state.away`. Connected again, `status(member)` is `verifying`: the peer rebuilds the game from the current state and sends its checksum, and the host compares it with its own for the same revision. Only a match removes it from `away` and calls `session.confirmReturn`. Until then the host refuses its actions.
+- `refused` reports why a return failed: `mismatch`, `denied` (by `mayReturn`) or `unavailable` (the host has no authority). The stand-in keeps the seat. Call `retry()` to fetch the state and try again. A claim that merely arrives late is repeated automatically.
+- During an election nobody can act and `update` returns false. The next host adopts the last state it received, lists everyone it cannot reach as `away`, and holds its own seat.
+- The checksum catches a peer that rebuilt a different game, such as a faulty or outdated one. It is not protection against a cheater, who can send any number.
+- `dispose()` closes the channel. The session stays open.
 
 ### Signaling client
 

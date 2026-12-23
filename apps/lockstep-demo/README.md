@@ -1,18 +1,17 @@
 # @pocketrts/lockstep-demo
 
-Interactive browser demo of [`@pocketrts/lockstep`](../../packages/lockstep) (private workspace package, plain TypeScript with Vite, no framework). One page and no server: three simulated players run one match in the same tab, each with its own `Lockstep`, its own world and its own view of the room, linked by an in-memory network. `@pocketrts/net` is not involved (it has its own demo, [`apps/netplay-demo`](../netplay-demo)); the scheduler needs only a `send` hook and to be told about membership changes, which a small stand-in for the room and connection layer provides.
+Interactive browser demo of [`@pocketrts/lockstep`](../../packages/lockstep) (private workspace package, plain TypeScript with Vite, no framework). One visitor plays three independent clients on one page, breaks one, and brings it back. There is no server: the network is simulated in the page, while the scheduler, recovery and checksums are the package's `connectMatch` Kit. `@pocketrts/net` is not involved; it has its own demo, [`apps/netplay-demo`](../netplay-demo).
 
-What it shows:
+## Try it
 
-- Every player moves its own ship on a small field by clicking it (or by the autopilot), and all three worlds stay identical: each card shows the slot, the world checksum, and the last checksum the player reported to the host.
-- Per-player latency: with a slow player the worlds still match checksum for checksum.
-- **Freeze** (the player stops running and handling messages, as a busy or background page): the others halt and wait, then drop it for stalling; a short freeze is caught up without a drop; after thawing, a dropped player learns why. A frozen host that the others replaced leaves as `frozen` once thawed instead of playing on alone.
-- **Cut off** (the player's links close, as when the network drops): the player leaves and the others carry on.
-- **Desync** (the player's world is corrupted): the host notices the differing checksum and drops the player. Not offered on the host, whose checksum is the reference.
-- A frozen or lost host is replaced by the next player (host migration).
-- An event log of the host's verdicts and of what each player drops.
+1. Pick a client. Tap its field, or focus it and use the arrow keys, to steer its ship.
+2. Press **Cut the network**. The client goes offline and the computer takes its seat.
+3. Press **Reconnect**. The client is connected at once, but the computer keeps the seat while missed frames are replayed.
+4. Once the host has compared a checksum, control goes back to the player. The six steps and the event log follow along. **Slow motion** makes them easier to watch.
 
-The ship world is deliberately trivial and integer-only; the page is about the scheduler. The timeouts are shorter than the package defaults so every outcome shows within seconds.
+Each panel shows what that client itself holds: its connection, who controls its seat, its frame and its checksum against the host's. Also available: added latency, a freeze, a corrupted world (dropped as diverged, or refused on return and then recovered from a snapshot), withdrawing the right to return, cutting off the host, and **Reset**.
+
+The ship world is deliberately trivial and integer-only. The timeouts are shorter than the package defaults so every outcome shows within seconds.
 
 ## Run
 
@@ -32,15 +31,16 @@ The build uses relative asset paths (`base: './'`), so `dist/` works when copied
 | Path | Role |
 |------|------|
 | `index.html`, `src/style.css` | Page shell and styles; the shared demo layout comes from [`apps/demo-theme.css`](../demo-theme.css) |
-| `src/sim.ts` | `Match` and `Peer`: the simulated players, the in-memory network (per-pair in-order delivery with latency), the stand-in room layer (membership, links closing, host change), and the freeze, cut-off and desync controls. It creates and drives every `Lockstep` |
-| `src/world.ts` | The deterministic ship world (`World`) and the command codec and `Command` type |
-| `src/main.ts` | One card per player (field, state, controls), the event log, the autopilot and the render loop |
+| `src/network.ts` | The simulated room: a virtual clock, ordered links with latency, faults, host choice and replacement connections |
+| `src/lab.ts` | The three clients, each with its own world and `connectMatch`, and every action of the page, without DOM. The package's tests use it too |
+| `src/world.ts` | The deterministic ship world, its save format, and the command codec |
+| `src/main.ts` | Panels, controls, event log and the render loop |
 | `vite.config.ts` | Port 5183 and source-condition resolution of the workspace package |
 | `scripts/e2e.mjs` | End-to-end check in a real Chrome (below) |
 
 ## End-to-end check
 
-`scripts/e2e.mjs` drives a real Chrome through `playwright-core` against a Vite dev server it starts on a free port; it needs no other service. It runs twelve checks, each from a fresh match: equal checksums while ships move, equal checksums under added latency and after lowering it, a desynced player dropped, a frozen player waited for and then dropped, the dropped player learning why once thawed, a short freeze caught up, a frozen host replaced, the replaced host leaving once thawed, a cut-off player leaving, and no sideways scrolling at phone width. It stops everything it started before exiting.
+`scripts/e2e.mjs` drives a real Chrome through `playwright-core` against a Vite dev server it starts on a free port; it needs no other service. It checks equal checksums, a cut client covered by the computer, connected without control, control after the check, a diverged world refused and then recovered from a snapshot, a barred client, a replaced host returning as a guest, a client dropped for diverging, latency with a short freeze, tap and keyboard use, and no sideways scrolling on phones or right to left. It stops everything it started before exiting.
 
 - `CHROME_PATH` (required): a Chrome or Chromium executable. A separate browser instance is launched; open windows are not touched.
 - `E2E_OUT`: where screenshots go (default: a `pocketrts-lockstep-e2e` folder in the system temp directory).

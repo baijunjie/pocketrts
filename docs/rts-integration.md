@@ -9,14 +9,19 @@ numbers and leave the world model, game rules, assets and storage to the caller.
 
 Use **Core** to combine operations in your own loop. Choose **Kit** when the library should
 own the corresponding resources and lifecycle. Install the same package for either level.
-The existing unsuffixed imports for these features still expose Core.
+Existing unsuffixed imports remain available. Use the explicit paths below for new code.
+The battlefield, scene and match examples require a build that exports those paths.
+Use the local archives below to try them before release.
 
 | Task | Core | Kit |
 | --- | --- | --- |
 | [Measure in Node](#headless-measurements) | `runBatch` from `@pocketrts/measure/core` | `createPool` from `@pocketrts/measure/kit` |
 | [Play sound](#spatial-sound-and-voice-limits) | `VoiceMixer` from `@pocketrts/audio/core` | `BrowserAudio` from `@pocketrts/audio/kit` |
+| [Command units](#battlefield-input) | `BattlefieldInput` from `@pocketrts/input/battlefield/core` | `mountBattlefield` from `@pocketrts/input/battlefield/kit` |
+| [Draw a battlefield](#scene-lifetime-and-picking) | `staticBatches` from `@pocketrts/three/scene/core` | `SceneKit` from `@pocketrts/three/scene/kit` |
+| [Recover a match](#verified-match-return) | `Lockstep` from `@pocketrts/lockstep/core` | `connectMatch` from `@pocketrts/lockstep/kit` |
 | [Show a minimap](#minimap-and-gestures) | `Minimap` from `@pocketrts/input/minimap/core` | `mountMinimap` from `@pocketrts/input/minimap/kit` |
-| [Run a lobby](#seats-match-control-and-chat) | `reduceLobby` from `@pocketrts/net/lobby/core` | `connectLobby` from `@pocketrts/net/lobby/kit` |
+| [Run a lobby](#seats-match-control-and-chat) | `reduceLobby` from `@pocketrts/net/lobby/core` | `connectLobby` and [`connectSeats`](#host-authoritative-seats) from `@pocketrts/net/lobby/kit` |
 
 ### Verify a local build before release
 
@@ -25,26 +30,150 @@ published JavaScript entry points without workspace aliases or source conditions
 
 ```sh
 out=$(mktemp -d)
-for pkg in measure audio input net; do
+for pkg in measure audio input net three lockstep; do
   pnpm --dir "packages/$pkg" pack --pack-destination "$out"
 done
 (
   cd "$out" || exit 1
   npm init -y
-  npm install --ignore-scripts --no-audit ./*.tgz
+  npm install --ignore-scripts --no-audit three@0.187.0 ./*.tgz
   node --input-type=module <<'JS'
 import assert from 'node:assert/strict'
 for (const [feature, entry] of Object.entries({
   measure: 'createPool', audio: 'BrowserAudio',
   'input/minimap': 'mountMinimap', 'net/lobby': 'connectLobby',
+  'input/battlefield': 'mountBattlefield', 'three/scene': 'SceneKit', lockstep: 'connectMatch',
 })) {
   const path = '@pocketrts/' + feature
-  assert.equal(await import(path), await import(path + '/core'))
+  const core = await import(path + '/core')
+  if (feature === 'net/lobby') assert.equal(typeof (await import(path + '/kit')).connectSeats, 'function')
+  if (feature !== 'input/battlefield') assert.equal(await import(path), core)
+  else assert.equal(typeof core.BattlefieldInput, 'function')
   assert.equal(typeof (await import(path + '/kit'))[entry], 'function')
 }
 JS
 )
 ```
+
+## Battlefield input
+
+Pass a focusable map and a camera controller using the same screen coordinates. The
+application supplies projection, hit testing and the meaning of an empty tap.
+
+```ts
+import { mountBattlefield } from '@pocketrts/input/battlefield/kit';
+
+const field = mountBattlefield(surface, {
+  camera,
+  intent(event) {
+    if (event.kind === 'box') return selectInRect(event.from, event.to, event.extend);
+    if (event.kind === 'tap') {
+      const id = hitTest(event.at);
+      if (id !== undefined) return selectUnit(id, event.extend);
+    }
+    moveSelection(unproject(event.at));
+  },
+});
+// In the display loop, draw the current selection preview from field.box.
+// On teardown
+field.dispose();
+```
+
+The Kit tracks active pointers, captures, hold timing, selection modifiers, camera
+gestures and cancellation. A second finger interrupts the selection. Call
+`field.cancel()` when switching modes. Use Core directly for another event source.
+The [input demo](../apps/input-demo) supplies six drones, their routes, the keyboard
+commands and the radar overlay. Selection membership and movement stay in the game.
+
+## Scene lifetime and picking
+
+Use a shared baked model and a fresh material per detail level. Set the bounds to
+cover all poses. The example assumes a three-level model and a world-space ray.
+
+```ts
+import * as THREE from 'three';
+import { SceneKit } from '@pocketrts/three/scene/kit';
+
+const layer = new SceneKit<number>();
+scene.add(layer.group);
+layer.addStatic(trees);
+layer.addModel(model, () => new THREE.MeshStandardMaterial(), {
+  radius: 2, thresholdsPx: [64, 24],
+});
+// Each frame, after updating the camera projection
+camera.updateMatrixWorld();
+layer.begin(camera, renderer.domElement.height);
+for (const unit of units) layer.add(unit.id, model, unit.draw);
+layer.end();
+renderer.render(scene, camera);
+const selectedId = layer.pick(ray);
+// When unloading the world
+layer.dispose();
+```
+
+Submit each stable ID once per frame. The Kit culls bounds, tracks detail levels,
+updates batches and forgets missing pick targets. The [WebGL demo](../apps/three-demo)
+chooses the fog, highlight, lighting, animation and portraits. The caller releases
+shared models, static geometry and materials, and the renderer when their last user
+is gone. Use Core to group just the static props.
+
+## Verified match return
+
+Supply a reliable ordered channel, the original member IDs, a command codec and a
+synchronous deterministic world. Every candidate host must use the same eligibility
+policy. The game rejects system commands from players and gates local host input.
+
+```ts
+import { connectMatch } from '@pocketrts/lockstep/kit';
+
+const match = connectMatch<Command>(channel, {
+  ...codec,
+  authorize: (from, cmd) => cmd.kind === 'move' && cmd.owner === from,
+  step: commands => world.step(commands),
+  checksum: () => world.checksum(),
+  takeover: owner => [{ kind: 'takeover', owner }],
+  handback: owner => [{ kind: 'handback', owner }],
+  save: () => world.save(),
+  restore: data => world.restore(data),
+}, { members, now: () => performance.now(), mayReturn });
+match.ready();
+// Each frame, including while recovering
+match.frame(elapsedMs);
+// After connection loss
+await match.reconnect(openReplacementChannel);
+// On teardown
+match.dispose();
+```
+
+The Kit drives turns, checksums, replay and snapshot recovery. A connection is
+only a transport. Apply takeover and handback inside the ordered world step.
+Use `match.stage` for progress and `match.submit(command)` for player input.
+The game owns transport credentials, the replacement channel factory, validation,
+the stand-in's behavior and the visible event log. Use Core for a separate
+simulation worker. The [match lab](../apps/lockstep-demo) uses an in-memory
+network and independent worlds. The [room demo](../apps/netplay-demo) also
+exercises real WebRTC clients. Neither library imports the other.
+
+## Host-authoritative seats
+
+For a game where the host broadcasts the entire state, keep the original playing
+lobby and open a dedicated channel on each new or replacement connection.
+
+```ts
+import { connectSeats } from '@pocketrts/net/lobby/kit';
+
+const seats = connectSeats(channel, playingLobby, game, { mayReturn });
+// Read this again when state changes, before accepting player input.
+const controlled = seats.canAct;
+// On teardown
+seats.dispose();
+```
+
+The game supplies the initial state, action reducer, state validator, local
+rebuild and checksum. The Kit tracks absent players and checks the rebuilt
+state before returning control. The [simulated room](../apps/netplay-demo/src/simulation.ts)
+shows how to play for an absent member and retry a refused return. Select
+**Real WebRTC** to load two clients that use a signaling service.
 
 ## Complete saves and recovery
 

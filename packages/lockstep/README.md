@@ -2,7 +2,12 @@
 
 Deterministic lockstep turn scheduler for small peer-to-peer games. The host orders every player's commands into turns and broadcasts them on a fixed beat; each peer simulates up to the end of a turn only after receiving it. The package also handles loading, catch-up and waiting for slow peers, checksum comparison, drops, and host migration.
 
-It is pure logic: no DOM, no timers, no connections, no game rules. You give it messages, the current time and membership changes; it calls your hooks to send messages and report events. It has no runtime dependencies and does not import `@pocketrts/net`.
+It is pure logic: no DOM, no timers, no connections, no game rules. It has no runtime dependencies and does not import `@pocketrts/net`.
+
+- **Core** — `@pocketrts/lockstep/core` (also `@pocketrts/lockstep`): the scheduler. You give it messages, the current time and membership changes; it calls your hooks to send messages and report events. Use it directly when the simulation runs in a worker.
+- **Kit** — `@pocketrts/lockstep/kit`: `connectMatch` runs the scheduler for a simulation in the same thread and brings a player back after a lost connection. See [Running a match with the Kit](#running-a-match-with-the-kit).
+
+The [demo](../../apps/lockstep-demo) runs three clients of the Kit on one page.
 
 ## When to use it
 
@@ -29,7 +34,7 @@ ES module, TypeScript types included. Needs `btoa` / `atob` (browsers, Node.js 1
 |--------|------|
 | `Lockstep`, `LockstepPhase` | The scheduler and its current match phase. |
 | `LockstepConfig` | Start-up data: `self`, `host`, `members`, `authorize`, `dropCommands`, `canAdvance`, `mayReturn`, `returnCommands`, `snapshot`, `now`, `options`. |
-| `LockstepHooks` | Callbacks: `send`, `dropped`, `selfDropped`, `dropHost`, `status`, `returned`, `resumeFailed`. |
+| `LockstepHooks` | Callbacks: `send`, `dropped`, `selfDropped`, `dropHost`, `status`, `returned`, `resumeFailed`, `checked`. |
 | `LockstepOptions`, `DEFAULT_LOCKSTEP_OPTIONS`, `lockstepOptions()` | Parameters, their defaults, and defaults filled in for a partial object. |
 | `frameSteps()`, `catchupSlots()`, `FrameOptions` | How many slots to advance in a render frame, with catch-up. |
 | `DropReason`, `SelfDropReason`, `DROP_REASONS` | Reason codes. |
@@ -80,6 +85,7 @@ const ls = new Lockstep({
 | `selfDropped(reason)` | Called once after the scheduler closes because this peer was dropped, isolated, hidden or frozen too long, or failed to broadcast a return as host. |
 | `returned?(id)` | Confirm a verified return with the transport when the scheduler accepts the turn announcing it. |
 | `resumeFailed?(reason)` | Handle a failed recovery attempt and discard the replacement connection and scheduler. |
+| `checked?(id, turn, matches)` | Host only: a member's checksum was compared, also while it is recovering. |
 | `dropHost()` | The host was silent for `silentMs`, or proved gone after someone else claimed to be host: ask the connection layer to drop the host. The connection layer then picks the new host and you call `hostChanged`. |
 | `status()` | Something the UI may show changed: `phase`, `waiting`, `migrating`, `loaded`. |
 
@@ -110,6 +116,65 @@ Inputs:
 | `recovering` | Whether this scheduler is waiting for a verified return. |
 
 State for the UI: `phase` (`'loading' | 'running' | 'over'`), `isHost`, `host`, `members`, `waiting` (members the host is halted for), `migrating`, `loaded` (ready members while loading), `turn`, `available()`, `hostSilentFor()`, `options`.
+
+## Running a match with the Kit
+
+`connectMatch` needs a reliable ordered channel and your deterministic game. A `Channel` from `@pocketrts/net` fits `MatchChannel` as it is; so does anything else with the same members.
+
+```ts
+import { connectMatch } from '@pocketrts/lockstep/kit';
+
+const match = connectMatch<Command>(channel, {
+  encode, decode,                                  // decode returns null for malformed data
+  authorize: (from, cmd) => cmd.kind === 'move' && cmd.owner === from,
+  step: commands => world.step(commands),
+  checksum: () => world.checksum(),
+  takeover: owner => [{ kind: 'takeover', owner }], // a stand-in plays the seat from this slot on
+  handback: owner => [{ kind: 'handback', owner }], // the verified player is back from this slot on
+  save: () => world.save(),
+  restore: data => world.restore(data),
+}, { members, now: () => performance.now(), mayReturn: id => !banned.has(id) });
+
+match.onStatus = () => render(match.stage);
+match.onEvent = event => log(event);
+match.ready();                       // the world is built
+match.frame(elapsedMs);              // every frame, and on a timer while no frames run
+match.submit({ kind: 'move', owner, x, y }); // false unless this player controls its seat
+
+// After `disconnected`: a replacement connection under the original member id
+const abort = new AbortController();
+await match.reconnect(async () => {
+  const session = await resumeMatch(browserRoomDeps(config), ticket, abort.signal);
+  return channels(session).channel('lockstep');
+}, () => abort.abort());
+
+match.finish();                      // results screen
+match.dispose();                     // teardown; the room session stays open
+```
+
+**Connected is not in control.** `reconnect` resolves once the channel is attached. `stage` then moves through `restoring`, `catching-up` and `verifying`, and becomes `playing` only when the host has compared a live checksum and ordered the return in a turn. Until then `submit` returns false and the stand-in keeps the seat.
+
+| `stage` | Meaning |
+|---------|---------|
+| `loading` | Waiting for `ready()` here or on other peers. |
+| `playing` | This player controls its seat. |
+| `offline` | No connection. The world is kept for `reconnect`. |
+| `connecting` | `reconnect` is opening a channel. |
+| `restoring`, `catching-up`, `verifying` | Connected, but not in control: waiting for history or a snapshot, replaying missed turns, waiting for the comparison. |
+| `over`, `closed` | After `finish()`, after `dispose()`. |
+
+| Event | Meaning |
+|-------|---------|
+| `connected` | A replacement channel is attached. `from` is `retained` (continue the kept world) or `snapshot`. |
+| `disconnected`, `resume-failed` | This peer is offline again, with the reason. |
+| `dropped`, `returned` | The host ordered a member's removal or verified return. |
+| `host` | Another member is host. |
+| `checked` | Host only: a checksum comparison and its result. |
+
+- A diverged world, a former host's world and one whose `step` or `restore` failed are never continued: the next `reconnect` asks for a snapshot. An error thrown by `step` disconnects the peer and is passed on to the caller of `frame`. Without `save` and `restore`, such a player cannot return.
+- After a page refresh, open the replacement channel first and pass `resume: true`.
+- A newer `reconnect` replaces a pending one: its `cancel` runs, and a channel that still arrives is closed.
+- The Kit closes the channel and leaves its session when the connection ends. The game keeps the ticket, opens connections, decides who may return, and plays the seat of an absent player.
 
 ## Minimal usage
 

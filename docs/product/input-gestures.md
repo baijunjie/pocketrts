@@ -6,10 +6,27 @@ Separate entry points handle minimap gestures and HUD buttons. See `docs/product
 
 ## What stays in the game
 
-- The game forwards pointer events to the recognizer — `down`, `move` and `up` with the pointer's id and position, and `cancel` when the system takes the pointers away — and decides which pointers reach it (touches only, or the mouse's primary button too); `usesGestures` gives a default (see "Layouts and pointer routing").
+- When using the recognizer directly, the game forwards pointer events to it — `down`, `move` and `up` with the pointer's id and position, and `cancel` when the system takes the pointers away — and decides which pointers reach it (touches only, or the mouse's primary button too); `usesGestures` gives a default (see "Layouts and pointer routing").
 - Coordinates are whatever the game passes (canvas pixels, usually); the recognizer never converts them, and every callback reports positions in the same coordinates. `tapSlop` and `minPinchSpan` are in those units too. When the pinches go to a `CameraController`, they must be the camera rig's screen coordinates (see `docs/product/input-camera.md`, "Camera rig").
 - What a gesture means stays in the game: projecting a position onto the world, which units a box selects, whether a tap on the ground moves or attack-moves, and dragged cards. A pinch can be passed straight to a `CameraController` (see `docs/product/input-camera.md`, "Finger pinches").
 - The game decides what counts as a touch-first device, chooses the layout setting and places and draws the controls. The package resolves the layout, reads a joystick (see `docs/product/input-camera.md` "Joystick reading") and fits controls to the safe area (see `docs/product/input-hud.md` "Safe area and scale").
+
+## Battlefield selection and orders
+
+`BattlefieldInput` from `@pocketrts/input/battlefield/core` accepts `down(id, at, press?)`, `move(id, at)`, `up(id, at)`, `hold(id)` and `cancel()`. Positions are screen points. The required `intent` callback receives committed actions. The game keeps the selected set, performs hit tests and issues orders. The gesture defaults below apply. A negative or nonfinite `tapSlop` or a nonpositive or nonfinite `minPinchSpan` throws `RangeError`.
+
+| Press mode | Result |
+|---|---|
+| `select` (default) | A tap reports `tap` with `at`. Dragging previews a box and releasing commits `box` with `from` and `to` in drag order. Both carry the press's `extend` flag, false by default. |
+| `touch` | A tap selects normally. A drag pans. Calling `hold(id)` before dragging arms a box with coincident corners. Releasing without dragging then emits nothing. |
+| `pan` | A drag pans. A tap emits nothing. |
+| `order` | A tap reports `order` with `at`. Dragging cancels the order. |
+
+`active`, `pinching` and `box` expose the current gesture and preview. A second pointer cancels the preview and starts a pinch. Neither pan nor pinch emits a selection, even without the optional camera. Cancellation clears the entire gesture.
+
+`mountBattlefield(element, options)` from `@pocketrts/input/battlefield/kit` binds a focusable HTML or SVG surface. Coordinates default to CSS pixels from the upper left of its bounding box. `toScreen(clientX, clientY)` can override them. `accept(event)` can decline a press. Primary mouse or pen selects, touch uses the hold timer, middle or Space-drag pans and secondary orders. Shift or `extend()` sets the selection modifier at press time. `holdMs` defaults to 400 and must be finite and nonnegative or mounting throws `RangeError`.
+
+The binding captures pointers and suppresses native touch gestures and the context menu on the surface. Escape, lost capture, pointer cancellation, loss of focus, hiding the document or `cancel()` abandon the gesture. The binding exposes the same gesture state as Core. `dispose()` cancels pending input, releases capture, removes listeners and restores the previous inline touch action. Repeating it has no effect.
 
 ## Gesture recognizer
 

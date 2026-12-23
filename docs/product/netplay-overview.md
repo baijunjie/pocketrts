@@ -7,11 +7,11 @@ The netplay shared layer lets small browser games play online without a game ser
 | Piece | What it does | Described in |
 |-------|--------------|--------------|
 | Signaling service (`apps/signal`) | Keeps each game's room list per network, hands out room codes, checks room passwords, and passes WebRTC handshake messages between a joiner and the host. For resumable matches it also verifies returning members and decides host succession. All game data stays on peer links. | `docs/product/netplay-signaling.md` |
-| `@pocketrts/net` | The browser client: signaling client, room session over a full mesh of WebRTC data channels, named channels over one session, and `HostState`, host-authoritative shared state that survives a host change. | `docs/product/netplay-rooms.md` |
-| `@pocketrts/lockstep` (optional) | A deterministic lockstep turn scheduler. Pure logic; the game routes its messages over a room channel. | `docs/product/netplay-lockstep.md` |
+| `@pocketrts/net` | The browser client: signaling client, room session over a full mesh of WebRTC data channels, named channels over one session, and `HostState`, host-authoritative shared state that survives a host change. The lobby Kit manages rooms and verified seat returns. | `docs/product/netplay-rooms.md` and `docs/product/netplay-lobby.md` |
+| `@pocketrts/lockstep` (optional) | A deterministic turn scheduler. Core accepts messages and time from the caller. The Kit connects a synchronous world to a channel and drives recovery. | `docs/product/netplay-lockstep.md` |
 | `@pocketrts/sync` (optional, not part of the netplay layer) | Runs the authoritative simulation in a Web Worker and keeps a read-only replica of it on the main thread, kept in step by delta snapshots. It has no network code and does not depend on `@pocketrts/net` or `@pocketrts/lockstep`; it works the same offline. | `docs/product/sync-snapshots-and-session.md` |
 
-A game always needs the signaling service and `@pocketrts/net`; it adds `@pocketrts/lockstep` only for a deterministic simulation, and `@pocketrts/sync` when that simulation should run in a worker. The packages contain no game rules and no user-facing text: every failure is a string code the game turns into its own words.
+An online WebRTC room uses the signaling service and `@pocketrts/net`. A host that broadcasts the entire match state can use `connectSeats` as described in `docs/product/netplay-lobby.md` "Host-authoritative seats". A deterministic match can use `connectMatch` as described in `docs/product/netplay-lockstep.md` "Synchronous match Kit", or drive Core directly for a worker. Both approaches separate restoring connections from restoring control. The packages contain no game rules and no user-facing text: every failure is a string code the game turns into its own words.
 
 ### Lockstep with the simulation in a worker
 
@@ -28,7 +28,7 @@ These rules hold for every netplay package.
 - **No game business in the packages.** No factions, team assignments, colours, command formats, user-facing text in any language, or environment reads (such as `import.meta.env`). The game passes its configuration (`NetConfig`) and turns codes into words.
 - **Failures are codes.** Every failure or reason is an exported string-literal union (`JoinReason`, `CloseReason`, `DropReason`, …).
 - **One wire protocol, no dependencies.** The messages and limits shared by the service and the client live in `@pocketrts/net/protocol`, a subpath with no dependencies and no environment access, imported by `apps/signal` too.
-- **Lockstep stands alone.** `@pocketrts/lockstep` does not import `@pocketrts/net` at runtime; it talks through a `send(to, msg)` hook, so a game routes it over a room channel or any reliable ordered transport.
+- **Lockstep stands alone.** `@pocketrts/lockstep` does not import `@pocketrts/net` at runtime; Core sends through a `send(to, msg)` hook. The Kit accepts any reliable ordered channel that meets its session contract.
 - **One lobby per game on the service.** A game is identified only by the last path segment of the address; each game has its own room table, codes, room lists and limits. On Cloudflare Workers each game id gets its own Durable Object, which hibernates: no timers, no alarms, no relaying of game data.
 - **Tests define the behaviour.** The fake-network tests are the behavioural baseline, and every intentional change comes with a test that fails without it.
 

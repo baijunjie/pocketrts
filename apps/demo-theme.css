@@ -57,3 +57,70 @@ button, input, select, textarea { accent-color: #436446 }
   .lab .overview { padding: 20px }
   .lab .stage, .lab .controls { padding: 16px; gap: 12px }
 }
+
+/* Client panels, recovery steps and event history in the two network demos. */
+/* Keep the first action on the first screen. */
+.match-lab .overview { padding-block: clamp(16px, 2.4vw, 30px) }
+.match-lab h1 { font-size: clamp(1.8rem, 3.6vw, 2.8rem) }
+.match-lab .stage { align-content: start; padding: clamp(14px, 2vw, 26px) }
+.match-lab .hint { color: #d1dcd1; font-size: .88rem }
+
+.match-lab .clients { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(8px, 1.2vw, 16px) }
+.match-lab .client { min-width: 0; overflow-wrap: anywhere; border: 2px solid #40594d; border-radius: 10px; overflow: hidden; background: #1a3029 }
+.match-lab .client.selected { border-color: var(--player) }
+.match-lab .client label { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; min-height: 44px; padding: 4px 10px; cursor: pointer; font-weight: 650 }
+.match-lab .client input { margin: 0; accent-color: var(--player) }
+.match-lab .host { padding: 0 7px; border-radius: 4px; background: var(--signal); color: #2d2410; font-size: .72rem }
+.match-lab .client dl { margin: 0; padding: 8px 10px 10px; display: grid; gap: 3px; font-size: .84rem }
+.match-lab .client dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px }
+.match-lab .client dt { color: #b3c4b8 }
+.match-lab .client dd { margin: 0; font: 600 .82rem/1.55 ui-monospace, monospace; font-variant-numeric: tabular-nums }
+.match-lab [data-tone='good'] { color: var(--green) }
+.match-lab [data-tone='wait'] { color: var(--signal) }
+.match-lab [data-tone='bad'] { color: #ffaca2 }
+
+.match-lab .controls { justify-content: start; gap: 12px }
+.match-lab #summary { border: 0; padding: 0; min-height: 3.1em }
+.match-lab .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; font-size: .92rem }
+.match-lab .steps li { counter-increment: step; display: flex; align-items: center; gap: 10px; padding-block: 3px; color: #5a6d62 }
+.match-lab .steps li::before {
+  content: counter(step); flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  border: 1.5px solid #9caf9f; font: 600 .75rem ui-monospace, monospace;
+}
+.match-lab .steps .done { color: var(--ink); font-weight: 600 }
+.match-lab .steps .done::before { content: '✓'; background: #35614a; border-color: #35614a; color: white }
+.match-lab .steps [aria-current]::before { border: 2px solid #a86c0c; background: #fdf0d6; color: #6b4405 }
+.match-lab .steps [aria-current] { color: #6b4405 }
+.match-lab.lab button[aria-disabled='true'] { opacity: .55; cursor: default; box-shadow: none }
+.match-lab .toolbar button { flex: 1 1 auto }
+.match-lab .options { justify-content: space-between; border-top: 1px solid var(--edge); padding-top: 10px; font-size: .9rem }
+.match-lab .options label { display: flex; align-items: center; gap: 7px; min-height: 44px }
+.match-lab .options button { flex: none }
+
+.match-lab .workbench { grid-template-areas: "clients action" "clients options" "events options"; grid-template-rows: auto auto 1fr }
+.match-lab .turn-action { grid-area: action; display: grid; align-content: start; padding: clamp(18px, 3vw, 36px); padding-bottom: 0; gap: 12px }
+.match-lab .stage { grid-area: clients }
+.match-lab .controls { grid-area: options; padding-top: 12px }
+.match-lab .events { grid-area: events }
+.match-lab .events { min-width: 0; display: grid; grid-template-rows: auto minmax(11rem, 1fr); padding: 14px clamp(14px, 2vw, 26px); background: #1a3029; color: #f4f7eb }
+.match-lab .log { list-style: none; margin: 8px 0 0; padding: 0; height: 100%; max-height: 18rem; overflow-y: auto; font-size: .9rem }
+.match-lab .log:focus-visible { outline-color: var(--signal) }
+.match-lab .log li { display: flex; gap: 12px; padding: 3px 8px; border-inline-start: 3px solid #5d7568 }
+.match-lab .log li[data-kind='action'] { font-weight: 600; border-color: var(--blue) }
+.match-lab .log li[data-kind='good'] { border-color: var(--green) }
+.match-lab .log li[data-kind='bad'] { border-color: #ffaca2 }
+.match-lab .log time { flex: 0 0 4.5em; text-align: end; font: .82rem/1.75 ui-monospace, monospace; color: #b3c4b8 }
+.match-lab .explanation ul { padding-inline-start: 1.3em }
+.match-lab .explanation li + li { margin-top: 6px }
+
+@media (max-width: 760px) {
+  .match-lab .workbench { grid-template-areas: "action" "clients" "options" "events"; grid-template-rows: auto }
+  .match-lab .turn-action { padding: 16px; gap: 8px }
+  .match-lab .client label { align-content: start; min-height: 64px }
+  .match-lab .client label { padding-inline: 6px }
+  .match-lab .client dl { padding: 6px }
+  .match-lab .client dl div { display: block }
+  .match-lab .client dt { font-size: .72rem }
+  .match-lab .hint { font-size: .8rem }
+}
+@media (prefers-reduced-motion: no-preference) { .match-lab .steps li::before { transition: background .2s } }

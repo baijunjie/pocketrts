@@ -3,6 +3,7 @@
  * growing after it was first drawn, levels of detail, and the portrait and battlefield drawn in turn by one renderer.
  */
 import { type BakedModel, UnitBatch, clipRow } from '@pocketrts/three';
+import { SceneKit } from '@pocketrts/three/scene/kit';
 import * as THREE from 'three';
 import { type Battle, setFog } from './battle.js';
 import type { PortraitStudio } from './portrait.js';
@@ -199,6 +200,47 @@ function isolation(r: THREE.WebGLRenderer, battle: Battle, studio: PortraitStudi
   };
 }
 
+/** Exercise disposal on the live renderer while the portrait still owns a batch of the same model. */
+function lifecycle(r: THREE.WebGLRenderer, model: BakedModel): CheckResult {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0);
+  const camera = new THREE.OrthographicCamera(-3, 3, 2, -2, 0.1, 20);
+  camera.position.set(0, model.height / 2, 10);
+  camera.updateMatrixWorld();
+  const ray = new THREE.Ray(camera.position, new THREE.Vector3(0, 0, -1));
+  const shot = () => snap(r, scene, camera, 120, 80);
+  const empty = shot();
+  const memory = () => `${r.info.memory.geometries} / ${r.info.memory.textures}`;
+  const baseline = memory();
+  let ok = true;
+  for (let pass = 0; pass < 2; pass++) {
+    const kit = new SceneKit<number>();
+    scene.add(kit.group);
+    const geometry = new THREE.BoxGeometry(), material = new THREE.MeshBasicMaterial();
+    kit.addStatic([{ geometry, material, matrix: new THREE.Matrix4().makeTranslation(2, 1, 0) }]);
+    kit.addModel(model, () => new THREE.MeshBasicMaterial(), { radius: 2.4 });
+    kit.begin(camera, 80);
+    kit.add(pass, model, { x: 0, y: 0, z: 0, yaw: 0, row: 0 });
+    kit.end();
+    const both = shot();
+    const picked = kit.pick(ray);
+    kit.begin(camera, 80);
+    kit.end();
+    const props = shot();
+    ok &&= picked === pass && kit.pick(ray) === undefined && differing(both, props) > 0 && differing(props, empty) > 0;
+    kit.dispose();
+    geometry.dispose();
+    material.dispose();
+    const after = shot();
+    ok &&= differing(empty, after) === 0 && memory() === baseline;
+  }
+  return {
+    name: 'Clear and rebuild without stale picks or retained resources',
+    ok,
+    detail: `Two cycles with a unit and a static prop. Geometries / textures before: ${baseline}, after: ${memory()}.`,
+  };
+}
+
 /** Runs every check synchronously on the battle's current frame; the isolation check is skipped when the battlefield has no units. */
 export function runChecks(r: THREE.WebGLRenderer, battle: Battle, studio: PortraitStudio, spearman: BakedModel, serpent: BakedModel): CheckResult[] {
   return [
@@ -208,5 +250,6 @@ export function runChecks(r: THREE.WebGLRenderer, battle: Battle, studio: Portra
     growth(r, spearman),
     levels(r, spearman),
     isolation(r, battle, studio, spearman),
+    lifecycle(r, spearman),
   ];
 }

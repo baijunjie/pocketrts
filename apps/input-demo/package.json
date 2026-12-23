@@ -2,12 +2,13 @@
   "name": "@pocketrts/input-demo",
   "version": "0.1.0",
   "private": true,
-  "description": "Try taps, drags and two-finger zoom on a tactical map",
+  "description": "Select drones and issue movement orders with mouse, touch and keyboard controls",
   "license": "MIT",
   "author": "BaiJunjie <bjj19851010@gmail.com>",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "vitest run --config ../../vitest.shared.ts",
     "build": "pnpm run typecheck && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"

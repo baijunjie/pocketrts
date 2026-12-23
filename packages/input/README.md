@@ -2,10 +2,11 @@
 
 Input handling for real-time strategy games, pure logic with no runtime dependencies:
 
+- **Battlefield input**: combine taps, box previews, secondary orders, grabs and pinches with optional browser controls.
 - **Gestures**: a tap, a single-pointer drag (for a selection box) and a two-pointer pinch that scales, rotates and pans at once, recognized from pointer ids and positions.
 - **Camera control**: one controller maps mouse, keyboard, trackpad, fingers and on-screen controls to the same camera actions (pan, zoom about an anchor, turn, tilt, reset, focus, follow). The game enables turning and tilting to suit its camera. An optional browser adapter (`@pocketrts/input/browser`) wires the wheel, trackpad, Safari's gesture events, edge scrolling and middle-button drags.
 
-Try the [gesture demo](../../apps/input-demo) to place a waypoint, pan and zoom on a map.
+Try the [flight map](../../apps/input-demo) to select drones, give movement orders and track their routes on the radar.
 
 ## Install
 
@@ -14,6 +15,77 @@ pnpm add @pocketrts/input
 ```
 
 ES module, TypeScript types included.
+
+## Battlefield input
+
+Use `BattlefieldInput` from `@pocketrts/input/battlefield/core` when you already have a pointer loop.
+Use `mountBattlefield` from `@pocketrts/input/battlefield/kit` to capture pointers on a focusable HTML or SVG
+surface. Both report screen coordinates. Your scene owns the selection, hit tests, world projection,
+command rules and drawing.
+
+```ts
+import { mountBattlefield } from '@pocketrts/input/battlefield/kit';
+
+// Give the drawing surface tabindex="0". Use the same screen units as the camera.
+const field = mountBattlefield(surface, {
+  camera,
+  intent(event) {
+    if (event.kind === 'box') return selectInBox(event.from, event.to, event.extend);
+    if (event.kind === 'tap') {
+      const unit = pick(event.at);
+      if (unit != null) return selectUnit(unit, event.extend);
+    }
+    moveSelected(camera.rig.toWorld(event.at.x, event.at.y));
+  },
+});
+
+// During rendering, field.box is null or { from, to, extend }.
+// When removing the view
+field.dispose();
+```
+
+### Core
+
+```ts
+import { BattlefieldInput } from '@pocketrts/input/battlefield/core';
+
+const input = new BattlefieldInput({ intent: console.log });
+input.down(1, { x: 20, y: 50 }, { extend: true });
+input.move(1, { x: 60, y: 80 });
+input.up(1, { x: 70, y: 90 }); // One box from (20, 50) to (70, 90).
+```
+
+- `down(id, point, { mode, extend }?)` starts a press. The default mode is `select`. A tap reports
+  `{ kind: 'tap', at, extend }` and a drag previews a box. The modifier defaults to false and stays
+  fixed through release. A game can interpret it as add or toggle.
+- In `touch` mode, a tap works the same way. Dragging pans until you call `hold(id)` on a stationary
+  press to arm a box. A hold alone shows coincident corners and consumes the tap. A pan already underway
+  ignores the deadline. In `pan` mode only drags act. In `order` mode only a tap emits `{ kind: 'order', at }`.
+- Forward `move(id, point)` and `up(id, point)`. A completed box emits `{ kind: 'box', from, to, extend }`
+  in drag order with the final release point, even when it differs from the last move.
+  The optional `camera` handles incremental grabs and pinch start, steps and end. A second pointer
+  discards the preview and prevents selection or orders until all pointers lift.
+- Read `active`, `pinching` and `box` during rendering. Call `cancel()` to abandon all pointers on interruption.
+  `tapSlop` defaults to 10 screen units and must be finite and nonnegative. `minPinchSpan` defaults to 1
+  and must be finite and positive. Invalid thresholds throw `RangeError`.
+
+### Kit
+
+The Kit exposes the same three getters and `cancel()`. It forwards primary mouse and pen presses in
+`select` mode, touch in `touch` mode, middle or Space + primary in `pan` mode and secondary in `order` mode.
+Focus the surface before holding Space. Shift or an optional `extend()` callback sets the selection modifier.
+Escape consumes and cancels an active gesture. The application can handle other keys, including an idle Escape,
+by checking `event.defaultPrevented` in a listener registered after mounting.
+
+- `holdMs` defaults to 400 ms and must be finite and nonnegative or mounting throws `RangeError`.
+  `accept(event)` can veto a press before capture. `toScreen(clientX, clientY)` defaults to CSS pixels from
+  the upper left of the bounding box. Supply a converter for a scaled canvas or a different SVG coordinate system.
+- The Kit focuses the surface on press, suppresses its context menu and sets its touch action to none.
+  Capture loss, pointer cancellation, blur or a hidden document cancels input. Call `cancel()` on layout
+  or mode changes. `dispose()` also removes all listeners and restores the previous touch action. It is safe
+  to call again.
+- To add wheel and trackpad handling, use `attachCamera(surface, camera, { window, middleDrag: false })`
+  from `@pocketrts/input/browser` with the same coordinate conversion. Keep its separate cleanup function.
 
 ## Gestures
 

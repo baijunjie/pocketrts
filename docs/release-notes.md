@@ -1,5 +1,18 @@
 # Package release notes
 
+## Unreleased battlefield, scene and match Kits
+
+These additions keep the existing imports. Try the [local archives and integration examples](rts-integration.md) before release.
+
+| Package | Integration notes |
+|---|---|
+| `@pocketrts/input` | `battlefield/kit` owns pointer capture and gesture cancellation. Remove competing map listeners, keep hit testing in the game and dispose the binding on unmount. |
+| `@pocketrts/three` | `scene/kit` manages batches and per-frame picking. Give each model a conservative radius and submit stable IDs. Dispose the scene layer before releasing shared assets. |
+| `@pocketrts/lockstep` | The new `kit` entry drives synchronous worlds. Core also reports comparisons through the optional `checked` hook. Keep worker scheduling in Core and apply control changes in turn order. |
+| `@pocketrts/net` | Use `connectSeats` from `lobby/kit` on all peers of a host-authoritative match. Keep the original playing lobby and check `canAct` after reconnecting. |
+
+Use the same match code and return policy on every candidate host. Checksums detect divergence in cooperating clients. They do not prevent cheating. The signaling service is unchanged.
+
 ## December 2026 camera reset
 
 `@pocketrts/input` 0.9.0 adds `CameraController.reset(true)`. Call `update(dt)` each frame with elapsed seconds to ease the enabled axes back to their home orientation about the view centre. The shortest turn can end at `homeYaw` plus a whole number of turns. Compare headings modulo 2π. Both `reset()` and `reset(false)` restore the configured angles immediately.
