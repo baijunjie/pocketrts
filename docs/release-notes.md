@@ -1,5 +1,12 @@
 # Package release notes
 
+## Unreleased input 0.12.0
+
+The [virtual cursor and HUD](rts-integration.md#virtual-cursor-and-hud) Kits handle browser pointer lock,
+tooltips, card gestures and horizontal scrolling. All 0.11.0 imports remain available. The HUD Core
+also resolves through `@pocketrts/input/hud`. Mount pointer lock before window capture listeners
+and remove overlapping gesture handlers when adopting the Kits.
+
 ## December 2026 battlefield gestures and batched matches
 
 - `@pocketrts/input` 0.11.0 adds [per-press gestures](rts-integration.md#map-one-press-at-a-time) to the battlefield Core and Kit. Existing mappings remain the default. Use the Kit's `press` option to route a drag, return `null` to leave a button to another binding, and choose when to sample selection modifiers.

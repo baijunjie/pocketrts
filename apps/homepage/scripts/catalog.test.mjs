@@ -37,7 +37,7 @@ test('finds each public library once, including legacy names and demos with help
 
 test('pairs Core and Kit imports discovered from published entry points', () => {
   const paired = discover().flatMap(pkg => pkg.levels.map(level => level.path))
-  for (const feature of ['audio', 'input/battlefield', 'input/minimap', 'lockstep', 'measure', 'net/lobby', 'three/scene']) {
+  for (const feature of ['audio', 'input/battlefield', 'input/minimap', 'input/pointer-lock', 'input/hud', 'lockstep', 'measure', 'net/lobby', 'three/scene']) {
     for (const layer of ['core', 'kit']) assert.ok(paired.includes('@pocketrts/' + feature + '/' + layer))
   }
 })

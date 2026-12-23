@@ -24,6 +24,17 @@ The demo supplies the [map projection](src/view.ts), SVG artwork, hit tests and 
 [`src/main.ts`](src/main.ts) maps **Aim flight** drags and keyboard input to landing orders, and
 [`src/flight.ts`](src/flight.ts) applies the requested heading on arrival.
 
+## Flight deck and mouse controls
+
+- [`src/deck.ts`](src/deck.ts) exports `mountDeck`, which binds the drone cards, tooltip and scroll controllers,
+  and the optional pointer lock and cursor. The page supplies selection, flight orders and the drop projection.
+- [`src/main.ts`](src/main.ts) wires the deck to the battlefield, camera and radar, and owns removing and
+  restoring the controllers.
+- [`index.html`](index.html) supplies the controls and the standalone link for embedded views.
+
+Try the [standalone flight map](https://pocketrts.com/demos/input/) to use mouse lock from its own tab.
+The cards also work with the regular pointer, keyboard and touch.
+
 ## Run
 
 After `pnpm install` at the repository root, run `pnpm --filter @pocketrts/input-demo dev` there and open the URL Vite prints (default `http://localhost:5186/`).

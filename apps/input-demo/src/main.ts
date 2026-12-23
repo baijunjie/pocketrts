@@ -1,4 +1,5 @@
 import './style.css';
+import { mountDeck } from './deck.js';
 import { advance, arrival, coords, depart, type Aircraft, type Flight } from './flight.js';
 import { CameraController, type Point } from '@pocketrts/input';
 import { attachCamera } from '@pocketrts/input/browser';
@@ -112,7 +113,8 @@ camera.edgeScroll = false;
 const field = mountBattlefield(map, {
   camera, extend: () => additive,
   // A second finger on the map must not leave a pending order or pan on the radar.
-  accept() {
+  accept(): boolean {
+    if (deck?.active) return false;
     pending = [];
     radar.cancel();
     return true;
@@ -143,15 +145,46 @@ const field = mountBattlefield(map, {
     order(view.toWorld(intent.at.x, intent.at.y));
   },
 });
-const detach = attachCamera(map, camera, { window, middleDrag: false });
+
 const radar = mountMinimap(canvas, {
   worldWidth: width, worldHeight: height, initialObserver: 0,
-  accept: () => !field.active,
+  accept: (): boolean => !field.active && !deck?.active,
   action(kind, at) {
     if (kind === 'order') order(at);
     else camera.focus(at.x, at.y);
   },
 });
+function bindDeck(): ReturnType<typeof mountDeck> {
+  return mountDeck({
+    count: drones.length,
+    busy: () => field.active,
+    begin: radar.cancel,
+    describe(i) {
+      const goal = drones[i].goal;
+      return `Drone ${i + 1} · ${goal ? 'Flying to ' + coords(goal) : 'Standing by'}. Drag to send it.`;
+    },
+    select(i, center) {
+      radar.cancel();
+      select([drones[i]], !center && additive);
+      if (center) camera.focus(drones[i].at.x, drones[i].at.y);
+    },
+    project({ x, y }) {
+      const surface = document.elementFromPoint(x, y);
+      if (surface === canvas) return radar.clientToWorld(x, y);
+      if (surface !== map) return null;
+      const rect = map.getBoundingClientRect();
+      return view.toWorld(x - rect.left, y - rect.top);
+    },
+    send(i, point) {
+      radar.cancel();
+      select([drones[i]], false);
+      order(point);
+    },
+  });
+}
+let deck: ReturnType<typeof mountDeck> | undefined = bindDeck();
+// The lock intercepts physical mouse input before the camera tracks it on window.
+let detach = attachCamera(map, camera, { window, middleDrag: false });
 const river = new Path2D(document.querySelector('#river')!.getAttribute('d')!);
 const road = new Path2D(document.querySelector('#road')!.getAttribute('d')!);
 const terrain = worldLayer((ctx, ratio) => {
@@ -205,7 +238,11 @@ function draw(nowMs: number): void {
   scale.textContent = Math.round(view.zoom * 100) + '%';
   zoomIn.disabled = view.zoom >= camera.maxZoom;
   zoomOut.disabled = view.zoom <= camera.minZoom;
-  clear.disabled = !total;
+  if (clear.disabled !== !total) {
+    clear.disabled = !total;
+    clear.dataset.tooltip = total ? 'Clear the selection.' : 'Select a drone first to enable Clear.';
+  }
+  deck?.update(drones.map(d => d.selected));
   radar.update({
     nowMs, observer: 0, camera: view.corners, layers: { terrain },
     markers: [
@@ -223,6 +260,7 @@ function toggleExtend(): void {
 }
 
 function resetView(): void {
+  deck?.cancel();
   field.cancel();
   radar.cancel();
   camera.release();
@@ -269,6 +307,18 @@ click('out', () => camera.zoomCenter(0.8));
 click('turn', () => camera.turn(Math.PI / 6));
 click('reset', resetView);
 click('restart', restart);
+click('toggle', () => {
+  if (deck) {
+    deck.dispose();
+    deck = undefined;
+  } else {
+    detach();
+    deck = bindDeck();
+    detach = attachCamera(map, camera, { window, middleDrag: false });
+  }
+  button('toggle').textContent = deck ? 'Remove kits' : 'Restore kits';
+  dirty = true;
+});
 
 function arrow(key: string, step: number): Point | undefined {
   switch (key) {
@@ -349,6 +399,7 @@ function dispose(): void {
   cancelAnimationFrame(frame);
   events.abort();
   resize.disconnect();
+  deck?.dispose();
   field.dispose();
   radar.dispose();
   detach();

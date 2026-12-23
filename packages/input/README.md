@@ -1,6 +1,7 @@
 # @pocketrts/input
 
-Input handling for real-time strategy games, pure logic with no runtime dependencies:
+Input handling for real-time strategy games with no runtime dependencies. Use DOM-free Core logic
+with a custom input loop or mount the optional Kits for browser event handling.
 
 - **Battlefield input**: combine taps, box previews, secondary orders, grabs and pinches with optional browser controls.
 - **Gestures**: a tap, a single-pointer drag (for a selection box) and a two-pointer pinch that scales, rotates and pans at once, recognized from pointer ids and positions.
@@ -15,6 +16,18 @@ pnpm add @pocketrts/input
 ```
 
 ES module, TypeScript types included.
+
+## Source map
+
+| Source | Responsibility |
+|--------|----------------|
+| [`src/index.ts`](src/index.ts) | The package root exposes gesture and camera logic, including the recognizer in [`src/gestures.ts`](src/gestures.ts), the pinch step in [`src/pinch.ts`](src/pinch.ts) and the `Point` type in [`src/point.ts`](src/point.ts). |
+| [`src/battlefield.ts`](src/battlefield.ts) and [`src/battlefieldKit.ts`](src/battlefieldKit.ts) | `BattlefieldInput` interprets presses and `mountBattlefield` routes browser input to it. |
+| [`src/camera.ts`](src/camera.ts) and [`src/browser.ts`](src/browser.ts) | `CameraController` acts on a caller-supplied `CameraRig` and `attachCamera` adds optional browser wiring through `@pocketrts/input/browser`. |
+| [`src/wheel.ts`](src/wheel.ts), [`src/edge.ts`](src/edge.ts), [`src/focus.ts`](src/focus.ts), [`src/controls.ts`](src/controls.ts) and [`src/devices.ts`](src/devices.ts) | Camera and input helpers cover wheel classification, edge scrolling, unit focus, slider and joystick mapping, and device and layout routing. |
+| [`src/minimap.ts`](src/minimap.ts) and [`src/minimapKit.ts`](src/minimapKit.ts) | Core projects minimap geometry and the Kit mounts a Canvas panel. |
+| [`src/hud.ts`](src/hud.ts) and [`src/hudKit.ts`](src/hudKit.ts) | Core handles layout, button state and tooltip placement, and the Kit exports the DOM controllers. |
+| [`src/pointerLock.ts`](src/pointerLock.ts) and [`src/pointerLockKit.ts`](src/pointerLockKit.ts) | Core handles cursor and click calculations, and the Kit binds the browser's pointer lock. |
 
 ## Battlefield input
 
@@ -261,6 +274,32 @@ Open [the sector map](http://127.0.0.1:8000/examples/convoy.html) to move a tank
 |--------|------|
 | `HudLayout`, `Size`, `Insets` | Fit the HUD inside the screen's safe area and convert between screen and logical coordinates. |
 | `HudButtons`, `HudButton`, `HudAction` | Track each pointer captured by a button and report taps and holds separately from battlefield gestures. |
+
+`@pocketrts/input/hud/core` exports the same Core as `@pocketrts/input/hud`, including
+`placeTooltip` for arranging a floating label within given bounds.
+
+## DOM HUD (`@pocketrts/input/hud/kit`)
+
+| Export | Responsibility |
+|--------|----------------|
+| [`mountTooltips`](src/hudTooltips.ts) | Attaches hover, keyboard focus and touch or pen hold descriptions to DOM controls. |
+| [`mountCards`](src/hudCards.ts) | Owns card presses and pointer capture and reports taps, holds, drag previews and drops. |
+| [`mountHorizontalScroll`](src/hudScroll.ts) | Maps wheel and drag movement onto an overflowing row. |
+
+The controllers are independently mountable. The application owns the controls, their content and the actions
+that follow each gesture. See the [flight deck](../../apps/input-demo/src/deck.ts) for their public imports and wiring.
+
+## Pointer lock
+
+| Entry point | Export | Responsibility |
+|-------------|--------|----------------|
+| `@pocketrts/input/pointer-lock/core` | [`moveVirtualCursor`, `clickCount`](src/pointerLock.ts) | Compute cursor movement within the viewport and the click sequence without browser state. |
+| `@pocketrts/input/pointer-lock/kit` | [`mountPointerLock`](src/pointerLockKit.ts) | Owns the browser lock lifecycle and routes mouse events and DOM pointer capture through the virtual cursor. |
+
+The [flight deck](../../apps/input-demo/src/deck.ts) draws the cursor and handles the lock controls.
+Its [page wiring](../../apps/input-demo/src/main.ts) mounts the lock ahead of camera listeners on
+the window. The locked cursor and DOM gestures share client CSS-pixel coordinates. The game maps
+those coordinates into the scene.
 
 ## Camera control
 

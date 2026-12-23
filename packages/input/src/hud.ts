@@ -110,3 +110,22 @@ export class HudButtons<T> {
     else this.presses.delete(pointer);
   }
 }
+
+/**
+ * Place a floating label around an anchor in the same local units as the bounds.
+ * Prefer below, flip to the roomier side if needed and clamp both axes. The returned
+ * height is the room available without covering the anchor, useful for scrollable text.
+ */
+export function placeTooltip(anchor: Point & Partial<Size>, label: Size, bounds: Size, gap = 8) {
+  const right = anchor.x + (anchor.width ?? 0) + gap;
+  const bottom = anchor.y + (anchor.height ?? 0) + gap;
+  const above = anchor.y - gap, below = bounds.height - bottom;
+  const flip = below < label.height && above > below;
+  const x = right + label.width <= bounds.width ? right : anchor.x - gap - label.width;
+  const y = flip ? above - label.height : bottom;
+  return {
+    x: Math.max(0, Math.min(x, bounds.width - label.width)),
+    y: Math.max(0, Math.min(y, bounds.height - label.height)),
+    availableHeight: Math.max(0, flip ? above : below),
+  };
+}

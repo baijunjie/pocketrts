@@ -1,6 +1,6 @@
-# Touch HUD layout and buttons
+# HUD layout, buttons and DOM controls
 
-`@pocketrts/input/hud` takes coordinates and pointer events as data. The game chooses the controls, draws them, routes events and interprets actions.
+`@pocketrts/input/hud` and `@pocketrts/input/hud/core` expose the same DOM-free layout, button and placement operations. The game supplies controls, content and action meanings. The optional Kit handles browser interactions.
 
 ## Safe area and scale
 
@@ -16,3 +16,50 @@
 - Use `captured(pointer)` to keep captured ids out of battlefield gestures through release or cancellation. `move(pointer, at)` outside the button cancels activation permanently for that press, even if it moves back inside. Capture continues.
 - `update(nowMs)` reports holds that reached the threshold, once per eligible press. Poll even without movement. `up(pointer, at, nowMs)` releases the pointer and returns a tap or, if already due, a hold. An already reported hold, release outside, disabled button, cancelled press or unknown pointer yields `undefined`. Each action includes `id`, `pointer` and `kind`.
 - `cancel(pointer)` forgets one press. `cancel()` forgets all presses. Cancel on focus loss, layout changes or control replacement.
+
+## Floating labels
+
+`placeTooltip(anchor, label, bounds, gap = 8)` takes a point with optional width and height, a label size and a bounding size in the same local units. It prefers the right side and falls back to the left. It prefers below and flips above when the label does not fit below and there is more space above. The result gives clamped `x` and `y` and the `availableHeight` on the chosen side.
+
+## DOM controls
+
+`@pocketrts/input/hud/kit` offers three independent controllers. Each has a repeatable `dispose()` that ends its interactions and removes its listeners and scheduled work. Pointer positions and travel thresholds use viewport client CSS pixels. The same controls accept the virtual mouse described in `docs/product/input-pointer-lock.md` "Virtual mouse events".
+
+### Tooltips
+
+`mountTooltips(root, options?)` delegates to controls with nonempty `data-tooltip` inside a positioned root. This includes disabled buttons, even when their parent receives the pointer. Style the returned `element` before use. It has role `tooltip`. While shown, its ID is added to the source's `aria-describedby`. Hiding, switching sources and disposal remove the association while preserving unrelated IDs.
+
+| Mode | When it appears |
+|---|---|
+| `hover` | After `hoverMs` (400 ms) over a control with no mouse buttons down. Changing targets restarts the delay. |
+| `focus` | Immediately on keyboard focus matching `:focus-visible`. Losing focus dismisses it. |
+| `hold` | After `holdMs` (500 ms) on a primary touch or pen press. Moving farther than `tapSlopPx` (8 px) before the threshold cancels it. |
+
+A successful hold can stay visible after release. The Kit prevents the held release's default action and suppresses a matching pointer click within the travel limit for less than 800 ms. Use `blocked(source)` when another interaction, such as a card drag, owns the source and its release. Escape, Tab, an outside wheel or resize hides the tip. Focus loss at the window, hiding the document, fullscreen changes and pointer lock changes reset tooltip input. `hide()` also cancels a pending tip.
+
+Visible tips refresh every `refreshMs` (150 ms) and on `refresh()`. Identity defaults to the source element. A stable `key(source)` lets a replacement at the same point retain a hover or hold. A held source can move while it remains visible and unobscured. Focus tips require the focused element itself. Cancelling a held pointer or losing capture before release dismisses its tip.
+
+Text defaults to the attribute value. `render(box, source, mode)` may supply custom content and return an optional `anchor` or a `host` sharing the root's origin. Placement accounts for CSS scaling, root scrolling and the visible viewport. Hover uses the pointer by default and focus and hold use the control. `gapPx` (8) and optional `maxWidthPx` use unscaled root units. Overflowing tips accept scrolling and can take a `scrollableClass`. Disposal removes the box.
+
+### Card gestures
+
+`mountCards(root, { resolve, intent, ...options })` handles one pointer at a time. `resolve(event)` returns null to decline or a card with an `element` inside the root and a game-defined `value`. Disabled cards cannot start a gesture. A secondary mouse press reports `secondary` immediately without capture. The root captures an accepted primary press and suppresses native touch gestures and context menus. Handle keyboard activation separately through button clicks with zero detail.
+
+Each intent includes the resolved `card`, `pointer` ID and client point `at`. Optional `pressedClass` marks a card while a tap is still possible. Enable gestures per card.
+
+- An ordinary release reports `tap`. With `doubleTap`, the first tap is immediate. A second tap on the same element with the same pointer type reports `double-tap` if the second press starts within `doubleMs` (300 ms) of the first release. Finger IDs may differ. An intervening outside press, key or cancellation clears the pair.
+- With `hold`, staying eligible for `holdMs` (500 ms) reports `hold` once and rules out a tap. A held draggable card can still start a drag.
+- With `drag`, moving at least `dragPx` (8 px) starts a drag, taking precedence over scrolling. A `drag-start` is followed by `preview` updates. Call `refresh()` when the scene moves beneath a stationary pointer. A release that first crosses the threshold without a drag move cancels the tap.
+- Without drag, movement beyond `tapSlopPx` (8 px) before a hold abandons the tap and pans the supplied `scroll` controller if present. Returning to the start does not restore the tap.
+
+`project(at, card)` maps a preview or release to a drop value. The default is the client point. A null result or distance below `dropPx` (default `dragPx`) gives a null preview destination and prevents a drop. Release samples the destination again. Every captured exit emits `end` for clearing visuals before any `drop`, `tap` or `double-tap`. The game draws previews and commits valid destinations.
+
+`active` and `dragging` report gesture state. `cancel()`, Escape, another mouse button during movement, loss of capture or window focus, pointer cancellation, document hiding, pointer lock changes and disposal abort the gesture. Removing, replacing or disabling the pressed card also cancels it. Disposal restores the root's previous inline touch action.
+
+### Horizontal scrolling
+
+`mountHorizontalScroll(element, options?)` consumes nonzero wheel movement while the row overflows, including at either edge. It prevents default scrolling and stops propagation to enclosing camera controls. Ctrl-wheel, previously prevented wheels and wheels on rows without overflow pass through. The larger absolute delta wins, with ties going to the vertical axis. A line is `linePx` (33 px) and a page is the visible row width. With `rtl: true`, offsets run from zero toward negative values and vertical wheel motion is reversed.
+
+`left` exposes the current scroll offset. `pan(from, deltaX)` converts a drag from its initial offset using the row's CSS scale. `moved(left, previous)` reports changes from wheel or pan. `edges({ overflow, atStart, atEnd })` reports initial state and changes, with `tolerancePx` (1 px) at either end. Use `refresh()` to recheck after layout changes.
+
+All numeric Kit options must be finite and nonnegative. `refreshMs`, `maxWidthPx` and `linePx` must be positive when supplied. Invalid values throw `RangeError`.

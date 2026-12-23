@@ -116,6 +116,8 @@ async function exercise(page, demo) {
       await page.mouse.up()
       await page.locator('#status').filter({ hasText: /6 arrived/ }).waitFor()
       await page.waitForFunction(() => document.querySelectorAll('#drones use[transform="rotate(-90)"]').length === 6)
+      await exerciseDeck(page)
+      await simulatedLock(page)
       break
     }
     case 'netplay': {
@@ -216,6 +218,119 @@ function watch(context, errors) {
   })
 }
 
+async function exerciseDeck(page) {
+  await page.setViewportSize({ width: 1200, height: 1000 })
+  await page.click('#restart')
+  const card = page.locator('#cards button').first()
+  const tip = page.locator('.flight-tip')
+  const map = page.locator('#map')
+  await card.hover()
+  await tip.waitFor()
+  assert.match(await tip.innerText(), /Drone 1/)
+  assert.equal(await card.getAttribute('aria-describedby'), await tip.getAttribute('id'))
+  await page.keyboard.press('Escape')
+  await tip.waitFor({ state: 'hidden' })
+  assert.equal(await card.getAttribute('aria-describedby'), null)
+  await page.locator('#next').focus()
+  await page.keyboard.press('Shift+Tab')
+  await tip.waitFor()
+  assert.match(await tip.innerText(), /Drone 6/)
+  await page.keyboard.press('Enter')
+  await page.locator('#status').filter({ hasText: 'Selected 6.' }).waitFor()
+  await page.click('#restart')
+  for (let i = 0; i < 3; i++) {
+    await page.click('#toggle')
+    assert.equal(await page.locator('#cards button').count(), 0)
+    assert.equal(await page.locator('[role="tooltip"]').count(), 0)
+    await page.click('#toggle')
+    assert.equal(await page.locator('#cards button').count(), 6)
+  }
+  const scale = await page.innerText('#scale')
+  await card.hover()
+  await page.mouse.wheel(0, 120)
+  await page.waitForFunction(() => document.querySelector('#cards').scrollLeft > 0)
+  assert.equal(await page.innerText('#scale'), scale)
+  await page.click('#back')
+  await card.dragTo(map)
+  await page.locator('#status').filter({ hasText: /Moving 1|1 arrived/ }).waitFor()
+  await page.waitForFunction(() => document.querySelectorAll('#drones > .selected').length === 1)
+  await page.click('#restart')
+  await page.locator('#drones > .selected').waitFor({ state: 'detached' })
+  await card.hover()
+  await page.mouse.down()
+  await map.hover()
+  await page.locator('#drop.valid').waitFor()
+  await page.mouse.move(2, 2)
+  const marker = await page.locator('#drop').boundingBox()
+  assert.ok(marker.x >= 0 && marker.y >= 0)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  assert.equal(await page.locator('#drop').isVisible(), false)
+  assert.equal(await page.locator('#flag').isVisible(), false)
+  assert.equal(await page.locator('#drones > .selected').count(), 0)
+}
+
+// Deterministic refusal and interrupted capture, even on headless browsers that never grant a lock.
+// Reload into a clean document afterwards. A simulated grant checks routing only.
+async function simulatedLock(page) {
+  await page.evaluate(() => {
+    const root = document.documentElement
+    root.requestPointerLock = () => Promise.reject(new DOMException('Blocked', 'NotAllowedError'))
+  })
+  if (await page.locator('#lock').isEnabled()) await page.click('#lock')
+  await page.locator('#lock-state').filter({ hasText: /denied|unavailable/ }).waitFor()
+  const card = page.locator('#cards button').first()
+  await card.click()
+  await page.locator('#status').filter({ hasText: 'Selected 1.' }).waitFor()
+  if (await page.locator('#lock').isDisabled()) return
+  await page.click('#restart')
+  await page.evaluate(() => {
+    document.documentElement.requestPointerLock = () => new Promise((_, reject) => {
+      window.denyLock = () => reject(new DOMException('Blocked', 'NotAllowedError'))
+    })
+  })
+  await page.click('#lock')
+  await page.keyboard.press('Tab')
+  await page.getByRole('button', { name: 'Cancel request' }).click()
+  await page.evaluate(() => window.denyLock())
+  assert.equal(await page.innerText('#lock'), 'Lock mouse')
+  assert.match(await page.innerText('#lock-state'), /regular pointer/)
+  await page.evaluate(() => {
+    const root = document.documentElement
+    root.requestPointerLock = () => {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: root })
+      document.dispatchEvent(new Event('pointerlockchange'))
+      return Promise.resolve()
+    }
+  })
+  await page.click('#lock')
+  await page.waitForSelector('#cursor')
+  const move = (selector, buttons) => page.evaluate(({ selector, buttons }) => {
+    const r = document.querySelector(selector).getBoundingClientRect()
+    const cursor = document.querySelector('#cursor').getBoundingClientRect()
+    document.pointerLockElement.dispatchEvent(new PointerEvent('pointermove', {
+      bubbles: true, pointerType: 'mouse', pointerId: 7, button: -1, buttons,
+      movementX: Math.round(r.x + r.width / 2 - cursor.x - 2),
+      movementY: Math.round(r.y + r.height / 2 - cursor.y - 2),
+    }))
+  }, { selector, buttons })
+  await move('#cards button', 0)
+  await page.locator('.flight-tip').waitFor()
+  await page.evaluate(() => document.pointerLockElement.dispatchEvent(new PointerEvent('pointerdown', {
+    bubbles: true, cancelable: true, pointerType: 'mouse', pointerId: 7, button: 0, buttons: 1,
+  })))
+  await move('#map', 1)
+  await page.locator('#drop.valid').waitFor()
+  await page.evaluate(() => {
+    delete document.pointerLockElement
+    document.dispatchEvent(new Event('pointerlockchange'))
+  })
+  await page.locator('#drop').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('#cursor').isVisible(), false)
+  assert.equal(await page.locator('#flag').isVisible(), false)
+  await page.reload()
+}
+
 // Two simultaneous touches and touchcancel are not available through Playwright's tap helper.
 async function touchMap(url, errors) {
   const context = await browser.newContext({
@@ -259,6 +374,24 @@ async function touchMap(url, errors) {
     await touch('touchMove', { x: point.x + 65, y: point.y + 60 })
     await touch('touchCancel')
     await page.locator('#box.visible').waitFor({ state: 'detached' })
+    await selected(0)
+
+    const card = page.locator('#cards button').first()
+    await card.scrollIntoViewIfNeeded()
+    const box = await card.boundingBox()
+    const press = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await touch('touchStart', press)
+    await page.locator('.flight-tip').waitFor()
+    await touch('touchEnd')
+    await selected(0)
+    await touch('touchStart', press)
+    const area = await map.boundingBox()
+    await touch('touchMove', { x: area.x + area.width / 2, y: area.y + area.height / 2 })
+    await page.locator('#drop.valid').waitFor()
+    await touch('touchEnd')
+    await selected(1)
+    await page.locator('#flag.visible').waitFor()
+    await page.tap('#restart')
     await selected(0)
 
     // The second finger starts a map tap while the radar still holds the first.

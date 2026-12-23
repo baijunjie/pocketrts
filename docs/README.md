@@ -28,7 +28,8 @@
 - [product/units-selection.md](product/units-selection.md) — `@pocketrts/units` behaviour: what stays in the game, unit identity and references (slot + UID, when a reference is live, the filter, `rememberUnits` / `liveSlots` / `liveUids` / `pruneUnits`), the selection (`marks`, `set` modes and their ordering rules, `prune`) and control groups (keyed by any integer, dead or reused members dropped for good, filter-rejected members kept, `assignGroup` / `appendGroup` / `recallGroup` / `hasGroup` / `occupiedGroups`).
 - [product/units-combat.md](product/units-combat.md) — target selection, firing arcs, attack and deployment timing, interception, spread, flight and area hits.
 - [product/units-orders.md](product/units-orders.md) — order queues, target identity and observer-safe route segments.
-- [product/input-hud.md](product/input-hud.md) — safe-area scaling, pointer capture, taps, holds and cancellation.
+- [product/input-hud.md](product/input-hud.md) — safe-area scaling, pointer capture, tooltip placement and accessibility, card taps, holds, drag previews, drops, horizontal scrolling and cancellation.
+- [product/input-pointer-lock.md](product/input-pointer-lock.md) — virtual cursor movement, click counts, browser lock requests and release, event routing, capture and cleanup.
 - [product/input-minimap.md](product/input-minimap.md) — projection, client coordinates, cached Canvas layers, fog, combat pings, independent signals and gesture routing.
 - [product/input-gestures.md](product/input-gestures.md) — `@pocketrts/input` overview, battlefield press policies, drag previews, selection and gestures: what stays in the game, layouts, pointer routing (`resolveLayout`, `usesGestures`) and input kind (`InputKindTracker`, times in seconds), the gesture recognizer (pointer events, taps and drags with the `dragStart` veto, pinches and the pointer pair, further pointers and re-forming the pair, missed ups, whole-gesture `cancel()`, options `tapSlop` / `minPinchSpan` and their defaults) and pinch steps (scale, rotation in (−π, π] clockwise on a y-down screen, midpoints, minimum span).
 - [product/input-camera.md](product/input-camera.md) — `@pocketrts/input` camera control: what stays in the game, the `CameraRig` contract and units, `CameraController` (the three zoom anchors, pan and grab, zoom slider, turn / tilt / orbit / reset, turn keys with tap step and easing, finger pinches and `twist`, Safari trackpad pinches, wheel routing, one source per pinch, edge scrolling with exit direction and the mouse-only rule, held pans and zoom, focus, following and its end reasons, `release`, fixed orientation, options and defaults), the browser adapter `@pocketrts/input/browser`, and helpers (wheel classification, edge speed, cluster centre, zoom slider, joystick reading).
@@ -55,7 +56,7 @@
 
 ## Integration examples
 
-- [rts-integration.md](rts-integration.md) — Core and Kit entry points, local archive checks and integration examples for per-press battlefield input, scene lifetimes, batched simulation, verified match returns, saves, contacts, rendering quality, map generation, alliance intelligence, lobby and match control, minimaps, Node measurement workers, combat, orders, environment schedules, HUD controls, audio and scene helpers.
+- [rts-integration.md](rts-integration.md) — Core and Kit entry points, local archive checks and integration examples for pointer lock, DOM cards and tooltips, per-press battlefield input, scene lifetimes, batched simulation, verified match returns, saves, contacts, rendering quality, map generation, alliance intelligence, lobby and match control, minimaps, Node measurement workers, combat, orders, environment schedules, HUD controls, audio and scene helpers.
 
 ## Netplay topics
 

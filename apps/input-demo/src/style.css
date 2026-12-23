@@ -37,3 +37,35 @@
   #map { aspect-ratio: 6/5 }
 }
 #routes { fill: none; stroke: #1b3b40; stroke-width: 3; stroke-dasharray: 5 5; stroke-linecap: round }
+
+.roster { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 6px }
+.lab .roster > button { font-size: 1.5rem; padding: 0; line-height: 1 }
+.lab .roster > button:disabled { opacity: .7 }
+#cards {
+  display: flex; overflow-x: auto; gap: 8px; padding: 5px;
+  direction: ltr; scrollbar-width: thin; scrollbar-color: var(--blue) #172722; overscroll-behavior-x: contain;
+}
+.lab #cards button {
+  display: flex; align-items: center; justify-content: center; gap: 6px; flex: 0 0 116px; white-space: nowrap;
+  padding: 5px 6px; font-size: .9rem; touch-action: none; user-select: none; -webkit-touch-callout: none;
+}
+#cards svg { width: 31px; height: 29px; flex: none }
+.lab #deck p, .lab .bindings p { font-size: .9rem; margin-block-start: 6px }
+.lab .bindings { border-block-start: 1px solid var(--edge); padding-block-start: 14px }
+.lab #lock-state { padding: 0; border: none }
+.lab .bindings a { color: #245e52 }
+.flight-tip, #drop, #cursor { position: fixed; top: 0; left: 0; z-index: 2; pointer-events: none }
+.flight-tip, #drop {
+  background: #152c25; border: 1px solid var(--green); border-radius: 8px;
+  color: white; padding: 8px 12px; font-size: .9rem; box-shadow: 0 4px 12px #0c1d1855;
+}
+#drop { border-color: var(--signal); max-width: 100vw }
+#drop.valid { background: var(--green); color: var(--ink); border-color: #173830 }
+#cursor { display: none; z-index: 3 }
+.locked #cursor { display: block }
+.lab.locked button:enabled.hover { box-shadow: inset 0 0 0 3px #367e59 }
+.lab.locked button:enabled:hover:not(.hover) { box-shadow: none }
+
+.lab { position: relative }
+.lab #cards .pressed { background: var(--signal) }
+.lab .flight-tip { max-inline-size: 22rem }

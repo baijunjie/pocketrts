@@ -19,6 +19,8 @@ worlds, 0.6.0 or later for batched simulations, or `@pocketrts/net` 0.10.0 or la
 | [Measure in Node](#headless-measurements) | `runBatch` from `@pocketrts/measure/core` | `createPool` from `@pocketrts/measure/kit` |
 | [Play sound](#spatial-sound-and-voice-limits) | `VoiceMixer` from `@pocketrts/audio/core` | `BrowserAudio` from `@pocketrts/audio/kit` |
 | [Command units](#battlefield-input) | `BattlefieldInput` from `@pocketrts/input/battlefield/core` | `mountBattlefield` from `@pocketrts/input/battlefield/kit` |
+| [Lock the mouse](#virtual-cursor-and-hud) | `moveVirtualCursor` and `clickCount` from `@pocketrts/input/pointer-lock/core` | `mountPointerLock` from `@pocketrts/input/pointer-lock/kit` |
+| [Bind a HUD](#virtual-cursor-and-hud) | `HudLayout`, `HudButtons` and `placeTooltip` from `@pocketrts/input/hud/core` | `mountCards`, `mountTooltips` and `mountHorizontalScroll` from `@pocketrts/input/hud/kit` |
 | [Draw a battlefield](#scene-lifetime-and-picking) | `staticBatches` from `@pocketrts/three/scene/core` | `SceneKit` from `@pocketrts/three/scene/kit` |
 | [Recover a match](#verified-match-return) | `Lockstep` from `@pocketrts/lockstep/core` | `connectMatch` and [`connectAsyncMatch`](#run-a-batched-simulation) from `@pocketrts/lockstep/kit` |
 | [Show a minimap](#minimap-and-gestures) | `Minimap` from `@pocketrts/input/minimap/core` | `mountMinimap` from `@pocketrts/input/minimap/kit` |
@@ -42,6 +44,7 @@ done
 import assert from 'node:assert/strict'
 for (const [feature, entry] of Object.entries({
   measure: 'createPool', audio: 'BrowserAudio',
+  'input/pointer-lock': 'mountPointerLock', 'input/hud': 'mountCards',
   'input/minimap': 'mountMinimap', 'net/lobby': 'connectLobby',
   'input/battlefield': 'mountBattlefield', 'three/scene': 'SceneKit', lockstep: 'connectMatch',
 })) {
@@ -49,8 +52,9 @@ for (const [feature, entry] of Object.entries({
   const core = await import(path + '/core')
   if (feature === 'lockstep') assert.equal(typeof (await import(path + '/kit')).connectAsyncMatch, 'function')
   if (feature === 'net/lobby') assert.equal(typeof (await import(path + '/kit')).connectSeats, 'function')
-  if (feature !== 'input/battlefield') assert.equal(await import(path), core)
-  else assert.equal(typeof core.BattlefieldInput, 'function')
+  if (feature === 'input/battlefield') assert.equal(typeof core.BattlefieldInput, 'function')
+  else if (feature === 'input/pointer-lock') assert.equal(typeof core.moveVirtualCursor, 'function')
+  else assert.equal(await import(path), core)
   assert.equal(typeof (await import(path + '/kit'))[entry], 'function')
 }
 JS
@@ -722,6 +726,61 @@ const frame = { light: light(tick), ...sky(tick) };
 Keep the seed, schedule configuration and tick. Sample directly after a seek or resume.
 The weather schedule uses the low 32 seed bits. Adjacent windows may repeat. Blend the
 two chosen values with `blend` and define any visibility, movement or wind effects in the game.
+
+## Virtual cursor and HUD
+
+With `@pocketrts/input` 0.12.0, mount pointer lock before window capture listeners such as
+`attachCamera`. The virtual cursor uses viewport CSS pixels. Give its artwork fixed positioning
+at the viewport origin and `pointer-events: none`. Grant requests need a user gesture. Keep regular
+controls usable when the browser refuses or lacks support.
+
+```ts
+import { mountPointerLock } from '@pocketrts/input/pointer-lock/kit';
+import { mountCards, mountHorizontalScroll, mountTooltips } from '@pocketrts/input/hud/kit';
+
+const lock = mountPointerLock(document.documentElement, {
+  cursor(point) {
+    cursor.hidden = !point;
+    if (point) cursor.style.transform = `translate(${point.x}px, ${point.y}px)`;
+  },
+  changed(active) { toggle.textContent = active ? 'Release mouse' : 'Lock mouse'; },
+  failed() { status.textContent = 'Mouse lock unavailable. Regular controls are active.'; },
+});
+toggle.disabled = !lock.supported;
+toggle.onclick = () => lock.locked || lock.pending ? lock.exit() : lock.request();
+
+const scroll = mountHorizontalScroll(row);
+const cards = mountCards<string>(row, {
+  resolve(event) {
+    const element = (event.target as Element).closest<HTMLElement>('[data-unit]');
+    return element && { element, value: element.dataset.unit!, drag: true };
+  },
+  project({ x, y }) {
+    return document.elementFromPoint(x, y) === map ? clientToWorld(x, y) : null;
+  },
+  intent(action) {
+    if (action.kind === 'tap') select(action.card.value);
+    if (action.kind === 'preview') preview(action.drop);
+    if (action.kind === 'end') preview(null);
+    if (action.kind === 'drop') send(action.card.value, action.drop);
+  },
+});
+const tips = mountTooltips(hud, { blocked: () => cards.dragging });
+
+function dispose() {
+  toggle.onclick = null;
+  lock.dispose();
+  cards.dispose();
+  tips.dispose();
+  scroll.dispose();
+}
+```
+
+Use a positioned HUD root with `data-tooltip` text on controls. Give each native card button a
+`click` handler for keyboard and assistive activation (`event.detail === 0`). The Kit handles
+pointer taps. The [flight map](../apps/input-demo/src/deck.ts) also shows double taps, keyboard
+activation, drag previews and the scroll controls. Keep selection, disabled reasons, target
+validation and orders in the scene.
 
 ## Touch HUD
 

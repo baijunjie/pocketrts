@@ -1,7 +1,7 @@
 {
   "name": "@pocketrts/input",
-  "version": "0.11.0",
-  "description": "Input handling for RTS games without the DOM: battlefield gestures (tap, drag, pinch) and a cross-device camera controller (pan, anchored zoom, turn, tilt, focus, follow) for mouse, trackpad and touch",
+  "version": "0.12.0",
+  "description": "RTS input for mouse, trackpad and touch with optional browser bindings for battlefield gestures, cameras, minimaps, HUD controls and pointer lock",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
   "repository": {
@@ -55,6 +55,26 @@
       "types": "./dist/hud.d.ts",
       "import": "./dist/hud.js"
     },
+    "./pointer-lock/core": {
+      "@pocketrts/source": "./src/pointerLock.ts",
+      "types": "./dist/pointerLock.d.ts",
+      "import": "./dist/pointerLock.js"
+    },
+    "./pointer-lock/kit": {
+      "@pocketrts/source": "./src/pointerLockKit.ts",
+      "types": "./dist/pointerLockKit.d.ts",
+      "import": "./dist/pointerLockKit.js"
+    },
+    "./hud/core": {
+      "@pocketrts/source": "./src/hud.ts",
+      "types": "./dist/hud.d.ts",
+      "import": "./dist/hud.js"
+    },
+    "./hud/kit": {
+      "@pocketrts/source": "./src/hudKit.ts",
+      "types": "./dist/hudKit.d.ts",
+      "import": "./dist/hudKit.js"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -65,6 +85,10 @@
       "minimap/kit": ["./dist/minimapKit.d.ts"],
       "hud": ["./dist/hud.d.ts"],
       "minimap": ["./dist/minimap.d.ts"],
+      "pointer-lock/core": ["./dist/pointerLock.d.ts"],
+      "pointer-lock/kit": ["./dist/pointerLockKit.d.ts"],
+      "hud/core": ["./dist/hud.d.ts"],
+      "hud/kit": ["./dist/hudKit.d.ts"],
       "browser": ["./dist/browser.d.ts"]
     }
   },

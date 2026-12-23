@@ -95,10 +95,18 @@
             <rect id="box" fill="#c3ff87" fill-opacity=".25" stroke="#19332e" stroke-width="2" stroke-dasharray="5 3"/>
             <path id="reticle" d="M-14 0H-4M14 0H4M0-14V-4M0 14V4" stroke="#173830" stroke-width="2.5"/>
           </svg>
+          <div id="deck">
+            <div class="roster">
+              <button id="back" aria-label="Previous drone cards" aria-controls="cards">‹</button>
+              <div id="cards" role="group" aria-label="Drone cards"></div>
+              <button id="next" aria-label="Next drone cards" aria-controls="cards">›</button>
+            </div>
+            <p>Drag a card onto the map or radar. Double-tap to center. Hold for details.</p>
+          </div>
           <div class="toolbar">
             <button id="extend" aria-pressed="false">Add / remove</button>
             <button id="all">Select all</button>
-            <button id="clear">Clear</button>
+            <button id="clear" data-tooltip="Select a drone first to enable Clear.">Clear</button>
             <button id="aim" aria-pressed="false" aria-describedby="aim-help">Aim flight</button>
           </div>
           <p id="status" role="status">Select a drone or drag a box to begin.</p>
@@ -114,6 +122,14 @@
             <button id="reset">Reset view</button>
           </div>
           <button id="restart" class="primary">Restart drill</button>
+          <section class="bindings" aria-label="Input kits">
+            <div class="toolbar">
+              <button id="lock" aria-describedby="lock-state">Lock mouse</button>
+              <button id="toggle">Remove kits</button>
+            </div>
+            <p id="lock-state" role="status"></p>
+            <a id="standalone" href="./" target="_blank" rel="noopener" hidden>Open the demo in a new tab</a>
+          </section>
         </section>
       </div>
       <div class="notes">
@@ -125,9 +141,14 @@
         <section><h2>How it works</h2>
           <p>Core turns gestures into taps, boxes and orders with <code>BattlefieldInput</code>. The Kit captures pointers and times holds with <code>mountBattlefield</code>. The scene checks hits and moves drones.</p>
           <p><code>CameraController</code> anchors zoom and eases the turn home. <code>mountMinimap</code> draws the camera outline and routes on the radar.</p>
+          <p>The HUD Kit handles tips and card gestures. The pointer lock Kit sends mouse events to the control under the virtual cursor. Remove both kits to try the map on its own.</p>
         </section>
       </div>
     </main>
+    <div id="drop" aria-hidden="true" hidden></div>
+    <svg id="cursor" aria-hidden="true" width="25" height="30" viewBox="0 0 25 30">
+      <path d="M2 2 22 16 13 17 18 26 13 28 8 19 2 25Z" fill="#ffdc85" stroke="#142f2b" stroke-width="2"/>
+    </svg>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

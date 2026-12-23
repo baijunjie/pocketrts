@@ -65,7 +65,7 @@ Shell variables override the file for a single build. When switching to a differ
 | `scripts/catalog.ts` | Matches packages with demos and pairs Kit exports with their Core paths and translation keys for the HTML and Markdown catalogs. |
 | `scripts/build-demos.mjs` | Builds each discovered Vite app into `.demo-build/<demo>/` before `dev`, `generate` and `build`, then writes `.demo-build/catalog.json` for the release check. Nitro serves each build at `/demos/<demo>/`. |
 | `scripts/catalog.test.mjs` | Checks demo discovery and Core and Kit pairs against temporary manifests and the workspace exports. |
-| `scripts/check-demos.mjs` | Exercises all ten demos in Chromium, including touch gestures and landing headings on the flight map. Preview checks also open the demos from the package cards, verify import paths and reload each deep link. |
+| `scripts/check-demos.mjs` | Exercises the public demos in Chromium. The flight map checks cover card gestures, touch, keyboard, landing headings, lock refusal and simulated locked event routing. Preview checks also open demos from the catalog, verify import paths and reload deep links. |
 | `scripts/check-seo.py` | Checks `.output/public/` against the locales and `.demo-build/catalog.json` and verifies that every public package has a distinct demo that depends on it. |
 | `scripts/generate-share-cards.mjs` | Renders the per-language share cards into `public/` with a local Chromium and the wordmark from `shared/site.ts` |
 | `scripts/preview.py` | Serves `.output/public/` locally, answering misses with `404.html`. It reads `apps/brand.json` for the startup message |
