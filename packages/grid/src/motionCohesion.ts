@@ -113,9 +113,18 @@ export function travel(mo: Motion, gr: MarchGround, g: March, i: number, top: nu
   // One delayed member can slow the front, but cannot stop it. Members
   // taking a parallel street have a different longitudinal reference.
   if (g.splitLag === undefined && along > SLOT.rad && !mo.work.passage[i] && !mo.work.rejoin[i]) {
-    const reserve = Math.min(0.5 * top, (along - SLOT.rad) / M.catchUp);
+    const half = 0.5 * top, reserve = Math.min(half, (along - SLOT.rad) / M.catchUp);
     const demand = Math.max(g.v, SLOT.v);
-    if (demand > 0) g.cEase = Math.min(g.cEase, g.pace * (top - reserve) / demand);
+    if (demand > 0) {
+      let ease = g.pace * (top - reserve) / demand;
+      // A place coming up with where the layout has it, or going over to its spot, moves at its own speed and not
+      // as the front rank does: a slower front rank does not slow it, so the same share would be taken off the pace
+      // again on every step, down to a stand. The reserve is at most half the member's speed, so the front rank
+      // goes no slower for it than at that half. Such a place still counts, bounded: with no reserve for it, the
+      // slowest unit class stays off its places for a long time
+      if ((g.mLag[j] > 0 || g.mNear[j] > 0) && g.v > 0) ease = Math.max(ease, g.pace * half / g.v);
+      g.cEase = Math.min(g.cEase, ease);
+    }
   }
   if (mode === FOLLOW_APART) return STEER_APART;
   const section = mo.work.sections;

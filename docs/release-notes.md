@@ -1,5 +1,22 @@
 # Package release notes
 
+## December 2026 marching columns keep moving
+
+`@pocketrts/grid` 0.19.0 removes two cases in which a whole marching column crawled or stood still with the way ahead
+clear. The API is unchanged. Marching results change: trajectories and checksums differ from 0.18.0, so upgrade every
+peer of a match together, pin the same version for replay playback, and recheck saved games and reference runs.
+
+- A place that stands until the ranks ahead have moved on no longer holds the front rank back. Columns filing through
+  a gate into a camp, or drawing out between buildings, keep their pace.
+- A member behind a place that is itself coming up with the column slows the front rank to no less than half that
+  member's speed, where it used to bring it to a stand. After a narrow gate the slowest units can trail the column by
+  a few cells for some seconds and close up on the way.
+- Winding up at the goal runs its course. It used to end early whenever the column crawled. With the goal on or just
+  behind a gate, the ranks still before the gate now wait in formation for the ranks ahead to pass, up to the time
+  allowed for winding up, and the last units can arrive several seconds later than before. Behind a door before the
+  goal the rear comes up at the pace: the army is in place sooner, with units pressing on each other for a moment
+  where they come out of the door.
+
 ## December 2026 scene outlines, HUD action menus, directed navigation and match recovery
 
 All four packages retain their existing entry points. No signaling or lockstep protocol change is required.

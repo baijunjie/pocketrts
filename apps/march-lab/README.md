@@ -24,4 +24,4 @@ pnpm --filter @pocketrts/march-lab typecheck
 pnpm --filter @pocketrts/march-lab build      # typecheck + static build into dist/
 ```
 
-When a checksum changes, compare the motion and metrics on the same inputs before regenerating `current.json`. Keep `baseline.json` as the record of the march before the rebuild.
+When a checksum changes, compare the motion and metrics on the same inputs before regenerating `current.json`. Some scenarios (`pillars`, `demo-gates`, `gate-against`, `bridge-1-far`) settle into different outcomes when their start moves by thousandths of a cell, and `current.json` records one of them: when a metric moves in one of these, compare its spread over several such starts on the old and the new code before calling the change a regression or an improvement. Keep `baseline.json` as the record of the march before the rebuild.

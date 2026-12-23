@@ -529,8 +529,10 @@ export function layout(g: March, M: MarchRules, dt: number, scale = 1): void {
   for (let u = 0; u < g.runs; u++) {
     const top = g.runRun[u] * step;
     for (let i = g.runAt[u], end = i + g.runN[u]; i < end; i++) {
+      // (a place that stands in the forecast has none, NaN: it moves nowhere, however much further back the layout
+      // has it)
       const on = AHEAD_B[i] - NOW_B[i];
-      if (on * to <= 0) continue;
+      if (!(on * to > 0)) continue;
       const across = AHEAD_T[i] - g.mT[i], m2 = on * on + across * across;
       if (m2 > most) most = m2;
       const dx = AHEAD_X[i] - NOW_X[i], dy = AHEAD_Y[i] - NOW_Y[i], w2 = dx * dx + dy * dy;
@@ -547,7 +549,7 @@ export function layout(g: March, M: MarchRules, dt: number, scale = 1): void {
 /** Every how many steps `layout` measures the column's squeeze: it changes slowly, and the measuring costs a second layout. */
 const PROBE_EVERY = 3;
 
-/** Scratch for `layout`: how far behind the probe, how far across the trail and where every place stands with the front rank a little further on, and where the layout puts it now. */
+/** Scratch for `layout`: how far behind the probe, how far across the trail and where every place stands with the front rank a little further on (`AHEAD_B` NaN for a place that stands there, as it would on this step), and where the layout puts it now. */
 let AHEAD_B = new Float64Array(0), AHEAD_T = new Float64Array(0), AHEAD_X = new Float64Array(0), AHEAD_Y = new Float64Array(0);
 let NOW_X = new Float64Array(0), NOW_Y = new Float64Array(0), NOW_B = new Float64Array(0);
 /** Whether this layout is one whose places are measured against the layout a little further on (the factor on members' speed: `NUM.SCALE`). */
@@ -618,7 +620,11 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
   // changes among rocks the rows of a block ahead grow longer and shorter by as much, and everything behind them
   // would rock back and forth with them. Moved back by more (the ranks ahead drawing out as they come up to their
   // lines), it stands where the layout has it
-  const slack = M.trailStep / 8, grow = real && per > 0 ? g.odo - g.laidOdo + slack * 1e-9 : Infinity;
+  // (the forecast has the front rank `shift` further behind the probe, less than nothing when it is further on, and
+  // a place stands in it as it would on this step, where it is now: the places behind it are then laid from the same
+  // rear in both, and compare)
+  const slack = M.trailStep / 8, walked = per > 0 ? g.odo - g.laidOdo + slack * 1e-9 : Infinity;
+  const grow = real ? walked : Infinity, shift = lead - g.lead;
   // (its points on the trail's own, and halfway between: the widths run straight from one point of the trail to the next)
   NUM.WAY_STEP = M.trailStep / 2;
   // (from a little ahead of the front rank: the lines look ahead)
@@ -804,7 +810,7 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
         if (eased > slack / 256) {
           if (eased > adv) b = mB[i] + grow - eased;
         } else if (adv < 0) b = mB[i] + grow;
-      } else if (b >= mB[i] + grow + slack && b < mB[i] + grow + STAND * d) {
+      } else if (b - shift >= mB[i] + walked + slack && b - shift < mB[i] + walked + STAND * d) {
         // (nor by a few row spacings, where the rows ahead draw out all at once: it stands until they have moved
         // on that far, closer to the place ahead of it for the while, as people in a column do who are held up;
         // nobody walks back. It comes to a stand over a few steps, as above, so that its member does not overshoot
@@ -813,7 +819,7 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
         held = g.mStood[i] + 1;
         const fade = held <= STAND_FREE ? 1 : held < STAND_FREE + STAND_FADE ? 1 - (held - STAND_FREE) / STAND_FADE : 0;
         const keep = EASE * fade * (mVx[i] * mHx[i] + mVy[i] * mHy[i]) * dt;
-        b = mB[i] + grow - (keep > slack / 256 ? keep : 0);
+        b = mB[i] + walked - (keep > slack / 256 ? keep : 0);
       }
       // (no further than its rank's line in the formation behind the goal, once the probe has found the goal: a
       // formation deeper than the column has the ranks behind stop on their lines before the front rank arrives)
@@ -995,7 +1001,7 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
         }
       }
       if (!real) {
-        AHEAD_B[i] = b;
+        AHEAD_B[i] = held > 0 ? NaN : b;
         AHEAD_T[i] = x;
         AHEAD_X[i] = px;
         AHEAD_Y[i] = py;

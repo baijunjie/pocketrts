@@ -104,8 +104,9 @@ export interface MarchRules {
   /**
    * A member off its place that cannot come up with it at its own full speed (its place moves away from it as fast
    * as it walks: the slowest members, at the march pace) is given this many seconds to close what it is off by: the
-   * front rank slows down by as much as that takes, no further than to a tenth of the pace, and goes at the pace
-   * again once the member is on its place. Default 3.
+   * front rank slows down by as much as that takes, no further than to a tenth of the pace (and no further than to
+   * half the member's speed for a place that is itself coming up with the column or going over to its spot, which a
+   * slower front rank does not slow), and goes at the pace again once the member is on its place. Default 3.
    */
   catchUp: number;
   /**

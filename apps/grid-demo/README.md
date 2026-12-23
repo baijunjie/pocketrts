@@ -38,6 +38,7 @@ The regression tests in [`apps/grid-demo/tests/`](tests/) cover the following pa
 - [`bends.test.ts`](tests/bends.test.ts) checks movement through successive hairpins and orders to continue or turn back mid-bend.
 - [`passages.test.ts`](tests/passages.test.ts) checks gate and bridge access, one-way terrain and alternate destinations.
 - [`timeline.test.ts`](tests/timeline.test.ts) checks replay and reset, restoration of earlier orders and formations, and new orders issued while seeking. It also covers backward steps and slider rounding near the end of a march.
+- [`camp.test.ts`](tests/camp.test.ts) checks that the army keeps moving through a gate among huts while places behind wait for the ranks ahead or come up from behind.
 
 The map is small on phone screens; it is easiest to use on a tablet or desktop.
 
