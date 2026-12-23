@@ -1,6 +1,6 @@
 {
   "name": "@pocketrts/three",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Three.js batch drawing for RTS armies: skeletal animation baked into a bone texture, per-instance playback with clip transitions, team colors, levels of detail and growable instance buffers, drawn with the caller's own materials",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",

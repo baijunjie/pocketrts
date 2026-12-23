@@ -1,15 +1,15 @@
 # Package release notes
 
-## Unreleased battlefield, scene and match Kits
+## December 2026 battlefield, scene and match Kits
 
-These additions keep the existing imports. Try the [local archives and integration examples](rts-integration.md) before release.
+Existing imports remain available. See the [integration examples](rts-integration.md) for the new entry points.
 
-| Package | Integration notes |
-|---|---|
-| `@pocketrts/input` | `battlefield/kit` owns pointer capture and gesture cancellation. Remove competing map listeners, keep hit testing in the game and dispose the binding on unmount. |
-| `@pocketrts/three` | `scene/kit` manages batches and per-frame picking. Give each model a conservative radius and submit stable IDs. Dispose the scene layer before releasing shared assets. |
-| `@pocketrts/lockstep` | The new `kit` entry drives synchronous worlds. Core also reports comparisons through the optional `checked` hook. Keep worker scheduling in Core and apply control changes in turn order. |
-| `@pocketrts/net` | Use `connectSeats` from `lobby/kit` on all peers of a host-authoritative match. Keep the original playing lobby and check `canAct` after reconnecting. |
+| Package | Version | Integration notes |
+|---|---|---|
+| `@pocketrts/input` | 0.10.0 | `battlefield/kit` owns pointer capture and gesture cancellation. Remove competing map listeners, keep hit testing in the game and dispose the binding on unmount. |
+| `@pocketrts/three` | 0.4.0 | `scene/kit` manages batches and per-frame picking. Give each model a conservative radius and submit stable IDs. Dispose the scene layer before releasing shared assets. |
+| `@pocketrts/lockstep` | 0.5.0 | The new `kit` entry drives synchronous worlds. Core also reports comparisons through the optional `checked` hook. Keep worker scheduling in Core and apply control changes in turn order. |
+| `@pocketrts/net` | 0.10.0 | Use `connectSeats` from `lobby/kit` on all peers of a host-authoritative match. Keep the original playing lobby and check `canAct` after reconnecting. |
 
 Use the same match code and return policy on every candidate host. Checksums detect divergence in cooperating clients. They do not prevent cheating. The signaling service is unchanged.
 

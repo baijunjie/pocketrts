@@ -10,8 +10,9 @@ numbers and leave the world model, game rules, assets and storage to the caller.
 Use **Core** to combine operations in your own loop. Choose **Kit** when the library should
 own the corresponding resources and lifecycle. Install the same package for either level.
 Existing unsuffixed imports remain available. Use the explicit paths below for new code.
-The battlefield, scene and match examples require a build that exports those paths.
-Use the local archives below to try them before release.
+The battlefield and scene examples require `@pocketrts/input` 0.10.0 and `@pocketrts/three` 0.4.0
+or later, respectively. For match recovery, use `@pocketrts/lockstep` 0.5.0 or later for synchronous
+worlds or `@pocketrts/net` 0.10.0 or later for host-controlled seats.
 
 | Task | Core | Kit |
 | --- | --- | --- |
