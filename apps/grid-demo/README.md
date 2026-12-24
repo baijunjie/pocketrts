@@ -28,6 +28,11 @@ In **Who can get there?**, infantry start outside a closed gate. Compare the hig
 The [passages map](src/passages.ts) supplies the movement layers, destinations and order logic for **Who can get there?**.
 [`apps/grid-demo/src/passagesView.ts`](src/passagesView.ts) binds the controls and draws enclosed areas and alternate routes.
 
+In **Room to turn**, drive bodies with a real length between walls, a fence and a house.
+[`src/driving.ts`](src/driving.ts) supplies the yard, the bodies and their driving steps, which use `ObstacleContacts`, and
+[`src/drivingView.ts`](src/drivingView.ts) binds the controls and draws the yard.
+The page's three maps share their canvas helpers in [`src/canvas.ts`](src/canvas.ts).
+
 The regression tests in [`apps/grid-demo/tests/`](tests/) cover the following parts of the demo.
 
 - [`presets.test.ts`](tests/presets.test.ts) checks starting formations, first orders and fitting goal spots among rocks.
@@ -37,6 +42,7 @@ The regression tests in [`apps/grid-demo/tests/`](tests/) cover the following pa
 - [`redirect.test.ts`](tests/redirect.test.ts) checks new destinations and reversals while the army is split or passing obstacles, including whether the rear stays with the group.
 - [`bends.test.ts`](tests/bends.test.ts) checks movement through successive hairpins and orders to continue or turn back mid-bend.
 - [`passages.test.ts`](tests/passages.test.ts) checks gate and bridge access, one-way terrain and alternate destinations.
+- [`driving.test.ts`](tests/driving.test.ts) checks that driven bodies stay clear of obstacles, turning and backing out in the alley, and the distance to the house.
 - [`timeline.test.ts`](tests/timeline.test.ts) checks replay and reset, restoration of earlier orders and formations, and new orders issued while seeking. It also covers backward steps and slider rounding near the end of a march.
 - [`camp.test.ts`](tests/camp.test.ts) checks that the army keeps moving through a gate among huts while places behind wait for the ranks ahead or come up from behind.
 

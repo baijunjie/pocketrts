@@ -1,5 +1,6 @@
 import './style.css';
 import { mountDeck } from './deck.js';
+import { mountFitting } from './fitting.js';
 import { mountPad } from './pad.js';
 import { advance, arrival, coords, depart, type Aircraft, type Flight } from './flight.js';
 import { CameraController, type Point } from '@pocketrts/input';
@@ -317,6 +318,7 @@ function restart(): void {
   status.textContent = 'Select a drone or drag a box to begin.';
 }
 
+const unmountFitting = mountFitting();
 const events = new AbortController();
 const { signal } = events;
 function click(id: string, fn: () => void): void {
@@ -439,6 +441,7 @@ function dispose(): void {
   field.dispose();
   radar.dispose();
   detach();
+  unmountFitting();
   for (const d of drones) { d.node.remove(); d.route.remove(); }
 }
 window.addEventListener('pagehide', e => { if (!e.persisted) dispose(); }, { signal });

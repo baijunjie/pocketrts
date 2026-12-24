@@ -47,6 +47,13 @@ Open **Flight offers** or right-click a card. Hold **West pad** with a pointer o
 Try the [standalone flight map](https://pocketrts.com/demos/input/) to use mouse lock from its own tab.
 The cards also work with the regular pointer, keyboard and touch.
 
+## One HUD, any screen
+
+Resize the frame as if it were the device to see a sample HUD scale down as a whole, then tap its map.
+
+[`src/fitting.ts`](src/fitting.ts) exports `mountFitting`, which scales the HUD with `mountHudScaling` and places the marker
+with `elementFrame` from `@pocketrts/input/hud/kit`. [`src/main.ts`](src/main.ts) mounts and disposes it.
+
 ## Run
 
 After `pnpm install` at the repository root, run `pnpm --filter @pocketrts/input-demo dev` there and open the URL Vite prints (default `http://localhost:5186/`).

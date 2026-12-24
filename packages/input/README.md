@@ -9,7 +9,7 @@ with a custom input loop or mount the optional Kits for browser event handling.
 
 Try the [flight map](../../apps/input-demo) to select drones, give movement orders and track their routes on the radar.
 
-See [Dynamic action menus](../../docs/rts-integration.md#dynamic-action-menus) for an integration example.
+See [Dynamic action menus](../../docs/rts-integration.md#dynamic-action-menus) and [Fit a DOM HUD to small screens](../../docs/rts-integration.md#fit-a-dom-hud-to-small-screens) for integration examples.
 
 ## Install
 
@@ -30,6 +30,7 @@ ES module, TypeScript types included.
 | [`src/controls.ts`](src/controls.ts) and [`src/controlsKit.ts`](src/controlsKit.ts) | Core holds the press state and geometry of on-screen controls, and the Kit binds a joystick, slider, held button, compass or press to elements of the page. |
 | [`src/minimap.ts`](src/minimap.ts) and [`src/minimapKit.ts`](src/minimapKit.ts) | Core projects minimap geometry and the Kit mounts a Canvas panel. |
 | [`src/hud.ts`](src/hud.ts) and [`src/hudKit.ts`](src/hudKit.ts) | Core handles layout, button state and placement, and the Kit exports the DOM controllers, including [`src/hudActionMenu.ts`](src/hudActionMenu.ts). |
+| [`src/hudScaling.ts`](src/hudScaling.ts) | DOM HUD scaling and conversion between client and element coordinates, exported from `@pocketrts/input/hud/kit`. The controls Kit reads pointer positions through it. |
 | [`src/pointerLock.ts`](src/pointerLock.ts) and [`src/pointerLockKit.ts`](src/pointerLockKit.ts) | Core handles cursor and click calculations, and the Kit binds the browser's pointer lock. |
 
 ## Battlefield input
@@ -290,9 +291,12 @@ Open [the sector map](http://127.0.0.1:8000/examples/convoy.html) to move a tank
 | [`mountCards`](src/hudCards.ts) | Owns card presses and pointer capture and reports taps, holds, drag previews and drops. |
 | [`mountHorizontalScroll`](src/hudScroll.ts) | Maps wheel and drag movement onto an overflowing row. |
 | [`mountActionMenu`](src/hudActionMenu.ts) | Binds a dynamic button menu and holds the displayed choice while it is being confirmed. |
+| [`mountHudScaling`](src/hudScaling.ts) | Lays a full-viewport HUD root out at the size its layout needs and scales it onto the viewport. |
+| [`elementFrame`](src/hudScaling.ts) | Converts between client coordinates and an element's own CSS pixels, scaled or not. |
 
 The controllers are independently mountable. The application owns the controls, their content and the actions
-that follow each gesture. See the [flight deck](../../apps/input-demo/src/deck.ts) for their public imports and wiring.
+that follow each gesture. See the [flight deck](../../apps/input-demo/src/deck.ts) for their public imports and wiring, and the
+[sample HUD](../../apps/input-demo/src/fitting.ts) for scaling.
 
 ## On-screen controls
 

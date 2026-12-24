@@ -15,7 +15,7 @@
 - **The game owns the grid.** Pathfinding reads the arrays and callbacks it is given (costs, blocks, step rules) and never stores game objects.
 - **Corner rule.** `cornerFree(block, w, a, b)` allows a diagonal step from `a` to `b` only when neither cell nor either of the two corner cells it brushes past is blocked (non-zero in `block`); it is symmetric in `a` and `b`. With this rule units never squeeze between two diagonal obstacles, so a one-cell-wide 8-connected wall closes.
 - **Determinism.** Every result is deterministic for identical inputs and identical call sequences, including budgeted flow-field progress, so the package is safe in lockstep simulations. Results may change between versions, and every peer of a match runs the same version: see `docs/product/algorithms-determinism.md` "Versions and results".
-- **Reused buffers.** `FlowFields`, `GridReach`, `LocalPathfinder`, `CostPathfinder` and `BucketGrid` own and reuse their buffers and are not re-entrant: one instance per world, or one shared instance when calls never interleave.
+- **Reused buffers.** `FlowFields`, `GridReach`, `LocalPathfinder`, `CostPathfinder`, `BucketGrid` and `ObstacleContacts` own and reuse their buffers and are not re-entrant: one instance per world, or one shared instance when calls never interleave.
 
 ## Flow fields
 
@@ -152,7 +152,7 @@ Polygons are flat vertex lists `[x0, y0, x1, y1, …]`; the last vertex joins ba
 
 ## Wall chains
 
-8-connected chains (walls, fences) are runs of cells where consecutive cells touch straight or diagonally. With the corner rule, a closed one-cell-wide chain separates its inside from its outside.
+8-connected chains (walls, fences) are runs of cells where consecutive cells touch straight or diagonally. With the corner rule, a closed one-cell-wide chain separates its inside from its outside. For keeping unit bodies out of such walls see `docs/product/algorithms-grid-contacts.md` "Walls and blocked cells".
 
 - `stepCells(ax, ay, bx, by)` returns the cells from (ax, ay) to (bx, by) as `[x, y]` pairs, excluding the start and including the end: the first half (rounded down) of the straight part, then the diagonal part, then the rest of the straight part. The straight part runs along the axis with the larger difference.
 - `ringChain(marks, keep?)` builds a closed chain through waypoints (cell coordinates, x and y alternating, the last joining back to the first) and returns it as a flat x, y list without repeating the first cell. When a cell comes up a second time, the loop between its two visits is cut out; a corner cell whose two chain neighbours already touch is dropped unless `keep(x, y)` returns true (for gates and the cells next to them), never below 4 cells. Coordinates must be in [0, 65535].

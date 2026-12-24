@@ -97,9 +97,32 @@
           </ul>
         </details>
       </section>
+
+      <section class="passages" aria-labelledby="yard-title">
+        <h2 id="yard-title">Room to turn</h2>
+        <p>Drive a body with a real length between walls, a fence and a house. The dashed outline shows where a step would have put it. It is moved to the nearest place that is clear on its own side of the wall, and a turn there is no room for does not happen.</p>
+        <div class="toolbar">
+          <label>Body <select id="body"></select></label>
+          <button id="yard-reset" type="button"><span aria-hidden="true">↺</span> Start over</button>
+          <span id="reach"></span>
+        </div>
+        <p class="instructions" id="yard-instructions">Hold on the yard to steer there, also in reverse. With the yard focused, use the arrow keys: up and down drive, left and right turn.</p>
+        <canvas id="yard" tabindex="0" role="application" aria-label="Yard with walls, a fence and a house" aria-describedby="yard-instructions yard-status">Map of a yard.</canvas>
+        <p id="yard-status" class="verdict" role="status"></p>
+        <details>
+          <summary>What should I try?</summary>
+          <ul>
+            <li><b>Along a wall</b>: park the tank beside the thick wall and turn it. The nose stays on its side.</li>
+            <li><b>The fence</b>: its cells run in steps, but bodies stop at the slanted fence itself.</li>
+            <li><b>The alley</b>: with the arrow keys, the tank can turn round between the two long walls. The truck has to back out.</li>
+            <li><b>The house</b>: the distance shown counts from the surface of the body, so a long nose reaches sooner than its pivot.</li>
+          </ul>
+        </details>
+      </section>
     </main>
 
     <script type="module" src="./src/main.ts"></script>
     <script type="module" src="./src/passagesView.ts"></script>
+    <script type="module" src="./src/drivingView.ts"></script>
   </body>
 </html>

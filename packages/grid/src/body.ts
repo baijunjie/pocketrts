@@ -109,3 +109,14 @@ export function bodyContact(a: Body, b: Body, dx: number, dy: number, mode: 'exa
   out.gap -= radius;
   return out;
 }
+
+const RECT = { fx: 1, fy: 0, offsetX: 0, offsetY: 0, lengthRadius: 0, widthRadius: 0, rounding: 0, extentX: 0, extentY: 0, bound: 0 };
+const RECT_CONTACT: BodyContact = { gap: 0, x: 0, y: 0 };
+
+/** Distance from the surface of a body with its pivot at (x, y) to an axis-aligned rectangle, such as a building.
+ * Negative on overlap. */
+export function bodyRectGap(body: Body, x: number, y: number, minX: number, minY: number, maxX: number, maxY: number): number {
+  RECT.lengthRadius = (maxX - minX) / 2;
+  RECT.widthRadius = (maxY - minY) / 2;
+  return bodyContact(body, RECT, x - (minX + maxX) / 2, y - (minY + maxY) / 2, 'exact', RECT_CONTACT).gap;
+}

@@ -116,8 +116,8 @@ The catalog lists all ten public TypeScript packages in alphabetical order. Each
 |---|---|---|
 | `@pocketrts/audio` | Move the listener and limit the voices to hear distance, stereo pan, grouping and priority | `/demos/audio/` |
 | `@pocketrts/determinism` | Compare seeded replays and inspect checksums, noise, binary commands and engine-dependent operations | `/demos/determinism/` |
-| `@pocketrts/grid` | March a formation, open passages and compare reachable destinations by unit class | `/demos/grid/` |
-| `@pocketrts/input` | Select drones, steer the map with a camera pad, drag cards, aim a landing, hold a changing fare and try the virtual cursor | `/demos/input/` |
+| `@pocketrts/grid` | March a formation, open passages, compare reachable destinations by unit class and drive long bodies between walls | `/demos/grid/` |
+| `@pocketrts/input` | Select drones, steer the map with a camera pad, drag cards, aim a landing, hold a changing fare, try the virtual cursor and shrink a sample HUD | `/demos/input/` |
 | `@pocketrts/lockstep` | Disconnect a ship, replay missed turns and verify who regains control | `/demos/lockstep/` |
 | `@pocketrts/measure` | Compare courier travel times in pairs on the same seeded routes | `/demos/measure/` |
 | `@pocketrts/net` | Find, join and cancel rooms, and recover or give up a seat on a simulated network or in a real WebRTC race | `/demos/netplay/` |
@@ -146,6 +146,8 @@ The optional mouse lock starts at the button click or at the viewport centre for
 With drones selected, turn on **Aim flight** and drag from the landing spot to preview a heading. Release to send the drones to the spot where the drag began. They face the chosen direction on arrival. Space-drag and middle drag still pan. A second finger or Escape cancels the preview without sending an order. With the map focused, Shift and an arrow key order a landing at the crosshair facing that screen direction, even on a rotated map. Restart turns aiming off.
 
 With the map focused, 1–6 select drones, A selects all, arrows pan, Enter orders a move to the centre and Home resets the view. Escape cancels a gesture or clears the selection. The radar accepts a left click to centre the view, a short touch or right click to order a move and a held drag to pan. Its arrow keys move only the flag by ten units, or one with Shift. Enter centres the view on the flag. View reset eases the rotation home unless reduced motion is requested. Restart also restores drone positions and clears orders and selection.
+
+A sample HUD at the end of the page sits in a frame that stands for a device, 220 to 720 pixels wide and 150 to 420 high. When its layout no longer fits, the HUD shrinks as a whole. At heights of 230 pixels or less it switches to a flatter layout. The page reports the logical size and scale. Tapping the HUD's map, or using the arrow keys on it, places a marker that lands under the pointer at any scale. Turning off **Scale to fit** shows the HUD cut off instead.
 
 The measure demo runs four rounds of paired simulations at build time, reusing two Node.js workers. The browser reads the resulting table and lets visitors select 4, 8, 16 or 32 routes and a trial speed from 1 to 6 units per tick in water. It shows both mean travel times, the standard error of their paired differences and the individual results by seed. Matching the baseline speed of 2 gives identical times on every route.
 
@@ -202,6 +204,8 @@ The **Trail and band** and **Goal spots** overlays are on by default. The **Flow
 A separate passage map starts with infantry ordered into a town with its gate closed. The bridge and ford are open. Choose a destination on the map or from the preset list. Clicking a passage toggles it. Changing a passage or unit class rechecks the original destination from the current position. Wagons cannot cross the ford. Sappers can pass through the timber wall. Units can drop into the quarry but cannot climb back out.
 
 The map marks a closed-off area when the search can identify one within 200 cells. If that budget runs out, a forward search checks whether the destination can still be reached. For a blocked or unreachable destination the map shows the closest reachable alternative. The unit stays put if none exists.
+
+Below it, visitors drive a tank (the default), a long-nosed truck or a soldier around a yard with walls, a slanted fence, an alley and a house. Hold on the yard to steer there, in reverse if the point lies behind, or use the arrow keys with the yard focused. A body that would overlap an obstacle is moved to a clear place on its own side, with a dashed outline where the step would have put it. A turn or move without room does not happen. The page reports pushes, refusals and the distance from the body's surface to the house. The tank can turn round in the alley, while the truck has to back out.
 
 The Three.js demo reports when WebGL 2 is unavailable. The battlefield shows animated spearmen and serpents under fog, with a static forest. Choose 0 to 4000 spearmen in steps of 50 (default 600) plus about one serpent per eight spearmen. Drag to orbit, adjust distance, tap a unit to highlight it or use the arrow keys, Enter to pick near the centre and Escape to deselect. Visitors can pause, tint by detail or switch between automatic, full and coarsest detail. Reduced motion starts the demo paused.
 

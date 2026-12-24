@@ -179,6 +179,28 @@
           <p>The HUD Kit also handles tips and card gestures. The pointer lock Kit sends mouse events to the control under the virtual cursor. Remove the kits to try the map on its own.</p>
         </section>
       </div>
+      <section class="fitting" aria-labelledby="fitting-title">
+        <h2 id="fitting-title">One HUD, any screen</h2>
+        <p>Resize the frame as if it were the device. When the HUD no longer fits, it keeps its layout and shrinks as a whole. Tap its map to see that the marker still lands under the pointer.</p>
+        <div class="dials">
+          <label>Width <input id="device-width" type="range" min="220" max="720" step="10" value="290" /></label>
+          <label>Height <input id="device-height" type="range" min="150" max="420" step="10" value="260" /></label>
+          <label class="check"><input id="fit" type="checkbox" checked /> Scale to fit</label>
+          <span id="device-size" class="size"></span>
+        </div>
+        <div class="desk">
+          <div id="device">
+            <div id="fit-hud" role="group" aria-label="Sample HUD">
+              <div class="bar"><b>Credits 1,250</b><b>Power 80 / 100</b><b>Units 24</b></div>
+              <div id="fit-map" tabindex="0" role="application" aria-label="Sample map. Arrow keys move the marker."><i id="fit-mark" aria-hidden="true" hidden></i><span id="fit-order" role="status">Tap the map to set a marker</span></div>
+              <div class="queue"><span>Barracks</span><span>Factory</span><span>Airfield</span><span>Radar</span></div>
+              <div class="orders"><span>Move</span><span>Attack</span><span>Guard</span><span>Patrol</span><span>Stop</span></div>
+            </div>
+          </div>
+        </div>
+        <p id="fit-result" role="status"></p>
+        <p><code>mountHudScaling</code> asks the page for the smallest size its layout fits in. This page answers with a flatter layout on a low screen. The styles use <code class="whole">--hud-height</code> in place of <code>100dvh</code>.</p>
+      </section>
     </main>
     <div id="drop" aria-hidden="true" hidden></div>
     <svg id="cursor" aria-hidden="true" width="25" height="30" viewBox="0 0 25 30">

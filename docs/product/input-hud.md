@@ -1,12 +1,34 @@
 # HUD layout, buttons and DOM controls
 
-`@pocketrts/input/hud` and `@pocketrts/input/hud/core` expose the same DOM-free layout, button and placement operations. The game supplies controls, content and action meanings. The optional Kit handles browser interactions.
+`@pocketrts/input/hud` and `@pocketrts/input/hud/core` expose the same DOM-free layout, button and placement operations. The game supplies controls, content and action meanings. The optional Kit handles browser interactions and scales DOM HUDs.
 
 ## Safe area and scale
 
 `HudLayout(screen, minimum, insets = {}, maxScale = 1)` takes the screen size and safe insets in CSS pixels and the minimum layout size in logical units. Missing insets default to zero. The scale is the smallest of `maxScale`, available width divided by minimum width, and available height divided by minimum height. The layout's `width` and `height` give the entire usable area in logical units.
 
 `local(point)` converts from screen to logical coordinates with the origin at the safe area's top left. `toScreen(point)` inverts it. Neither conversion clips the point. Insets must be finite and nonnegative. The remaining dimensions, minimum dimensions and maximum scale must be finite and positive. Violations throw `RangeError`.
+
+## Scaling a DOM HUD
+
+`mountHudScaling(root, { minimum, maxScale?, changed? })` from `@pocketrts/input/hud/kit` lays a full-viewport root out at the logical size its layout needs and scales it onto the viewport. It follows viewport changes by itself.
+
+- `minimum(viewport)` receives the viewport in unscaled CSS pixels on every update and returns the smallest logical size the current layout fits in, or null for no scaling. The scale and logical size follow `HudLayout` without insets (see "Safe area and scale"). `maxScale` defaults to 1, which never enlarges.
+- The viewport is the box of a full-size fixed element, not `window.innerHeight`. While either side measures zero, `minimum` is not called and the root is left unscaled, as for null.
+- `layout` is the current `HudLayout`, or null without scaling. A layout that fits has scale 1 and leaves the root's styles alone.
+- `changed(layout)` runs after the scale or logical size changed, with the styles in place. It also runs once for the first measurement, before `mountHudScaling` returns.
+- Call `refresh()` when the game itself changes the layout or its minimum size.
+
+While the scale differs from 1, the controller manages the root's inline position, size limits, box sizing and transform. It also sets `--hud-width` and `--hud-height` (logical size in `px`) and `--hud-scale` (a plain number). The variables exist only during that time, so give each `var()` a fallback. When scaling ends, the root's previous inline values return. `dispose()` restores them as well, removes the measuring element and stops following the viewport. It can be repeated.
+
+Viewport units, media queries and safe-area insets keep describing the real screen. Inside the root, use the variables in place of viewport units and divide lengths that must keep their size on screen by `--hud-scale`.
+
+A root without a parent element throws `Error`. A `maxScale` or minimum size that is not positive and finite throws `RangeError`. A failed mount leaves nothing behind.
+
+## Element coordinates
+
+`elementFrame(element)`, also in the Kit, measures an element once and converts between client coordinates and its own CSS pixels, counted from the top left of its border box. `toLocal(client)` and `toScreen(local)` are inverses. `scaleX` and `scaleY` give the screen pixels per CSS pixel, 1 when nothing scales the element. An element without a size takes the scale of its ancestors.
+
+It accounts for scaling and translation by the element or any ancestor, but not for rotation. Measure again after layout changes.
 
 ## Pointer capture
 
@@ -29,7 +51,7 @@ The result gives `x`, `y` and a nullable `maxHeight`. By default `limitHeight` i
 
 ## DOM controls
 
-`@pocketrts/input/hud/kit` offers four independent controllers. Each has a repeatable `dispose()` that ends its interactions and removes its listeners and scheduled work. Pointer positions and travel thresholds use viewport client CSS pixels. The same controls accept the virtual mouse described in `docs/product/input-pointer-lock.md` "Virtual mouse events".
+`@pocketrts/input/hud/kit` offers four independent controllers for interactions. Each has a repeatable `dispose()` that ends its interactions and removes its listeners and scheduled work. Pointer positions and travel thresholds use viewport client CSS pixels. The same controls accept the virtual mouse described in `docs/product/input-pointer-lock.md` "Virtual mouse events".
 
 ### Tooltips
 
@@ -81,4 +103,4 @@ Each intent includes the resolved `card`, `pointer` ID and client point `at`. Op
 
 `left` exposes the current scroll offset. `pan(from, deltaX)` converts a drag from its initial offset using the row's CSS scale. `moved(left, previous)` reports changes from wheel or pan. `edges({ overflow, atStart, atEnd })` reports initial state and changes, with `tolerancePx` (1 px) at either end. Use `refresh()` to recheck after layout changes.
 
-All numeric Kit options must be finite and nonnegative. `refreshMs`, `maxWidthPx`, `scrollStepPx` and `linePx` must be positive when supplied. Invalid values throw `RangeError`.
+All numeric Kit options must be finite and nonnegative. `maxScale`, `refreshMs`, `maxWidthPx`, `scrollStepPx` and `linePx` must be positive when supplied. Invalid values throw `RangeError`.

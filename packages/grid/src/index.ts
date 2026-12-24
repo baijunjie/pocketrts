@@ -24,5 +24,6 @@ export {
 } from './marchFollow.js';
 export { exportMarchMemory, restoreMarchMemory, type MarchMemory } from './marchChoke.js';
 export * from './body.js';
+export * from './obstacles.js';
 export * from './map.js';
 export * from './intel.js';

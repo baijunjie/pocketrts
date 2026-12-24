@@ -115,6 +115,22 @@ async function exercise(page, demo) {
       await page.locator('#zoom').press('End')
       await page.getByText('400%', { exact: true }).waitFor()
       await page.click('#reset')
+      const range = (selector, value) => page.locator(selector).evaluate((field, value) => {
+        field.value = value
+        field.dispatchEvent(new Event('input'))
+      }, value)
+      await range('#device-width', '320')
+      await range('#device-height', '180')
+      await page.locator('#fit-result').filter({ hasText: 'drawn at 59%' }).waitFor()
+      await page.locator('#fit-map').scrollIntoViewIfNeeded()
+      const area = await page.locator('#fit-map').boundingBox()
+      const tap = { x: area.x + area.width * 0.7, y: area.y + area.height * 0.4 }
+      await page.mouse.click(tap.x, tap.y)
+      const mark = await page.locator('#fit-mark').boundingBox()
+      assert.ok(Math.hypot(mark.x + mark.width / 2 - tap.x, mark.y + mark.height / 2 - tap.y) < 1.5)
+      await range('#device-width', '720')
+      await range('#device-height', '420')
+      await page.locator('#fit-result').filter({ hasText: 'No scaling needed' }).waitFor()
       const radar = page.locator('#radar')
       await radar.click({ button: 'right' })
       assert.match(await text('#status'), /Flag at 480, 320/)
@@ -226,6 +242,16 @@ async function exercise(page, demo) {
       assert.match(await text('#passages-status'), /no way from this side/)
       await page.getByLabel('Bridge open').check()
       assert.match(await text('#passages-status'), /there is a way/)
+      // The tank starts below the thick wall: driving up to it ends in a push, not in the wall
+      await page.locator('#yard').focus()
+      await page.keyboard.down('ArrowLeft')
+      await page.waitForTimeout(900)
+      await page.keyboard.up('ArrowLeft')
+      await page.keyboard.down('ArrowUp')
+      await page.locator('#yard-status').filter({ hasText: /Kept off/ }).waitFor()
+      await page.keyboard.up('ArrowUp')
+      await page.click('#yard-reset')
+      await page.locator('#yard-status').filter({ hasText: 'Standing clear.' }).waitFor()
       break
     case 'determinism':
       await page.getByText('All ten checkpoints match', { exact: false }).waitFor()

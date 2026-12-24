@@ -4,6 +4,7 @@
  * `armies.ts`, its orders and the fitting of its spots in `sim.ts`; the package walks the units.
  */
 import { DIR_HERE, DIR_NONE, DIRX, DIRY, type FormationShape } from '@pocketrts/grid';
+import { fillCell, fitCanvas, worldPoint } from './canvas.js';
 import { drawGoal, drawGoalSpots, drawPalette, drawTrailBand, drawUnits } from './draw.js';
 import { block, CELL, center, H, MAPS, mud, presetOf, W } from './map.js';
 import { DT, sim } from './sim.js';
@@ -105,24 +106,10 @@ const dark = matchMedia('(prefers-color-scheme: dark)');
 /** Device pixels per world unit. */
 let scale = 1;
 function resize(): void {
-  const cssW = canvas.clientWidth;
-  if (!cssW) return;
-  const dpr = window.devicePixelRatio || 1;
-  // The canvas is border-box sized: its CSS height includes the top and bottom borders
-  canvas.style.height = `${(cssW * H) / W + canvas.offsetHeight - canvas.clientHeight}px`;
-  canvas.width = Math.round(cssW * dpr);
-  canvas.height = Math.round(((cssW * H) / W) * dpr);
-  scale = canvas.width / (W * CELL);
+  scale = fitCanvas(canvas, W * CELL, H * CELL) ?? scale;
 }
 // Follows the canvas's own width, which changes without a window resize when the page is embedded
 new ResizeObserver(resize).observe(canvas);
-
-/** Fill cell c snapped to whole device pixels, so neighbouring cells meet without seams. */
-function fillCell(c: number): void {
-  const x = c % W, y = (c / W) | 0;
-  const x0 = Math.round(x * CELL * scale), y0 = Math.round(y * CELL * scale);
-  ctx.fillRect(x0, y0, Math.round((x + 1) * CELL * scale) - x0, Math.round((y + 1) * CELL * scale) - y0);
-}
 
 /** Draw the map and the army, each unit `t` (0 to 1) of the way from where it was before the last step to where it is. */
 function draw(t: number): void {
@@ -134,7 +121,7 @@ function draw(t: number): void {
     if (block[c]) ctx.fillStyle = p.wall;
     else if (mud[c]) ctx.fillStyle = p.mud;
     else continue;
-    fillCell(c);
+    fillCell(ctx, c, W, CELL, scale);
   }
   // Everything else in world units
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -176,11 +163,8 @@ function draw(t: number): void {
 
 // ---- Pointer input, in world units ----
 const toWorld = (e: PointerEvent): [number, number] => {
-  const r = canvas.getBoundingClientRect();
-  return [
-    (e.clientX - r.left - canvas.clientLeft) * W * CELL / canvas.clientWidth,
-    (e.clientY - r.top - canvas.clientTop) * H * CELL / canvas.clientHeight,
-  ];
+  const { x, y } = worldPoint(canvas, e, W * CELL, H * CELL);
+  return [x, y];
 };
 let drag: { id: number; x: number; y: number } | null = null;
 

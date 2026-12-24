@@ -1,4 +1,5 @@
 /** The "Who can get there?" section: its controls, pointer input and canvas. The map and the orders are in `passages.ts`. */
+import { fillCell, fitCanvas, worldPoint } from './canvas.js';
 import { drawPalette } from './draw.js';
 import { CLASSES, cellOf, type ClassId, GROUND, type Order, PASSAGES, Passages, PH, PW } from './passages.js';
 
@@ -7,8 +8,8 @@ const CELL = 16;
 const PACE = 9;
 const START = cellOf(20, 12);
 const PLACES: Record<string, number> = { town: cellOf(31, 9), west: cellOf(5, 13), quarry: cellOf(36, 21), camp: START };
-const light = { water: '#8fb8cc', timber: '#a9743c', quarry: '#d8cdb6', open: '#dfc68d', shut: '#b4402a', area: 'rgba(194,65,12,0.28)', path: '#1d4ed8', unit: '#1d4ed8', stop: '#15803d' };
-const dark: typeof light = { water: '#2f5568', timber: '#8a5a2b', quarry: '#3d392f', open: '#7a6433', shut: '#e0694f', area: 'rgba(251,146,60,0.3)', path: '#93c5fd', unit: '#93c5fd', stop: '#86efac' };
+const light = { water: '#8fb8cc', quarry: '#d8cdb6', open: '#dfc68d', area: 'rgba(194,65,12,0.28)', path: '#1d4ed8', stop: '#15803d' };
+const dark: typeof light = { water: '#2f5568', quarry: '#3d392f', open: '#7a6433', area: 'rgba(251,146,60,0.3)', path: '#93c5fd', stop: '#86efac' };
 
 const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
 const canvas = $<HTMLCanvasElement>('#passages-map'), ctx = canvas.getContext('2d')!;
@@ -68,9 +69,7 @@ unitClass.addEventListener('change', () => send(order.goal));
 place.addEventListener('change', () => send(PLACES[place.value]));
 $('#passages-reset').addEventListener('click', reset);
 canvas.addEventListener('click', e => {
-  const r = canvas.getBoundingClientRect();
-  const x = Math.floor((e.clientX - r.left - canvas.clientLeft) * PW / canvas.clientWidth);
-  const y = Math.floor((e.clientY - r.top - canvas.clientTop) * PH / canvas.clientHeight);
+  const at = worldPoint(canvas, e, PW, PH), x = Math.floor(at.x), y = Math.floor(at.y);
   if (x < 0 || y < 0 || x >= PW || y >= PH) return;
   const c = cellOf(x, y), toggle = toggles.find(t => t.id === GROUND[c]);
   if (toggle) {
@@ -84,21 +83,15 @@ canvas.addEventListener('click', e => {
 // ---- Drawing ----
 let scale = 1;
 function resize(): void {
-  const cssW = canvas.clientWidth;
-  if (!cssW) return;
-  const dpr = window.devicePixelRatio || 1;
-  canvas.style.height = `${cssW * PH / PW + canvas.offsetHeight - canvas.clientHeight}px`;
-  canvas.width = Math.round(cssW * dpr);
-  canvas.height = Math.round(cssW * PH / PW * dpr);
-  scale = canvas.width / (PW * CELL);
+  const next = fitCanvas(canvas, PW * CELL, PH * CELL);
+  if (!next) return;
+  scale = next;
   request();
 }
 
 function fill(c: number, color: string): void {
-  const x = c % PW, y = Math.floor(c / PW);
-  const x0 = Math.round(x * CELL * scale), y0 = Math.round(y * CELL * scale);
   ctx.fillStyle = color;
-  ctx.fillRect(x0, y0, Math.round((x + 1) * CELL * scale) - x0, Math.round((y + 1) * CELL * scale) - y0);
+  fillCell(ctx, c, PW, CELL, scale);
 }
 
 function draw(): void {

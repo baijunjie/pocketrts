@@ -1,5 +1,20 @@
 # Package release notes
 
+## December 2026 body contacts with walls and HUD scaling
+
+Both additions are opt-in. Existing entry points, wire formats and simulation results are unchanged.
+
+| Package | Version | Adoption |
+|---|---|---|
+| `@pocketrts/grid` | 0.20.0 | [`ObstacleContacts`](rts-integration.md#walls-and-blocked-cells) moves discs and oriented boxes out of walls along cell chains and out of blocked cells, or reports `stuck`. `bodyRectGap` measures the reach to a building. |
+| `@pocketrts/input` | 0.15.0 | [`mountHudScaling`](rts-integration.md#fit-a-dom-hud-to-small-screens) fits a DOM HUD to screens smaller than its layout, and `elementFrame` converts between client and element coordinates. |
+
+- `settle` returns the nearest clear position on the pivot's side of a wall, found in one call. It is meant to run after
+  `stepMotion`, which still checks terrain with the unit's radius. Moving units this way changes a game's own
+  trajectories, so adopt it on every peer of a match together.
+- `mountHudScaling` manages the root's inline position, size and transform while it is scaled and restores them
+  afterwards. Replace `100dvh` inside the root with `var(--hud-height, 100dvh)`.
+
 ## December 2026 quicker returns to a lockstep match
 
 `@pocketrts/lockstep` 0.7.0 lets a returning player keep its local world in two cases that used to need a snapshot. No

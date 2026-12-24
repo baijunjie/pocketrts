@@ -1,7 +1,7 @@
 {
   "name": "@pocketrts/grid",
-  "version": "0.19.0",
-  "description": "Grid algorithms for RTS games: budgeted flow fields, bounded local A*, float-cost A* within an area, 4-connected regions, bounded reachability and alternative destinations, line reach, distance fields, bucket grids, field of view, fog of war per side, polygons, cell chains, line formations and column march",
+  "version": "0.20.0",
+  "description": "Grid algorithms for RTS games: budgeted flow fields, bounded local A*, float-cost A* within an area, 4-connected regions, bounded reachability and alternative destinations, line reach, distance fields, bucket grids, field of view, fog of war per side, polygons, cell chains, body contacts with walls and blocked cells, line formations and column march",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
   "repository": {

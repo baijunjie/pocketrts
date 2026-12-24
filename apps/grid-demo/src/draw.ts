@@ -4,10 +4,12 @@ import { CELL } from './map.js';
 const light = {
   bg: '#f4f1ea', wall: '#57534e', mud: '#c9b48a', flow: 'rgba(30,64,175,0.28)', outline: '#fff',
   trail: '#9a3412', band: '#c2410c', probe: '#7c2d12', spot: 'rgba(0,0,0,0.3)', goal: '#d97706', goalOutline: '#292524',
+  unit: '#1d4ed8', shut: '#b4402a', timber: '#a9743c',
 };
 const dark: typeof light = {
   bg: '#1d2024', wall: '#6b7280', mud: '#4a3b24', flow: 'rgba(191,219,254,0.35)', outline: '#111',
   trail: '#fdba74', band: '#fb923c', probe: '#fed7aa', spot: 'rgba(255,255,255,0.4)', goal: '#fbbf24', goalOutline: '#18181b',
+  unit: '#93c5fd', shut: '#e0694f', timber: '#8a5a2b',
 };
 
 type Palette = typeof light;

@@ -441,6 +441,40 @@ in a hot loop. In motion, set `contacts.body = i => bodies[i]` and declare radii
 each body's `bound`. The disc still controls neighbour search, terrain clearance and spacing.
 The game chooses solid pairs, yield, crushing and turning.
 
+### Walls and blocked cells
+
+With `@pocketrts/grid` 0.20.0, `ObstacleContacts` keeps the same prepared bodies out of walls and blocked cells.
+Create one per map and movement layer. It reads your arrays on every call, so edits need no notification.
+
+```ts
+import { ObstacleContacts, orientBody } from '@pocketrts/grid';
+
+// Half the thickness of the wall in each cell, 0 for none. Leave out gates, so no wall reaches into the passage.
+const obstacles = new ObstacleContacts({ w, h, cellSize, walls, blocked });
+const at = { x: 0, y: 0 };
+
+function afterStep(i: number, heading: number) {
+  const turned = orientBody(shapes[i], heading);
+  if (obstacles.settle(turned, motion.x[i], motion.y[i], at) !== 'stuck') bodies[i] = turned;
+  else if (obstacles.settle(bodies[i], motion.x[i], motion.y[i], at) === 'stuck') return backOut(i);
+  motion.x[i] = at.x;
+  motion.y[i] = at.y;
+}
+```
+
+Call it for each unit after `stepMotion`, or after your own movement. `stepMotion` itself keeps checking terrain with
+the unit's radius. On `stuck` the position is unchanged, so decide there: refuse the turn, reverse or wait. Skip units
+that stand on a wall. The outside of the map is open, so block its outer ring.
+
+Walls join each other as `chainLinks` reports, so draw them from the same links. They also join neighbouring blocked
+cells, water and cliffs included. A diagonal one is joined only where neither cell in between has a wall or is blocked.
+Pass `'walls'` as the last argument where the game manages the cells itself, such as beside a bridge: blocked cells and
+the joints to them then do not count.
+
+For a point that must keep a distance from walls, ask `isClear` with a disc of that radius. For the reach to a building,
+use `bodyRectGap(body, x, y, minX, minY, maxX, maxY)`. The [grid demo](../apps/grid-demo/src/driving.ts) drives a tank and
+a truck this way.
+
 ## Device tiers and resolution
 
 ```ts
@@ -967,6 +1001,33 @@ if (!captured || holds.length !== 1 || tap) throw new Error('Unexpected HUD even
 Draw with the same layout and safe insets. Route each pointer by its down result, retaining
 that choice through release or cancellation. Forward other pointers to the battlefield
 gesture recognizer. Cancel all presses on blur or relayout. Poll for holds even between moves.
+
+### Fit a DOM HUD to small screens
+
+With `@pocketrts/input` 0.15.0, `mountHudScaling` lays a full-viewport root out at the size your layout needs and
+scales it onto the screen. The game decides the minimum sizes, the tiers and when to scale at all.
+
+```ts
+import { elementFrame, mountHudScaling } from '@pocketrts/input/hud/kit';
+
+const scaling = mountHudScaling(app, {
+  minimum: ({ height }) => !playing ? null : height <= 600 ? { width: 700, height: 334 } : { width: 1100, height: 600 },
+  changed: () => { hudButtons.cancel(); redraw(); },
+});
+// After the game itself switches layout or enters a match:
+scaling.refresh();
+// Client coordinates of a pointer to the panel's own CSS pixels, scaled or not:
+const at = elementFrame(panel).toLocal({ x: event.clientX, y: event.clientY });
+```
+
+```css
+.panel { max-height: calc(var(--hud-height, 100dvh) - 40px) }
+.corner { left: calc(env(safe-area-inset-left) / var(--hud-scale, 1)) }
+```
+
+Viewport units and media queries keep seeing the real screen. Pointer events and `getBoundingClientRect` use screen
+pixels, while `offsetWidth` and CSS lengths inside the root are logical. Convert wherever the two meet. The tooltip,
+menu, card and control Kits already do. Remove your own resize handling and transform for the same root.
 
 ## On-screen camera controls
 

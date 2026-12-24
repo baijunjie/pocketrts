@@ -120,3 +120,36 @@
 @media (max-width: 760px) {
   #camera-pad:not([hidden]) { grid-template: "stick turns" auto "stick track" auto "zoom zoom" auto "help help" auto / 116px minmax(0, 1fr) }
 }
+
+.fitting { display: grid; gap: 14px; margin-block: 8px 22px; padding: clamp(14px, 2vw, 24px); background: var(--paper); border: 1px solid var(--edge); border-radius: 14px; color: #405649 }
+.fitting > * { min-width: 0 }
+.fitting h2 { color: var(--ink) }
+.fitting .dials { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px }
+.fitting .dials label { flex: 1 1 12rem; font-weight: 600 }
+.fitting .dials .check { flex: none; display: flex; align-items: center; gap: 7px; min-height: 44px }
+.fitting .size { font: 600 1rem/1.25 ui-monospace, monospace; min-width: 9ch }
+.fitting .whole { white-space: nowrap }
+.desk { overflow-x: auto; padding: 14px; background: #203a32; border-radius: 10px }
+/* A containing block for fixed content, so the frame acts as the viewport of the HUD. */
+#device { contain: strict; margin-inline: auto; border: 6px solid #0f1f1a; border-radius: 12px; box-sizing: content-box; background: #0f1f1a }
+/* Not fixed as in a real page: WebKit misses the children of an untransformed fixed box inside a contained one. */
+#fit-hud {
+  position: absolute; inset: 0; display: grid; gap: 6px; padding: 6px; direction: ltr; user-select: none; -webkit-user-select: none;
+  height: var(--hud-height, 100%); grid-template: "bar bar" auto "map queue" minmax(0, 1fr) "orders queue" auto / minmax(0, 1fr) 132px;
+  background: #102b24; color: #f4f7eb; font-size: 15px; white-space: nowrap;
+}
+#fit-hud[data-tier='low'] { grid-template: "bar bar" auto "map orders" minmax(0, 1fr) / minmax(0, 1fr) 210px }
+#fit-hud .bar { grid-area: bar; display: flex; gap: 28px; padding: 6px 12px; background: #1d4438; border-radius: 6px }
+/* Lines keep their width on screen: scaled down with the rest they would drop out between pixels. */
+#fit-map { --line-width: calc(1.5px / var(--hud-scale, 1)); grid-area: map; position: relative; overflow: hidden; border-radius: 6px; cursor: crosshair; touch-action: manipulation;
+  background: repeating-linear-gradient(90deg, #7e9a63 0 var(--line-width), transparent 0 40px), repeating-linear-gradient(0deg, #7e9a63 0 var(--line-width), transparent 0 40px), #9eb878 }
+#fit-map:focus-visible { outline: calc(3px / var(--hud-scale, 1)) solid var(--signal); outline-offset: calc(-3px / var(--hud-scale, 1)) }
+#fit-map #fit-order { padding: 2px 8px; border: 0; color: inherit }
+#fit-order { position: absolute; left: 8px; bottom: 6px; padding: 2px 8px; border-radius: 4px; background: #102b24d9; pointer-events: none }
+#fit-mark { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%; background: #ff9248; border: 3px solid #542b1e; pointer-events: none }
+#fit-hud .queue { grid-area: queue; display: grid; gap: 6px }
+#fit-hud[data-tier='low'] .queue { display: none }
+#fit-hud .orders { grid-area: orders; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px }
+#fit-hud[data-tier='low'] .orders { grid-template-columns: 1fr 1fr }
+#fit-hud :is(.queue, .orders) span { display: grid; place-items: center; min-height: 44px; background: #1d4438; border: 1px solid #5f7f72; border-radius: 6px }
+.lab #fit-result { min-height: 3em }

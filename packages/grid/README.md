@@ -1,10 +1,12 @@
 # @pocketrts/grid
 
-Grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, float-cost A* within an area, 4-connected regions, straight-line reach, nearest free cell, distance fields, bucket grids for neighbour queries, field of view, fog of war per side, polygons, 8-connected wall chains, line formations and a complete elastic-column march system. Pure logic over typed arrays, deterministic (only `@pocketrts/determinism` math), no DOM.
+Grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, float-cost A* within an area, 4-connected regions, straight-line reach, nearest free cell, distance fields, bucket grids for neighbour queries, field of view, fog of war per side, polygons, 8-connected wall chains, contacts between unit bodies and with walls and blocked cells, line formations and a complete elastic-column march system. Pure logic over typed arrays, deterministic (only `@pocketrts/determinism` math), no DOM.
 
 Try it: [`apps/grid-demo`](../../apps/grid-demo) (`pnpm --filter @pocketrts/grid-demo dev`).
 
-See [Directed reachability](../../docs/rts-integration.md#directed-reachability) for an integration example.
+See [Directed reachability](../../docs/rts-integration.md#directed-reachability) and [Walls and blocked cells](../../docs/rts-integration.md#walls-and-blocked-cells) for integration examples.
+
+The [yard of the grid demo](../../apps/grid-demo/src/driving.ts) is a working example of `ObstacleContacts` and `bodyRectGap`.
 
 ## Install
 
@@ -27,6 +29,9 @@ ES module, TypeScript types included. The build bundles the math, noise and rand
 |--------|------|
 | `orientBody`, `BodyShape`, `Body` | Prepare a circle or oriented box with optional rounded corners and forward offset, including its projected bounds. |
 | `bodyContact`, `BodyContact` | Compute a separation normal and either the exact signed surface distance or a fast lower bound on clearance. |
+| [`bodyRectGap`](src/body.ts) | Measure the distance from a body's surface to an axis-aligned rectangle such as a building. |
+| [`ObstacleContacts`](src/obstacles.ts) | Test whether a body is clear of walls and blocked cells (`isClear`) and move an overlapping one to a nearby clear place (`settle`). |
+| [`ObstacleMap`, `ObstacleLayers`, `SettleResult`](src/obstacles.ts) | Describe the walls and blocked cells to test against, which of them count and the outcome of `settle`. |
 | `terrainLayer`, `MapSize` | Generate a seeded noise layer for terrain such as elevation or moisture. |
 | `riverChannel`, `RiverOptions`, `River` | Generate a continuous river with deep water, fords and candidate bridge spans. |
 | `scatterCells` | Place sites deterministically with a terrain filter and spacing from other sites. |

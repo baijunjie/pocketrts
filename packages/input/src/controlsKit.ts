@@ -1,4 +1,5 @@
 import { ControlInput, JoystickInput, needleDegrees, PressInput, SliderInput, trackFraction, type PressId } from './controls.js';
+import { elementFrame } from './hudScaling.js';
 import type { Point } from './point.js';
 
 export interface Control {
@@ -35,14 +36,6 @@ interface Binding {
 function disabled(element: HTMLElement): boolean {
   return (element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true'
     || !!element.closest('[inert]');
-}
-
-/** Client coordinates to the element's own unscaled CSS pixels, from its top left corner. */
-function localPoint(element: HTMLElement, e: PointerEvent): Point {
-  const r = element.getBoundingClientRect();
-  const sx = r.width && element.offsetWidth ? element.offsetWidth / r.width : 1;
-  const sy = r.height && element.offsetHeight ? element.offsetHeight / r.height : 1;
-  return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
 }
 
 /** Route one element's presses to `input`, whatever way they end. `keys` adds Enter, Space and clicks. */
@@ -205,7 +198,7 @@ export function mountJoystick(element: HTMLElement, options: JoystickOptions = {
   const original = knob?.style.translate;
   let { value } = input;
   function read(e: PointerEvent): void {
-    const { offsetWidth: width, offsetHeight: height } = element, at = localPoint(element, e);
+    const { offsetWidth: width, offsetHeight: height } = element, at = elementFrame(element).toLocal({ x: e.clientX, y: e.clientY });
     const radius = Math.min(width, height) / 2;
     input.move(e.pointerId, at.x - width / 2, at.y - height / 2, radius,
       Math.max(0, radius - (knob?.offsetWidth ?? 0) / 2));
@@ -270,7 +263,7 @@ export function mountSlider(element: HTMLElement, options: SliderOptions): Slide
   let shown = NaN, reported = input.value;
   const rtl = () => element.ownerDocument.defaultView!.getComputedStyle(track).direction === 'rtl';
   function read(e: PointerEvent): void {
-    const at = localPoint(track, e);
+    const at = elementFrame(track).toLocal({ x: e.clientX, y: e.clientY });
     const value = vertical ? trackFraction(at.y, track.offsetHeight, handle?.offsetHeight, true)
       : trackFraction(at.x, track.offsetWidth, handle?.offsetWidth, rtl());
     if (value !== null) input.move(e.pointerId, value);

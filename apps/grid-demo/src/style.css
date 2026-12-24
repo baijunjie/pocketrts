@@ -68,6 +68,8 @@ details {
 .passages .toolbar :is(label, select) { max-width: 100% }
 .passages canvas { max-width: 1100px }
 .passages .verdict { min-height: 3.2em; padding-inline-start: 0.7rem; border-inline-start: 4px solid var(--verdict, var(--line)) }
+#yard { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
+#reach { font-variant-numeric: tabular-nums }
 .verdict[data-tone='good'] { --verdict: #3f8a4d }
 .verdict[data-tone='shut'] { --verdict: #c2410c }
 @media (prefers-color-scheme: dark) {
