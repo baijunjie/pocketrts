@@ -9,7 +9,7 @@
   "checkInputs": ["packages/determinism/src/guard.ts", "apps/signal/src/{core,matches,sha256}.ts"],
   "scripts": {
     "dev": "vite",
-    "test": "vitest run --config ../../vitest.shared.ts",
+    "test": "vitest run",
     "build": "pnpm run typecheck && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",

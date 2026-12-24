@@ -10,9 +10,9 @@
     "dev": "vite",
     "build": "pnpm run typecheck && vite build",
     "preview": "vite preview",
-    "test": "vitest run --config ../../vitest.shared.ts",
-    "baseline": "vitest run --config ../../vitest.shared.ts --mode baseline tests/baseline.test.ts",
-    "current": "vitest run --config ../../vitest.shared.ts --mode current tests/current.test.ts",
+    "test": "vitest run",
+    "baseline": "vitest run --mode baseline tests/baseline.test.ts",
+    "current": "vitest run --mode current tests/current.test.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"
   },
   "dependencies": {

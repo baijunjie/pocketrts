@@ -44,6 +44,6 @@ The demo apps and `march-lab` import their shared page layout, colors, typograph
 - `package.json` and `pnpm-workspace.yaml` define the workspace (`apps/*`, `packages/*`) and its root commands.
 - [`scripts/check-affected.mjs`](../scripts/check-affected.mjs) implements `pnpm check:affected`, which selects and runs workspace checks based on changed files, package dependencies, and declared shared inputs.
 - [`scripts/publish-packages.mjs`](../scripts/publish-packages.mjs) checks workspace dependencies, builds, packs and publishes the npm packages in its `PACKAGES` list (root script `pnpm publish:packages`, optional `--dry-run`).
-- `tsconfig.base.json` and `vitest.shared.ts`: shared TypeScript and Vitest settings of the libraries; both enable the `@pocketrts/source` export condition so workspace packages resolve each other's `src/` without a build.
+- `tsconfig.base.json` and `vitest.shared.ts`: shared TypeScript settings of the libraries and apps (except `apps/homepage`), and shared Vitest settings merged into the `vitest.config.ts` of every workspace that tests with Vitest; both enable the `@pocketrts/source` export condition so workspace packages resolve each other's `src/` without a build.
 - `.github/workflows/pages.yml`: builds `apps/homepage` and publishes it to GitHub Pages on pushes to `main`. No other workflow exists.
 - `packages/net/tests/fakes.ts` imports `apps/signal/src/core.ts` by relative path, so `packages/net` tests run against the real signaling core.
