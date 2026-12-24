@@ -1,5 +1,15 @@
 # Package release notes
 
+## December 2026 limit for pushes out of obstacles
+
+`@pocketrts/grid` 0.21.0 adds an optional last argument to `ObstacleContacts.settle`: `maxPush`, in world units. Only
+places nearer than that count, and the result is `stuck` if there is none. Without it every result is the same as in
+0.20.0.
+
+[Pass it](rts-integration.md#walls-and-blocked-cells) when units move step by step. An unlimited call can move a body
+several cells at once, and a unit whose pivot was pressed into a blocked cell can come out behind the building. The limit
+changes where units end up, so adopt it on every peer of a match together.
+
 ## December 2026 body contacts with walls and HUD scaling
 
 Both additions are opt-in. Existing entry points, wire formats and simulation results are unchanged.

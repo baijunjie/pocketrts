@@ -29,20 +29,24 @@ The returned `Body` gives the heading (`fx`, `fy`), centre relative to the pivot
 - Walls join neighbouring walls as `chainLinks` reports (see `docs/product/algorithms-grid.md` "Wall chains"). They also reach up to neighbouring blocked cells, to a diagonal one only where neither cell in between has a wall or is blocked.
 - `blocked` is nonzero for cells solid from edge to edge. A cell that also has a wall counts as the wall only.
 
-Both operations take an optional last argument `layers`. The default `'all'` tests everything. `'walls'` ignores blocked cells and the joints to them.
+Both operations take an optional argument `layers`. The default `'all'` tests everything. `'walls'` ignores blocked cells and the joints to them.
 
 `isClear(body, x, y, layers?)` returns whether a body with its pivot at (x, y) overlaps no obstacle. Touching is clear, and so is an overlap of up to 0.0001 cell.
 
-`settle(body, x, y, out, layers?)` writes a pivot position to `out` and keeps the heading.
+`settle(body, x, y, out, layers?, maxPush?)` writes a pivot position to `out` and keeps the heading.
 
 | Result | Position in `out` |
 |---|---|
 | `clear` | The given position, which overlaps nothing. |
-| `moved` | The nearest clear position less than `body.bound` plus one cell away. |
-| `stuck` | The given position. No clear one was found, and the game decides what to do. |
+| `moved` | The nearest clear position less than `body.bound` plus one cell away, and less than `maxPush` away if given. |
+| `stuck` | The given position. No clear one was found within that distance, and the game decides what to do. |
+
+`maxPush` is the limit in world units and has no default. 0 is allowed and leaves only `clear` and `stuck`. A negative value or `NaN` throws `RangeError`.
+
+Without `maxPush` one call can move a body several cells, and a pivot that starts inside a blocked cell can come out on the far side of the obstacle. Movement that applies the result step by step should therefore pass a limit. Blocked cells that touch only at their corners have no thickness there, so no limit keeps a small unit on its side of them.
 
 The straight way to the new position crosses no wall's centre line and no blocked cell other than the one the pivot stands in. A body whose nose swung through a wall therefore returns to the pivot's side, and a pivot enclosed by blocked cells is `stuck`. A `forwardOffset` larger than `halfLength` puts the pivot outside the body, which can then come to rest across a wall from its pivot.
 
-In very cluttered spots a rounded or long-nosed body can rarely be moved a little farther than needed, or be reported `stuck` although a clear position exists.
+In very cluttered spots a rounded or long-nosed body can rarely be moved a little farther than needed, or be reported `stuck` although a clear position exists. In such spots a call with `maxPush` can also rarely give a different result from one without it, even where a clear position lies within the limit.
 
 `stepMotion` does not use these contacts and keeps checking terrain with the unit's radius. The game calls `settle` after it and writes the position back. Results depend only on the arguments and the map, so peers of a lockstep match agree when all of them do this.

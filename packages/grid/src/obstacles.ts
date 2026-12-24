@@ -88,13 +88,20 @@ export class ObstacleContacts {
    * crosses no wall and no blocked cell, except out of the one it stands in, so a nose that swung through a wall comes
    * back to the pivot's side. When `stuck`, `out` is the given position. The search ends `body.bound` plus one cell away.
    * Keep the pivot inside the body: a `forwardOffset` beyond `halfLength` lets the body lie across a wall from it.
+   *
+   * `maxPush`, in world units, ends the search earlier: only places nearer than that count, and `stuck` means there is
+   * none. Pass it when moving a unit step by step. Without it one call can move a body several cells, and a pivot
+   * already inside a blocked cell may leave on the far side.
    */
-  settle(body: Body, x: number, y: number, out: { x: number; y: number }, layers: ObstacleLayers = 'all'): SettleResult {
+  settle(body: Body, x: number, y: number, out: { x: number; y: number }, layers: ObstacleLayers = 'all', maxPush = Infinity): SettleResult {
+    if (!(maxPush >= 0)) throw new RangeError('maxPush must be at least 0');
     out.x = x;
     out.y = y;
     if (this.isClear(body, x, y, layers)) return 'clear';
-    const reach = body.bound + this.map.cellSize;
-    this.gather(body, x, y, reach, layers);
+    const full = body.bound + this.map.cellSize, reach = Math.min(full, maxPush);
+    // Walls in the pivot's way count too, also where it lies outside the body
+    const outside = Math.max(0, Math.abs(body.offsetX) - body.extentX, Math.abs(body.offsetY) - body.extentY);
+    this.gather(body, x, y, Math.min(full, reach + outside), layers);
     this.lines = 0;
     for (let i = 0; i < this.count; i++) {
       const piece = this.pieces[i];

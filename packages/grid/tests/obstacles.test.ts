@@ -18,8 +18,8 @@ function field(walls: [x: number, y: number, half?: number][], blocks: [x: numbe
   const contacts = new ObstacleContacts(map);
   return {
     map, contacts,
-    settle(body: Body, x: number, y: number, layers?: ObstacleLayers) {
-      const at = { x: NaN, y: NaN }, result = contacts.settle(body, x, y, at, layers);
+    settle(body: Body, x: number, y: number, layers?: ObstacleLayers, maxPush?: number) {
+      const at = { x: NaN, y: NaN }, result = contacts.settle(body, x, y, at, layers, maxPush);
       if (result !== 'stuck') expect(contacts.isClear(body, at.x, at.y, layers)).toBe(true);
       return { result, ...at };
     },
@@ -216,6 +216,56 @@ describe('narrow places', () => {
     expect(f.settle(orientBody({ halfLength: 12, halfWidth: 8 }), 95, 96).y).toBeCloseTo(95);
     // Across the lane: too long, whatever the position
     expect(f.settle(car(Math.PI / 2), 95, 96)).toEqual({ result: 'stuck', x: 95, y: 96 });
+  });
+
+  it('ends the search at the given distance', () => {
+    const f = field(row(8));
+    // Half thickness 2 and radius 3 below an axis at y = 85: 4 to go
+    expect(f.settle(disc, 95, 86, 'all', 4.01)).toEqual(f.settle(disc, 95, 86));
+    expect(f.settle(disc, 95, 86, 'all', 3.99)).toEqual({ result: 'stuck', x: 95, y: 86 });
+    expect(f.settle(disc, 95, 86, 'all', 0)).toEqual({ result: 'stuck', x: 95, y: 86 });
+    expect(f.settle(disc, 95, 95, 'all', 0).result).toBe('clear');
+    for (const maxPush of [-1, NaN]) expect(() => f.settle(disc, 95, 86, 'all', maxPush)).toThrow(RangeError);
+  });
+
+  it('gives the same places as without a limit on an ordinary map, where they lie within it', () => {
+    const f = field([...row(8), ...diagonal(3)], [[4, 12], [5, 12]]);
+    let near = 0, far = 0;
+    for (let i = 0; i < 400; i++) {
+      const body = car(i * 0.37), x = 30 + (i * 7.3) % 130, y = 30 + (i * 11.9) % 130;
+      const free = f.settle(body, x, y), capped = f.settle(body, x, y, 'all', 6);
+      if (free.result === 'moved' && Math.hypot(free.x - x, free.y - y) >= 6) {
+        far++;
+        expect(capped).toEqual({ result: 'stuck', x, y });
+      } else {
+        if (free.result === 'moved') near++;
+        expect(capped).toEqual(free);
+      }
+    }
+    expect(near).toBeGreaterThan(20);
+    expect(far).toBeGreaterThan(20);
+  });
+
+  it('keeps a pivot pushed into the side of a lane from leaving on the far side', () => {
+    // A lane one cell wide between two buildings one cell thick, and a truck too wide for it
+    const sides = Array.from({ length: W }, (_, y): [number, number][] => [[9, y], [11, y]]).flat();
+    const f = field([], sides), truck = orientBody({ halfLength: 12, halfWidth: 5.5 }, Math.PI / 2);
+    // Its pivot is just inside the right-hand building, which ends at x = 120
+    expect(f.settle(truck, 111, 95).x).toBeGreaterThan(120);
+    expect(f.settle(truck, 111, 95, 'all', 5)).toEqual({ result: 'stuck', x: 111, y: 95 });
+  });
+
+  it('sees a wall beside a pivot that lies outside the body', () => {
+    // The body reaches from x = 104.5 to 116.5, ahead of its pivot, and one unit into a building above it
+    const body = orientBody({ halfLength: 6, halfWidth: 2, forwardOffset: 30 }), size = 200;
+    const map = { w: size, h: size, cellSize: 1, walls: new Float32Array(size * size), blocked: new Uint8Array(size * size) };
+    for (let y = 90; y < 100; y++) map.blocked.fill(1, y * size + 100, y * size + 120);
+    const contacts = new ObstacleContacts(map), at = { x: 0, y: 0 };
+    expect(contacts.settle(body, 80.5, 101, at, 'all', 1.5)).toBe('moved');
+    expect(at).toEqual({ x: 80.5, y: 102 });
+    // A wall between the pivot and that place
+    map.walls.fill(0.1, 101 * size + 70, 101 * size + 90);
+    expect(contacts.settle(body, 80.5, 101, at, 'all', 1.5)).toBe('stuck');
   });
 
   it('finds no way out along the line between two blocked cells', () => {

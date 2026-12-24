@@ -443,7 +443,7 @@ The game chooses solid pairs, yield, crushing and turning.
 
 ### Walls and blocked cells
 
-With `@pocketrts/grid` 0.20.0, `ObstacleContacts` keeps the same prepared bodies out of walls and blocked cells.
+With `@pocketrts/grid` 0.21.0, `ObstacleContacts` keeps the same prepared bodies out of walls and blocked cells.
 Create one per map and movement layer. It reads your arrays on every call, so edits need no notification.
 
 ```ts
@@ -452,11 +452,13 @@ import { ObstacleContacts, orientBody } from '@pocketrts/grid';
 // Half the thickness of the wall in each cell, 0 for none. Leave out gates, so no wall reaches into the passage.
 const obstacles = new ObstacleContacts({ w, h, cellSize, walls, blocked });
 const at = { x: 0, y: 0 };
+// The most a contact may move a unit in one step, in world units
+const maxPush = cellSize / 2;
 
 function afterStep(i: number, heading: number) {
   const turned = orientBody(shapes[i], heading);
-  if (obstacles.settle(turned, motion.x[i], motion.y[i], at) !== 'stuck') bodies[i] = turned;
-  else if (obstacles.settle(bodies[i], motion.x[i], motion.y[i], at) === 'stuck') return backOut(i);
+  if (obstacles.settle(turned, motion.x[i], motion.y[i], at, 'all', maxPush) !== 'stuck') bodies[i] = turned;
+  else if (obstacles.settle(bodies[i], motion.x[i], motion.y[i], at, 'all', maxPush) === 'stuck') return backOut(i);
   motion.x[i] = at.x;
   motion.y[i] = at.y;
 }
@@ -466,9 +468,20 @@ Call it for each unit after `stepMotion`, or after your own movement. `stepMotio
 the unit's radius. On `stuck` the position is unchanged, so decide there: refuse the turn, reverse or wait. Skip units
 that stand on a wall. The outside of the map is open, so block its outer ring.
 
+Always limit the push when units move step by step. Without a limit, `settle` returns the nearest clear place even if it
+is several cells away. When a crowd has pressed a unit's pivot into a blocked cell, that place can lie behind the
+building. Keep `maxPush` below the thickness of your thinnest building, less the farthest a pivot can get into one before
+it is settled. It must also leave room for one step's movement and the swing of the nose, or ordinary contacts end in
+`stuck`, so spread large turns over several steps. Blocked cells that touch only at their corners have no thickness
+there, and no limit keeps a small unit on its side: block a cell beside each such corner.
+
+A unit that has come to rest overlapping an obstacle may need more: call `settle` without the limit for the direction and
+let the unit move a little that way each step. If its pivot is in a blocked cell, that direction may lead through the
+building, so treat it as `stuck` and back it out along the way it came.
+
 Walls join each other as `chainLinks` reports, so draw them from the same links. They also join neighbouring blocked
 cells, water and cliffs included. A diagonal one is joined only where neither cell in between has a wall or is blocked.
-Pass `'walls'` as the last argument where the game manages the cells itself, such as beside a bridge: blocked cells and
+Pass `'walls'` in place of `'all'` where the game manages the cells itself, such as beside a bridge: blocked cells and
 the joints to them then do not count.
 
 For a point that must keep a distance from walls, ask `isClear` with a disc of that radius. For the reach to a building,

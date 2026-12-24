@@ -6,6 +6,8 @@ export const DW = 40, DH = 22, DCELL = 16;
 export const STEP = 1 / 30;
 /** Radians off the heading from which a body backs up to a point instead of turning round. */
 const BEHIND = Math.PI / 2;
+/** The most a contact may move a body in one step. Well under a cell, so nobody comes out behind the house. */
+const MAX_PUSH = DCELL / 2;
 
 export const BODIES = [
   { id: 'tank', name: 'Tank', shape: { halfLength: 20, halfWidth: 11, cornerRadius: 2 }, speed: 90, turn: 1.8 },
@@ -68,13 +70,13 @@ export class Driver {
     if (turn) {
       const radians = this.radians + turn * kind.turn * STEP, body = orientBody(kind.shape, radians);
       this.wanted = { body, x: this.x, y: this.y };
-      this.turning = contacts.settle(body, this.x, this.y, at);
+      this.turning = contacts.settle(body, this.x, this.y, at, 'all', MAX_PUSH);
       if (this.turning !== 'stuck') Object.assign(this, { body, radians, x: at.x, y: at.y });
     }
     if (drive) {
       const go = drive * kind.speed * STEP, x = this.x + this.body.fx * go, y = this.y + this.body.fy * go;
       if (this.turning === 'clear') this.wanted = { body: this.body, x, y };
-      this.driving = contacts.settle(this.body, x, y, at);
+      this.driving = contacts.settle(this.body, x, y, at, 'all', MAX_PUSH);
       if (this.driving !== 'stuck') Object.assign(this, at);
     }
     if (this.turning === 'clear' && this.driving === 'clear') this.wanted = { body: this.body, x: this.x, y: this.y };

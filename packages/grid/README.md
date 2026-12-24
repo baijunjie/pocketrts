@@ -30,7 +30,7 @@ ES module, TypeScript types included. The build bundles the math, noise and rand
 | `orientBody`, `BodyShape`, `Body` | Prepare a circle or oriented box with optional rounded corners and forward offset, including its projected bounds. |
 | `bodyContact`, `BodyContact` | Compute a separation normal and either the exact signed surface distance or a fast lower bound on clearance. |
 | [`bodyRectGap`](src/body.ts) | Measure the distance from a body's surface to an axis-aligned rectangle such as a building. |
-| [`ObstacleContacts`](src/obstacles.ts) | Test whether a body is clear of walls and blocked cells (`isClear`) and move an overlapping one to a nearby clear place (`settle`). |
+| [`ObstacleContacts`](src/obstacles.ts) | Test whether a body is clear of walls and blocked cells (`isClear`) and move an overlapping one to a nearby clear place (`settle`), optionally no farther than a given distance. |
 | [`ObstacleMap`, `ObstacleLayers`, `SettleResult`](src/obstacles.ts) | Describe the walls and blocked cells to test against, which of them count and the outcome of `settle`. |
 | `terrainLayer`, `MapSize` | Generate a seeded noise layer for terrain such as elevation or moisture. |
 | `riverChannel`, `RiverOptions`, `River` | Generate a continuous river with deep water, fords and candidate bridge spans. |
