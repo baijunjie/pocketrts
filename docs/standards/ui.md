@@ -1,7 +1,8 @@
 # UI conventions
 
-The rules UI code is reviewed against: the homepage (`apps/homepage`) and the demos' pages (`apps/*-demo`,
-`apps/demo-theme.css`). The general principles of `docs/standards/coding.md` apply here too.
+The rules UI code is reviewed against: the homepage (`apps/homepage`) and the pages of the demos and the march lab
+(`apps/*-demo`, `apps/march-lab`, `apps/demo-theme.css`). The general principles of `docs/standards/coding.md`
+apply here too.
 
 ## Text and names
 
