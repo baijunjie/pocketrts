@@ -20,6 +20,7 @@ export default {
   "inputPointerLockKit": "Kit · Khóa chuột và chuyển tiếp sự kiện",
   "inputHudCore": "Core · Đổi kích thước nút điều khiển và theo dõi thao tác nhấn",
   "inputHudKit": "Kit · Hiện gợi ý, kéo thẻ và cuộn hàng",
+  "inputPageKit": "Kit · Khôi phục mức thu phóng trang và chặn thao tác quay lại ngoài ý muốn",
   "gridHint": "Mở hoặc đóng lối đi và đổi loại đơn vị. Xem đơn vị có thể đi đâu khi không đến được mục tiêu.",
   "inputHint": "Đẩy cần điều khiển để di chuyển bản đồ trong khi nhấn giữ mũi tên để xoay. Sau đó kéo thẻ máy bay không người lái lên bản đồ.",
   "threeHint": "Đặt tên cho thêm 60 đơn vị và xem atlas sprite mở rộng. Đổi mô hình và màu đội của ảnh chân dung. Cần có WebGL 2.",

@@ -20,6 +20,7 @@ export default {
   "inputPointerLockKit": "Kit · 鎖定滑鼠並轉送事件",
   "inputHudCore": "Core · 縮放控制項並追蹤按壓",
   "inputHudKit": "Kit · 顯示提示、拖曳卡片與橫向捲動",
+  "inputPageKit": "Kit · 還原頁面縮放並攔截誤觸的返回",
   "gridHint": "開關通道，切換不同兵種。無法抵達目標時，看看它還能走到哪裡。",
   "inputHint": "推動搖桿平移地圖，同時按住箭頭旋轉。再把無人機卡片拖到地圖上。",
   "threeHint": "再為 60 個單位加上名牌，看精靈圖集擴充。切換頭像的模型和隊伍顏色。需要 WebGL 2。",

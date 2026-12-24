@@ -20,6 +20,7 @@ export default {
   "inputPointerLockKit": "Kit · 锁定鼠标并转发事件",
   "inputHudCore": "Core · 缩放控件并跟踪按压",
   "inputHudKit": "Kit · 显示提示、拖动卡片和横向滚动",
+  "inputPageKit": "Kit · 还原页面缩放并拦截误触的返回",
   "gridHint": "开关通道，切换不同兵种。目标不可达时，看看它还能走到哪里。",
   "inputHint": "推动摇杆平移地图，同时按住箭头旋转。再把无人机卡片拖到地图上。",
   "threeHint": "再给 60 个单位加上名牌，看精灵图集扩容。切换头像的模型和队伍颜色。需要 WebGL 2。",

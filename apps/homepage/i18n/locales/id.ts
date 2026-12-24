@@ -20,6 +20,7 @@ export default {
   "inputPointerLockKit": "Kit · Kunci mouse dan arahkan peristiwa",
   "inputHudCore": "Core · Sesuaikan skala kontrol dan lacak penekanan",
   "inputHudKit": "Kit · Tampilkan petunjuk, seret kartu, dan gulir baris",
+  "inputPageKit": "Kit · Atur ulang zoom halaman dan cegah navigasi mundur yang tidak disengaja",
   "gridHint": "Buka atau tutup jalur dan ganti jenis unit. Lihat ke mana unit bisa bergerak saat targetnya tidak terjangkau.",
   "inputHint": "Dorong joystick untuk menggeser peta sambil menekan lama panah untuk memutarnya. Lalu seret kartu drone ke peta.",
   "threeHint": "Beri nama 60 unit lagi dan lihat atlas sprite membesar. Ganti model dan warna tim sebuah potret. Memerlukan WebGL 2.",

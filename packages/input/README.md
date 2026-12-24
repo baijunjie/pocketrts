@@ -32,6 +32,7 @@ ES module, TypeScript types included.
 | [`src/hud.ts`](src/hud.ts) and [`src/hudKit.ts`](src/hudKit.ts) | Core handles layout, button state and placement, and the Kit exports the DOM controllers, including [`src/hudActionMenu.ts`](src/hudActionMenu.ts). |
 | [`src/hudScaling.ts`](src/hudScaling.ts) | DOM HUD scaling and conversion between client and element coordinates, exported from `@pocketrts/input/hud/kit`. The controls Kit reads pointer positions through it. |
 | [`src/pointerLock.ts`](src/pointerLock.ts) and [`src/pointerLockKit.ts`](src/pointerLockKit.ts) | Core handles cursor and click calculations, and the Kit binds the browser's pointer lock. |
+| [`src/pageKit.ts`](src/pageKit.ts) | Guards against page zoom, accidental back navigation and edge swipes. |
 
 ## Battlefield input
 
@@ -361,6 +362,25 @@ The [flight deck](../../apps/input-demo/src/deck.ts) draws the cursor and handle
 Its [page wiring](../../apps/input-demo/src/main.ts) mounts the lock ahead of camera listeners on
 the window. The locked cursor and DOM gestures share client CSS-pixel coordinates. The game maps
 those coordinates into the scene.
+
+## Page guards (`@pocketrts/input/page/kit`)
+
+Three guards keep the browser's own behaviour from interrupting a match. Each is mounted on its own and returns `dispose()`.
+
+| Function | Behaviour |
+|----------|-----------|
+| [`mountZoomReset()`](src/pageKit.ts) | Returns a zoomed page to its normal size once the zoom settles and no pinch is in progress, by briefly changing the viewport meta element. |
+| [`mountBackGuard({ marker, blocked? })`](src/pageKit.ts) | Absorbs a back navigation with an extra history entry and calls `blocked`. `armed` tells whether the next one will be absorbed. |
+| [`mountEdgeSwipeGuard({ owns, edgePx? })`](src/pageKit.ts) | Prevents the default of touches that begin within `edgePx` (24) of either side of the screen on elements `owns` accepts, where iOS Safari starts its back and forward swipes. |
+
+- **The back guard has gaps.** It adds its entry on the player's press or key, since browsers skip entries added without
+  one. The page is unguarded after mounting, unless it is still on an entry that an earlier guard left, and after each
+  absorbed back, until the player acts.
+- **Guarded edge touches produce no click.** Accept only surfaces driven by pointer or touch events and reject buttons on them.
+- **The zoom reset is best effort.** iOS Safari occasionally keeps the zoom until the player pinches again.
+- **Zooming helps some players read.** Mount the zoom reset for the match and dispose of it on pages with text.
+
+See [Keep the browser from interrupting a match](../../docs/rts-integration.md#keep-the-browser-from-interrupting-a-match) for wiring.
 
 ## Camera control
 

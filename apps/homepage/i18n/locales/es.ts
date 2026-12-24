@@ -20,6 +20,7 @@ export default {
   "inputPointerLockKit": "Kit · Bloquear el ratón y redirigir eventos",
   "inputHudCore": "Core · Ajustar la escala y detectar pulsaciones",
   "inputHudKit": "Kit · Mostrar pistas, arrastrar tarjetas y desplazar filas",
+  "inputPageKit": "Kit · Deshacer el zoom de la página y evitar retrocesos accidentales",
   "gridHint": "Abre o cierra un paso y cambia el tipo de unidad. Mira adónde puede ir la unidad si no puede alcanzar su objetivo.",
   "inputHint": "Mueve el mapa con el joystick mientras mantienes pulsada una flecha para girarlo. Después arrastra una tarjeta de dron al mapa.",
   "threeHint": "Pon nombre a 60 unidades más y mira cómo crece el atlas de sprites. Cambia el modelo y el color de equipo de un retrato. Requiere WebGL 2.",

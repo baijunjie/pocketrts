@@ -20,6 +20,7 @@ export default {
   "inputPointerLockKit": "Kit · Lock the mouse and route events",
   "inputHudCore": "Core · Scale controls and track presses",
   "inputHudKit": "Kit · Show tips, drag cards and scroll rows",
+  "inputPageKit": "Kit · Undo page zoom and block accidental back navigation",
   "gridHint": "Open or close a passage and switch units. See where a unit can go when its target is out of reach.",
   "inputHint": "Push the stick to pan the map while you hold an arrow to turn it. Then drag a drone card onto the map.",
   "threeHint": "Name 60 more units and watch the sprite atlas grow. Switch a portrait’s model and team color. Requires WebGL 2.",

@@ -35,6 +35,7 @@ worlds, 0.6.0 or later for batched simulations, or `@pocketrts/net` 0.10.0 or la
 | --- | --- |
 | [Compare routes and pick a fallback](#directed-reachability) | `GridReach` from `@pocketrts/grid` |
 | [Keep a choice stable during a press](#dynamic-action-menus) | `mountActionMenu` from `@pocketrts/input/hud/kit` |
+| [Undo page zoom and absorb accidental back navigation](#keep-the-browser-from-interrupting-a-match) | `mountZoomReset`, `mountBackGuard` and `mountEdgeSwipeGuard` from `@pocketrts/input/page/kit` |
 | [Draw outlines at a screen-space width](#screen-space-outlines) | `ScreenOutline` from `@pocketrts/three/scene/core` or `SceneKit.setOutline` from `@pocketrts/three/scene/kit` |
 | [Find, create or join a room](netplay/integration-guide.md#minimal-usage) | `RoomFinder` from `@pocketrts/net` |
 | [Reconnect across attempts](#coordinate-match-recovery) | `MatchRecovery` from `@pocketrts/net` |
@@ -63,6 +64,7 @@ import assert from 'node:assert/strict'
 for (const [path, symbol] of Object.entries({
   grid: 'GridReach', net: 'MatchRecovery', 'input/hud/kit': 'mountActionMenu',
   'input/controls/core': 'JoystickInput', 'input/controls/kit': 'mountJoystick',
+  'input/page/kit': 'mountBackGuard',
   'three/scene/core': 'ScreenOutline',
 })) assert.equal(typeof (await import('@pocketrts/' + path))[symbol], 'function')
 for (const [feature, entry] of Object.entries({
@@ -1048,6 +1050,35 @@ menu, card and control Kits already do. Remove your own resize handling and tran
 Read the joystick each frame, sync the slider and compass from the camera, and call `release()` when the layout
 switches or a dialog takes over. Remove click listeners for the same action. Markup, styles, accessible names and
 what each control does stay in the application.
+
+## Keep the browser from interrupting a match
+
+With `@pocketrts/input` 0.16.0, mount the guards you need when a match starts and dispose of them when it ends.
+
+```ts
+import { mountBackGuard, mountEdgeSwipeGuard, mountZoomReset } from '@pocketrts/input/page/kit';
+
+const back = mountBackGuard({ marker: 'match-guard', blocked: () => showNotice('Use the menu to leave the match.') });
+const guards = [
+  back,
+  mountZoomReset(),
+  mountEdgeSwipeGuard({ owns: target => !!target.closest('#battlefield, #minimap') && !target.closest('button') }),
+];
+// When the match ends
+for (const guard of guards) guard.dispose();
+```
+
+- **Back.** The guard cannot act before the player's first press or key, nor between an absorbed back and the next one. Going
+  back several entries at once also gets past it. A press on a **Leave** button arms it again, and `dispose()` leaves
+  its entry in the history, so to go back from there read `back.armed`, dispose of the guard, and call
+  `history.go(-2)` if it was armed or `history.back()` if not. This assumes the game added no history entries of its own.
+  If it does, for a dialog say, its own `history.back()` meets the guard entry first in the same way.
+- **Edge swipes.** Only touches on elements `owns` accepts are guarded, so a swipe that starts on anything else still navigates.
+  Those touches send pointer events but no click. The back guard still absorbs a back swipe that gets through.
+- **Zoom.** The page needs a viewport meta element and is expected to rest at scale 1. The reset covers iOS Safari, which
+  ignores `user-scalable=no` and `maximum-scale`. Occasionally Safari keeps the zoom until the player pinches again, so
+  keep a way to pause or leave within reach. Desktop browsers ignore the viewport element, so their zoom stays.
+  Zooming is an accessibility aid, so leave it available outside the match.
 
 ## Spatial sound and voice limits
 

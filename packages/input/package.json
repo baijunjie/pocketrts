@@ -1,7 +1,7 @@
 {
   "name": "@pocketrts/input",
-  "version": "0.15.0",
-  "description": "RTS input for mouse, trackpad and touch with optional browser bindings for battlefield gestures, cameras, on-screen controls, minimaps, HUD controls and scaling, and pointer lock",
+  "version": "0.16.0",
+  "description": "RTS input for mouse, trackpad and touch with optional browser bindings for battlefield gestures, cameras, on-screen controls, minimaps, HUD controls and scaling, pointer lock, and guards against page zoom and back navigation",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
   "repository": {
@@ -85,6 +85,11 @@
       "types": "./dist/hudKit.d.ts",
       "import": "./dist/hudKit.js"
     },
+    "./page/kit": {
+      "@pocketrts/source": "./src/pageKit.ts",
+      "types": "./dist/pageKit.d.ts",
+      "import": "./dist/pageKit.js"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -101,6 +106,7 @@
       "pointer-lock/kit": ["./dist/pointerLockKit.d.ts"],
       "hud/core": ["./dist/hud.d.ts"],
       "hud/kit": ["./dist/hudKit.d.ts"],
+      "page/kit": ["./dist/pageKit.d.ts"],
       "browser": ["./dist/browser.d.ts"]
     }
   },

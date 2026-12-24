@@ -2,7 +2,7 @@
 
 `@pocketrts/input` is an ES module with TypeScript types and no runtime dependencies. Its main entry recognizes taps, drags and two-pointer pinches and handles layouts, pointer routing, input kind and camera control without DOM access. See `docs/product/input-camera.md` "Camera controller" and "Browser adapter" for the camera and its optional wiring at `@pocketrts/input/browser`.
 
-Separate entry points handle minimaps, on-screen camera controls, HUD controls and mouse lock. See `docs/product/input-minimap.md` "Actions", `docs/product/input-controls.md` "Presses", `docs/product/input-hud.md` "Scaling a DOM HUD", "Pointer capture" and "DOM controls", and `docs/product/input-pointer-lock.md` "Requesting and releasing the lock".
+Separate entry points handle minimaps, on-screen camera controls, HUD controls, mouse lock and guards against browser page behaviour. See `docs/product/input-minimap.md` "Actions", `docs/product/input-controls.md` "Presses", `docs/product/input-hud.md` "Scaling a DOM HUD", "Pointer capture" and "DOM controls", `docs/product/input-pointer-lock.md` "Requesting and releasing the lock", and `docs/product/input-page-guards.md` "Page zoom", "Back navigation" and "Edge swipes".
 
 ## What stays in the game
 

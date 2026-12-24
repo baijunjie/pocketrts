@@ -20,6 +20,7 @@ export default {
   "inputPointerLockKit": "Kit · Bloccare il mouse e inoltrare gli eventi",
   "inputHudCore": "Core · Ridimensionare i controlli e rilevare le pressioni",
   "inputHudKit": "Kit · Mostrare suggerimenti, trascinare schede e scorrere le righe",
+  "inputPageKit": "Kit · Annullare lo zoom della pagina ed evitare di tornare indietro per errore",
   "gridHint": "Apri o chiudi un passaggio e cambia il tipo di unità. Guarda dove può andare l’unità se la meta è irraggiungibile.",
   "inputHint": "Sposta la mappa con il joystick mentre tieni premuta una freccia per ruotarla. Poi trascina una scheda drone sulla mappa.",
   "threeHint": "Dai un nome ad altre 60 unità e guarda crescere l’atlante degli sprite. Cambia il modello e il colore della squadra di un ritratto. Richiede WebGL 2.",

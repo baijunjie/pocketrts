@@ -20,6 +20,7 @@ export default {
   "inputPointerLockKit": "Kit · Maus sperren und Ereignisse weiterleiten",
   "inputHudCore": "Core · Bedienelemente skalieren und Tastendrücke erfassen",
   "inputHudKit": "Kit · Hinweise anzeigen, Karten ziehen und horizontal scrollen",
+  "inputPageKit": "Kit · Seitenzoom zurücksetzen und versehentliches Zurückgehen verhindern",
   "gridHint": "Öffne oder schließe einen Durchgang und wechsle den Einheitentyp. Wohin kann die Einheit ausweichen, wenn das Ziel unerreichbar ist?",
   "inputHint": "Verschiebe die Karte mit dem Stick und halte dabei einen Pfeil gedrückt, um sie zu drehen. Ziehe dann eine Drohnenkarte auf die Karte.",
   "threeHint": "Beschrifte 60 weitere Einheiten und sieh zu, wie der Sprite-Atlas wächst. Wechsle Modell und Teamfarbe eines Porträts. Erfordert WebGL 2.",

@@ -20,6 +20,7 @@ export default {
   "inputPointerLockKit": "Kit · Fareyi kilitleyin ve olayları yönlendirin",
   "inputHudCore": "Core · Denetimleri ölçeklendirin ve basışları izleyin",
   "inputHudKit": "Kit · İpuçlarını gösterin, kartları sürükleyin ve satırları kaydırın",
+  "inputPageKit": "Kit · Sayfa yakınlaştırmasını geri alın ve yanlışlıkla geri gitmeyi önleyin",
   "gridHint": "Bir geçidi açıp kapat ve birim türünü değiştir. Hedefe ulaşılamadığında birimin nereye gidebileceğini gör.",
   "inputHint": "Haritayı joystick ile kaydırırken döndürmek için bir oka basılı tut. Ardından bir dron kartını haritaya sürükle.",
   "threeHint": "60 birime daha ad ver ve sprite atlasının büyümesini izle. Bir portrenin modelini ve takım rengini değiştir. WebGL 2 gerekir.",

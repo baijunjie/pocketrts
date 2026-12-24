@@ -20,6 +20,7 @@ export default {
   "inputPointerLockKit": "Kit · Verrouiller la souris et rediriger les événements",
   "inputHudCore": "Core · Adapter les commandes et suivre les appuis",
   "inputHudKit": "Kit · Afficher des infobulles, glisser des cartes et défiler horizontalement",
+  "inputPageKit": "Kit · Annuler le zoom de la page et empêcher les retours arrière accidentels",
   "gridHint": "Ouvrez ou fermez un passage et changez de type d’unité. Voyez où peut aller une unité si son objectif est inaccessible.",
   "inputHint": "Déplacez la carte avec le joystick tout en maintenant une flèche pour la faire tourner. Faites ensuite glisser une fiche de drone sur la carte.",
   "threeHint": "Nommez 60 unités de plus et regardez l’atlas de sprites s’agrandir. Changez le modèle et la couleur d’équipe d’un portrait. WebGL 2 requis.",

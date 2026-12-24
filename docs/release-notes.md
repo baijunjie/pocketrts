@@ -1,5 +1,20 @@
 # Package release notes
 
+## December 2026 page guards
+
+`@pocketrts/input` 0.16.0 adds `@pocketrts/input/page/kit` with three independent, opt-in guards. Existing entry points
+are unchanged.
+
+- `mountZoomReset` returns the page to its normal size after a player zooms it. iOS Safari occasionally keeps the zoom
+  until the next pinch.
+- `mountBackGuard` absorbs an accidental back navigation and tells the game. It needs a press or key from the player before
+  it can act, and again after each absorbed one.
+- `mountEdgeSwipeGuard` prevents the default of touches at the sides of the screen, where iOS Safari starts its back and forward
+  swipes, on the surfaces you choose. Touches it guards produce no click. It has not been tested against the swipe on a
+  physical device.
+
+[Mount them for the length of a match](rts-integration.md#keep-the-browser-from-interrupting-a-match).
+
 ## December 2026 limit for pushes out of obstacles
 
 `@pocketrts/grid` 0.21.0 adds an optional last argument to `ObstacleContacts.settle`: `maxPush`, in world units. Only

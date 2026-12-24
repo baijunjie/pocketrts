@@ -30,7 +30,7 @@ test('finds each public library once, including legacy names and demos with help
     { path: '@pocketrts/b/map/core', label: 'bMapCore' }, { path: '@pocketrts/b/map/kit', label: 'bMapKit' },
   ])
   manifest('packages/b', { name: '@pocketrts/b', exports: { './kit': './kit.js' } })
-  assert.throws(() => discover(apps), /Missing Core entry for @pocketrts\/b\/kit/)
+  assert.deepEqual(discover(apps).find(pkg => pkg.id === 'b').levels, [{ path: '@pocketrts/b/kit', label: 'bKit' }])
   manifest('apps/another-demo', { dependencies: { '@pocketrts/a': 'workspace:*' } })
   assert.throws(() => discover(apps), /duplicate demo/)
 })
@@ -40,4 +40,7 @@ test('pairs Core and Kit imports discovered from published entry points', () => 
   for (const feature of ['audio', 'input/battlefield', 'input/minimap', 'input/pointer-lock', 'input/hud', 'lockstep', 'measure', 'net/lobby', 'three/scene']) {
     for (const layer of ['core', 'kit']) assert.ok(paired.includes('@pocketrts/' + feature + '/' + layer))
   }
+  // A Core dropped by mistake would otherwise go unnoticed. Add a Kit here only if it has nothing for a Core to hold.
+  const alone = paired.filter(path => path.endsWith('/kit') && !paired.includes(path.slice(0, -3) + 'core'))
+  assert.deepEqual(alone, ['@pocketrts/input/page/kit'])
 })

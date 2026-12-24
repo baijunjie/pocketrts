@@ -42,9 +42,9 @@ export function discover(apps = fileURLToPath(new URL('../../', import.meta.url)
     if (!demo) throw new Error('Missing demo for ' + name)
     const paths = Object.keys(manifest(resolve(library, id)).exports ?? {})
     const levels = paths.filter(path => path.endsWith('/kit')).flatMap(path => {
+      // A Kit that only wires up the browser has no Core
       const core = path.slice(0, -3) + 'core'
-      if (!paths.includes(core)) throw new Error('Missing Core entry for ' + name + path.slice(1))
-      return [core, path].map(entry => ({
+      return [core, path].filter(entry => paths.includes(entry)).map(entry => ({
         path: name + entry.slice(1),
         label: id + entry.slice(1).replace(/[/-](\w)/g, (_, letter) => letter.toUpperCase()),
       }))
