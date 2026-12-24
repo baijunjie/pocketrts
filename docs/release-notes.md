@@ -1,5 +1,22 @@
 # Package release notes
 
+## December 2026 quicker returns to a lockstep match
+
+`@pocketrts/lockstep` 0.7.0 lets a returning player keep its local world in two cases that used to need a snapshot. No
+import, message or simulation result changes, so peers on 0.6.0 and 0.7.0 can share a match. The second case works fully
+only when every peer runs the new version.
+
+- **Connection lost while a batch is with the simulation.** `AsyncMatch.retained` is now true in this case. `reconnect`
+  opens the channel, waits up to five seconds for the batch to be answered and resumes from the slot it reached. It
+  resolves false if the simulation fails or stays busy. Fall back to a snapshot then, as `MatchRecovery` does when
+  `attach` returns false.
+- **Back before the host announced the drop.** The others used to close the replacement link along with the old one, or
+  the host refused the recovery with `unavailable`. They now keep the link, and the host answers the request once the
+  drop is ordered. The same goes for a former host that is back while the match changes hosts. The `dropped` hook of
+  `Lockstep` has a new third argument, `gone`. Games that wire it themselves should close the link only when it is false,
+  as in the
+  [integration guide](netplay/integration-guide.md#opting-into-match-recovery).
+
 ## December 2026 instanced sprites, cached portraits, on-screen controls and room finding
 
 Existing entry points keep working and no wire protocol changes. Every addition is opt-in.

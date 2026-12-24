@@ -81,7 +81,7 @@ const ls = new Lockstep({
 | Hook | When |
 |------|------|
 | `send(to, msg)` | Deliver `msg` reliably and in order to member `to` or to all other members (`'all'`). Messages are plain JSON. The host logs a failed turn broadcast and carries on unless the turn announces a return, in which case it closes with `selfDropped('left')`. |
-| `dropped(id, reason)` | The host's verdict reached this peer: close the link to `id` and remove it from your member list. Called once per drop on every remaining peer. |
+| `dropped(id, reason, gone)` | The host's verdict reached this peer: close the link to `id` and remove it from your member list. `gone` means the connection layer already reported it lost or replaced it as host. It can be back by now on a new link, so close the link only when `gone` is false. Called once per drop on every remaining peer. |
 | `selfDropped(reason)` | Called once after the scheduler closes because this peer was dropped, isolated, hidden or frozen too long, or failed to broadcast a return as host. |
 | `returned?(id)` | Confirm a verified return with the transport when the scheduler accepts the turn announcing it. |
 | `resumeFailed?(reason)` | Handle a failed recovery attempt and discard the replacement connection and scheduler. |
@@ -159,7 +159,7 @@ match.dispose();                     // teardown; the room session stays open
 | `loading` | Waiting for `ready()` here or on other peers. |
 | `playing` | This player controls its seat. |
 | `offline` | No connection. The world is kept for `reconnect`. |
-| `connecting` | `reconnect` is opening a channel. |
+| `connecting` | `reconnect` is opening a channel, or waiting for a [batched simulation](#batched-simulation) to finish. |
 | `restoring`, `catching-up`, `verifying` | Connected, but not in control: waiting for history or a snapshot, replaying missed turns, waiting for the comparison. |
 | `over`, `closed` | After `finish()`, after `dispose()`. |
 
@@ -202,8 +202,12 @@ Use `control` in place of the three typed authorization and seat hooks for exist
 
 `match.slot` is the next acknowledged slot. Have `snapshot.save()` capture the authoritative
 bytes and their next slot together. Resolve `snapshot.restore(data, slot)` only after restoring both.
-A disconnect with unacknowledged slots requires a snapshot. A terminal simulation failure requires
-a new simulation and match with `resume: true`. Dispose the match before destroying the simulation.
+`match.retained` stays true while a sent batch awaits its answer, even inside the `disconnected`
+event. `reconnect` then opens the channel, waits up to five seconds for the answer and resumes from
+the slot reached. It resolves false if the simulation fails or stays busy (`retained` turns false:
+use a snapshot), or if the new channel closes during the wait (`retained` stays true). A partly built,
+never sent batch or a terminal simulation failure requires a new simulation and match with
+`resume: true`. Dispose the match before destroying the simulation.
 
 See the [integration example](../../docs/rts-integration.md#run-a-batched-simulation) and the
 [virtual clock implementation](../../apps/lockstep-demo/src/simulation.ts).
@@ -243,7 +247,7 @@ function startMatch(session: RoomSession, game: MyGame) {
     },
     {
       send: (to, msg) => ch.send(to, msg),
-      dropped: id => session.drop(id),
+      dropped: (id, _reason, gone) => { if (!gone) session.drop(id); },
       selfDropped: reason => game.showLeft(reason),
       dropHost: () => session.drop(session.host),
       status: () => game.renderStatus(ls),

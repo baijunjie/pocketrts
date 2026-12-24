@@ -18,6 +18,7 @@ export interface MatchChannel {
   readonly session: {
     readonly self: number;
     readonly host: number;
+    /** Close the link to a member the match dropped. Not called for one this channel already reported gone. */
     drop(id: number): void;
     /** False while this peer must not advance, such as during a host election. */
     canAdvance(): boolean;
@@ -103,6 +104,22 @@ interface Connection<C> {
   acc: number;
 }
 
+/** A `reconnect` under way. */
+interface Attempt {
+  cancel?(): void;
+  /** Ends its wait for the simulation. */
+  stop?(): void;
+}
+
+// The runtime's timer. The package builds without the DOM types.
+declare function setTimeout(run: () => void, ms: number): unknown;
+
+/** Longest wait for a batch that was unanswered when the connection ended. A stuck simulation needs a snapshot. */
+const BATCH_WAIT_MS = 5000;
+const BATCH_POLL_MS = 10;
+/** One gap between polls counts for at most this, so replies queued behind a page freeze still arrive in time. */
+const BATCH_GAP_MS = 1000;
+
 type Control = Pick<LockstepConfig, 'authorize' | 'dropCommands' | 'returnCommands'>;
 type Rules<C> = Pick<MatchGame<C>, 'authorize' | 'takeover' | 'handback'>;
 
@@ -156,12 +173,14 @@ function createMatch<C>(first: MatchChannel, { sync, async: worker }: Driver<C>,
   };
   let pendingResume = !!batch && !!options.resume;
   let current: Connection<C> | null = null;
-  let attempt: { cancel?(): void } | null = null;
+  let attempt: Attempt | null = null;
   let phase: 'live' | 'over' | 'closed' = 'live';
   /** Slots the world has actually executed: the exact point a snapshot or a retained resume describes. */
   let applied = 0;
   /** False while the world cannot be continued from `applied`: diverged, half stepped or half restored. */
   let trusted = !options.resume && !batch;
+  /** The slot a batch reaches that was sent on an ended connection and is not known to be answered. */
+  let unanswered: number | null = null;
   /** Restores run one at a time, so one that outlives its connection cannot overwrite the next one's world. */
   let restoring: Promise<void> = Promise.resolve();
 
@@ -198,10 +217,13 @@ function createMatch<C>(first: MatchChannel, { sync, async: worker }: Driver<C>,
     /** A channel is attached. Says nothing about who controls the seat. */
     get connected(): boolean { return !!current; },
     /** Next slot of the local world, kept while offline. */
-    get slot(): number { return batch && current && phase === 'live' ? batch.slot : applied; },
+    get slot(): number { return batch && phase === 'live' ? batch.slot : applied; },
     /** Time left over for interpolation in milliseconds. */
     get accMs(): number { return current?.acc ?? 0; },
-    /** Can the offline world be continued without replacing it? */
+    /**
+     * Can the offline world be continued without replacing it? Also true while the simulation still owes the answer to
+     * a batch: `reconnect` waits for it, and resolves false if it does not come.
+     */
     get retained(): boolean { return trusted; },
     /** The current connection's scheduler, for waiting lists and other details. Null while offline. */
     get scheduler(): Lockstep | null { return current?.scheduler ?? null; },
@@ -220,6 +242,10 @@ function createMatch<C>(first: MatchChannel, { sync, async: worker }: Driver<C>,
      * returned: watch `stage` and the `returned` event. A newer call supersedes a pending one, whose `cancel` runs
      * and whose late channel is closed. Resolves false when superseded, already connected, over or closed. Rejects
      * if opening or attaching the channel fails, leaving the match offline for another try.
+     *
+     * A batched simulation that was still working when the connection ended gets a few seconds to finish before the
+     * new channel is used. Resolves false if it fails or stays busy, after which `retained` is false. Also resolves
+     * false if the new channel closes meanwhile, which leaves `retained` true for another try.
      */
     async reconnect(open: () => Promise<MatchChannel>, cancel?: () => void): Promise<boolean> {
       if (phase !== 'live' || current) return false;
@@ -227,12 +253,12 @@ function createMatch<C>(first: MatchChannel, { sync, async: worker }: Driver<C>,
         match.disconnect();
         return false;
       }
-      const mine = { cancel };
+      const mine: Attempt = { cancel };
       const older = attempt;
       attempt = mine;
       let channel: MatchChannel;
       try {
-        older?.cancel?.();
+        abandon(older);
         if (attempt !== mine) return false;
         match.onStatus();
         if (attempt !== mine) return false;
@@ -243,13 +269,14 @@ function createMatch<C>(first: MatchChannel, { sync, async: worker }: Driver<C>,
         match.onStatus();
         throw error;
       }
+      const usable = attempt !== mine || unanswered === null || await answered(channel, mine);
       if (attempt !== mine) {
         channel.close();
         channel.session.leave();
         return false;
       }
       attempt = null;
-      if (!canReconnect()) {
+      if (!canReconnect() || !usable) {
         channel.close();
         channel.session.leave();
         match.onStatus();
@@ -371,22 +398,66 @@ function createMatch<C>(first: MatchChannel, { sync, async: worker }: Driver<C>,
     match.onStatus();
   }
 
+  function abandon(pending: Attempt | null): void {
+    try {
+      pending?.cancel?.();
+    } finally {
+      pending?.stop?.();
+    }
+  }
+
   function cancelAttempt(): void {
     const pending = attempt;
     attempt = null;
-    pending?.cancel?.();
+    abandon(pending);
+  }
+
+  /** Wait for the unanswered batch before `channel` is attached. False if the channel cannot be used. */
+  function answered(channel: MatchChannel, mine: Attempt): Promise<boolean> {
+    return new Promise(resolve => {
+      let waiting = true, waited = 0, last = options.now();
+      const end = (usable: boolean) => {
+        waiting = false;
+        mine.stop = undefined;
+        resolve(usable);
+      };
+      const poll = () => {
+        if (!waiting) return;
+        if (!canReconnect()) return end(false);
+        if (batch!.slot === unanswered) {
+          unanswered = null;
+          return end(true);
+        }
+        const now = options.now();
+        waited += Math.min(now - last, BATCH_GAP_MS);
+        last = now;
+        if (waited >= BATCH_WAIT_MS) {
+          trusted = false;
+          unanswered = null;
+          return end(false);
+        }
+        setTimeout(poll, BATCH_POLL_MS);
+      };
+      mine.stop = () => end(false);
+      channel.onClosed = () => end(false);
+      poll();
+    });
   }
 
   function detach(c: Connection<C>, reason: SelfDropReason | 'link', failure?: ResumeFailure): void {
     if (current !== c) return;
-    applied = match.slot;
-    // An unacknowledged batch may still mutate the world after this channel has gone away.
-    if (batch && (!batch.ready || (c.scheduler.phase === 'running' && applied !== c.scheduler.slot))) trusted = false;
+    // Slots taken but never sent are lost to the simulation.
+    if (batch && (!batch.ready || batch.partial)) trusted = false;
+    const { slot } = c.scheduler;
+    const behind = !!batch && c.scheduler.phase === 'running' && match.slot !== slot;
     batch?.detach();
     current = null;
     // A departing host may have run turns that nobody else received.
     if (c.scheduler.isHost) trusted = false;
     if (reason === 'desync' || failure === 'desync' || (failure === 'history' && snapshot())) trusted = false;
+    if (batch?.ready) canReconnect();
+    // The batch still changes the world after this channel has gone away: its answer tells where the world stands.
+    unanswered = trusted && behind ? slot : null;
     c.scheduler.close();
     c.channel.close();
     c.channel.session.leave();
@@ -431,8 +502,8 @@ function createMatch<C>(first: MatchChannel, { sync, async: worker }: Driver<C>,
       get snapshot() { return snapshots(() => live() && phase === 'live'); },
     }, {
       send: (to, msg) => channel.send(to, msg),
-      dropped(member, reason) {
-        session.drop(member);
+      dropped(member, reason, gone) {
+        if (!gone) session.drop(member);
         if (live()) match.onEvent({ type: 'dropped', member, reason });
       },
       returned(member) {
@@ -472,7 +543,7 @@ function createMatch<C>(first: MatchChannel, { sync, async: worker }: Driver<C>,
     const { scheduler } = c;
     const live = () => current === c;
     const from = trusted ? 'retained' : 'snapshot';
-    scheduler.resume(trusted ? applied : undefined);
+    scheduler.resume(trusted ? match.slot : undefined);
     if (live()) match.onEvent({ type: 'connected', from });
     if (live()) match.onStatus();
   }

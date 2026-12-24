@@ -58,7 +58,7 @@ async function start() {
     while (players[id].match.stage === 'connecting') await run(50);
     await done;
   }
-  return { room, sessions, players, run, reconnect };
+  return { room, tickets, sessions, players, run, reconnect };
 }
 
 it('returns a player over a replacement session, which may then succeed the host', async () => {
@@ -84,6 +84,27 @@ it('returns a player over a replacement session, which may then succeed the host
   expect(players.slice(1).map(p => p.match.stage)).toEqual(['playing', 'playing']);
   expect(players[1].world.log).toEqual(players[2].world.log);
   expect(players[1].world.log.at(-1)).toMatch(/takeover0$/);
+}, 20_000);
+
+it('keeps the new links of a player that is back before the host announces its drop', async () => {
+  const { room, tickets, sessions, players, run } = await start();
+  await run(2000);
+  sessions[1].leave();
+  // No frames run meanwhile, so the turn with the drop comes after the return
+  const session = await settle(resumeMatch(room.deps('b2'), tickets[1]));
+  expect(sessions.every((s, i) => i === 1 || s.members.has(1))).toBe(true);
+  expect(players[0].match.scheduler!.members.has(1)).toBe(true);
+  const attached = players[1].match.reconnect(async () => channels(session).channel('lockstep'));
+  await run(5000);
+  expect(await attached).toBe(true);
+  expect(players[1].events.map(e => e.type)).toEqual(['disconnected', 'connected', 'returned']);
+  expect(players[1].match.stage).toBe('playing');
+  expect(sessions[0].members.has(1) && sessions[2].members.has(1)).toBe(true);
+  expect(players[0].world.log.map(e => e.split(':')[1])).toEqual(['takeover1', 'handback1']);
+  sessions[0].leave();
+  await run(MATCH_LEASE_MS + 4000);
+  expect(players.slice(1).map(p => p.match.stage)).toEqual(['playing', 'playing']);
+  expect(players[1].world.log).toEqual(players[2].world.log);
 }, 20_000);
 
 it('does not let a restore that outlived its connection overwrite the next one', async () => {

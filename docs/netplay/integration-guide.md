@@ -78,7 +78,7 @@ Run the demos to see it all: [the netplay demo README](../../apps/netplay-demo/R
 
 ## Opting into match recovery
 
-Use a service with private match support, net 0.5, lockstep 0.3 and the same game build on every peer. Ordinary `enterMatch()` remains available for games that disconnect signaling during play. In a resumable match each player keeps a signaling socket open. The host renews a lease every four seconds, regardless of simulation speed. This costs additional signaling requests and wakes the Worker. No simulation data goes there.
+Use a service with private match support, net 0.5, lockstep 0.7 and the same game build on every peer. Ordinary `enterMatch()` remains available for games that disconnect signaling during play. In a resumable match each player keeps a signaling socket open. The host renews a lease every four seconds, regardless of simulation speed. This costs additional signaling requests and wakes the Worker. No simulation data goes there.
 
 1. Before starting, keep the original roster, seed, rules and build id. Open the game channel synchronously on every peer. Buffer its messages until the scheduler exists. Call `const ticket = await session.enterResumableMatch()` **instead of** `enterMatch()` on every peer. On failure the session closes. Persist only this player's ticket with the setup needed to rebuild the match, in storage appropriate for a bearer credential. Never put it in a URL, log or public room state. Clear it on deliberate exit or match end.
 2. Wire the scheduler to the session. Both the initial session and a replacement use the same hooks. The game supplies the codec, command validation, snapshot provider and a single teardown path that stops the old scheduler, closes the channel and leaves the old session. Handle duplicate close notifications idempotently.
@@ -96,7 +96,7 @@ function schedule(session: RoomSession, ch: Channel, originalIds: number[], game
   }, {
     send: (to, msg) => ch.send(to, msg),
     dropHost: () => session.drop(session.host),
-    dropped: id => session.drop(id),
+    dropped: (id, _reason, gone) => { if (!gone) session.drop(id); }, // gone: any link it has now is a new one
     returned: id => session.confirmReturn(id),
     checked: (id, turn, matches) => game.showComparison(id, turn, matches),
     selfDropped: reason => game.disconnected(reason),
@@ -162,7 +162,7 @@ The packages contain no user-facing text. Every failure is a string code, and th
 | `CloseReason` | `RoomSession.onClosed` / `Channel.onClosed`: `left` (you called `leave()`) or `link` (you lost the room). |
 | `ResumeReason` | `ResumeError.reason` when starting or rejoining a private match. |
 | `ResumeFailure` | Lockstep `resumeFailed(reason)` during recovery. |
-| `DropReason`, `SelfDropReason` | Lockstep `dropped(id, reason)` and `selfDropped(reason)`. |
+| `DropReason`, `SelfDropReason` | Lockstep `dropped(id, reason, gone)` and `selfDropped(reason)`. |
 
 The meaning of every code is in `docs/product/netplay-rooms.md` ("Reason codes") and `docs/product/netplay-lockstep.md` ("Reason codes"). Three cases surprise people:
 

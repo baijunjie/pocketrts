@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Lab } from '../../../apps/lockstep-demo/src/lab.js';
 import { Network } from '../../../apps/lockstep-demo/src/network.js';
 import { connectAsyncMatch, connectMatch, type MatchEvent, type MatchSimulation } from '../src/kit.js';
@@ -50,6 +50,32 @@ describe('a synchronous host and two asynchronous simulations', () => {
     expect(lab.controller(0)).toBe('player');
     expect(lab.clients[0].check?.matches).toBe(true);
     expect(lab.clients[2].check?.matches).toBe(true);
+  });
+
+  it('continues a world whose batch was unanswered when the connection ended', async () => {
+    const lab = new Lab(3, [1, 2]), { match, world, simulation } = lab.clients[2];
+    await run(lab, 2000);
+    const deliver = vi.spyOn(simulation!, 'deliver').mockImplementation(() => {});
+    lab.cut(2);
+    await run(lab, 3000);
+    expect(match.stage).toBe('offline');
+    expect(simulation!.busy).toBe(true);
+    const held = match.slot, guest = record(lab, 2), restore = vi.spyOn(simulation!, 'restore');
+    const attached = lab.reconnect(2);
+    await run(lab, 500);
+    expect(match.stage).toBe('connecting');
+    deliver.mockRestore();
+    await run(lab, 20);
+    await attached;
+    expect(match.slot).toBeGreaterThan(held);
+    expect(match.slot).toBe(world.slot);
+    await run(lab, 5000);
+    expect(guest[0]).toEqual({ type: 'connected', from: 'retained' });
+    expect(guest.filter(e => e.type === 'returned')).toEqual([{ type: 'returned', member: 2 }]);
+    expect(restore).not.toHaveBeenCalled();
+    expect(match.slot).toBe(world.slot);
+    expect(lab.clients[2].check?.matches).toBe(true);
+    expect(lab.controller(2)).toBe('player');
   });
 
   it('keeps an ineligible or diverged seat delegated, then restores from an authoritative snapshot', async () => {
@@ -304,53 +330,225 @@ it('pairs a save with the captured slot even when another batch finishes before 
   expect(send).toHaveBeenCalledWith(1, { k: 'chunk', offset: 0, data: 'Ag==' });
 });
 
-it('replaces unacknowledged work and rejects both the old listener and a late label on the new connection', async () => {
-  const [, channel] = new Network(2).open();
-  const checks: [number, number][] = [], labels: number[] = [];
-  const match = connectAsyncMatch(channel, {
-    ...rules, onChecksum: (turn, value) => { checks.push([turn, value]); },
-    snapshot: { save: () => { throw new Error('not host'); }, restore() {} },
-  }, { ...options, members: [0, 1] });
-  const sim = {
-    frame: 0, busy: false, onChecksum: null as MatchSimulation['onChecksum'],
-    step: () => match.take() !== null, checkpoint(label: number) { labels.push(label); },
-    flush() { this.busy = true; },
-  };
-  match.ready(sim);
-  const old = sim.onChecksum!;
-  const turn = { n: 0, c: [] };
-  channel.onMessage(0, { k: 'turn', t: turn });
-  expect(match.frame(60)).toBe(2);
-  channel.onClosed('link');
-  expect(match.retained).toBe(false);
-  expect(match.slot).toBe(0);
-  const [, next] = new Network(2).open(), send = vi.spyOn(next, 'send');
-  await match.reconnect(async () => next);
-  expect(send).toHaveBeenCalledWith(0, { k: 'resume', snapshot: true, slot: undefined });
-  sim.frame = 2;
-  sim.busy = false;
-  next.onMessage(0, { k: 'snapshot', slot: 0, bytes: 1 });
-  next.onMessage(0, { k: 'chunk', offset: 0, data: 'AA==' });
-  await settle();
-  next.onMessage(0, { k: 'replay', slot: 0 });
-  next.onMessage(0, { k: 'live', next: 0, seen: [], members: [0], seq: 0 });
-  next.onMessage(0, { k: 'turn', t: turn });
-  expect(match.frame(60)).toBe(2);
-  expect(match.slot).toBe(0);
-  old(labels[1], 100);
-  sim.onChecksum!(labels[0], 101);
-  sim.frame += 2;
-  sim.busy = false;
-  sim.onChecksum!(labels[1], 102);
-  expect(checks).toEqual([[0, 102]]);
-  expect(send.mock.calls.filter(([, m]) => (m as { k: string }).k === 'sum')).toEqual([[0, { k: 'sum', n: 0, v: 102 }]]);
-  expect(match.slot).toBe(2);
-  expect(match.submit('move')).toBe(false);
-  next.onClosed('link');
-  expect(match.stage).toBe('offline');
-  const [, last] = new Network(2).open(), resume = vi.spyOn(last, 'send');
-  await match.reconnect(async () => last);
-  expect(resume).toHaveBeenCalledWith(0, { k: 'resume', slot: 2, snapshot: true });
+describe('a connection that ends with a batch unanswered', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const turn = (n: number) => ({ k: 'turn', t: { n, c: [] } });
+
+  function connection() {
+    const [, channel] = new Network(2).open();
+    return {
+      channel, send: vi.spyOn(channel, 'send'), close: vi.spyOn(channel, 'close'),
+      leave: vi.spyOn(channel.session, 'leave'),
+    };
+  }
+
+  /** A guest that has executed turn 0 and lost its connection while turn 1 was with the simulation. */
+  function interrupted() {
+    const { channel } = connection();
+    const checks: [number, number][] = [], labels: number[] = [], events: MatchEvent[] = [], kept: boolean[] = [];
+    const match = connectAsyncMatch(channel, {
+      ...rules, onChecksum: (n, value) => { checks.push([n, value]); },
+      snapshot: { save: () => { throw new Error('not host'); }, restore() {} },
+    }, { ...options, members: [0, 1], now: () => performance.now() });
+    const sim = {
+      frame: 0, busy: false, failure: null as Error | null, onChecksum: null as MatchSimulation['onChecksum'],
+      step: () => match.take() !== null, checkpoint(label: number) { labels.push(label); },
+      flush() { this.busy = true; },
+      answer() {
+        this.frame += 2;
+        this.busy = false;
+      },
+    };
+    match.onEvent = e => {
+      events.push(e);
+      if (e.type === 'disconnected') kept.push(match.retained);
+    };
+    match.ready(sim);
+    const old = sim.onChecksum!;
+    channel.onMessage(0, turn(0));
+    expect(match.frame(60)).toBe(2);
+    sim.answer();
+    channel.onMessage(0, turn(1));
+    expect(match.frame(60)).toBe(2);
+    channel.onClosed('link');
+    expect(kept).toEqual([true]);
+    expect(match.slot).toBe(2);
+    return { match, sim, checks, labels, events, old };
+  }
+
+  it('resumes from the slot the late answer confirms, running every turn once', async () => {
+    const { match, sim, checks, labels, old, events } = interrupted();
+    const { channel: next, send } = connection();
+    const attached = match.reconnect(async () => next);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(match.stage).toBe('connecting');
+    expect(match.connected).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    sim.answer();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await attached).toBe(true);
+    expect(events.at(-1)).toEqual({ type: 'connected', from: 'retained' });
+    expect(match.slot).toBe(4);
+    expect(send.mock.calls).toEqual([[0, { k: 'resume', slot: 4, snapshot: true }]]);
+    next.onMessage(0, { k: 'replay', slot: 4 });
+    next.onMessage(0, { k: 'live', next: 2, seen: [], members: [0], seq: 0 });
+    next.onMessage(0, turn(2));
+    expect(match.frame(120)).toBe(2);
+    old(labels[2], 100);
+    sim.onChecksum!(labels[1], 101);
+    expect(checks).toEqual([]);
+    sim.answer();
+    sim.onChecksum!(labels[2], 102);
+    expect(match.slot).toBe(6);
+    expect(checks).toEqual([[2, 102]]);
+    expect(send.mock.calls.filter(([, m]) => (m as { k: string }).k === 'sum')).toEqual([[0, { k: 'sum', n: 2, v: 102 }]]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not wait for an answer that came while offline', async () => {
+    const { match, sim } = interrupted(), { channel: next, send } = connection();
+    sim.answer();
+    expect(match.slot).toBe(4);
+    expect(await match.reconnect(async () => next)).toBe(true);
+    expect(send).toHaveBeenCalledWith(0, { k: 'resume', slot: 4, snapshot: true });
+  });
+
+  it('gives up on a stuck simulation, then rejects its old listener and late labels after a snapshot', async () => {
+    const { match, sim, checks, labels, old } = interrupted();
+    const stuck = connection();
+    const attached = match.reconnect(async () => stuck.channel);
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(match.retained).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await attached).toBe(false);
+    expect(match.stage).toBe('offline');
+    expect(match.retained).toBe(false);
+    expect(stuck.send).not.toHaveBeenCalled();
+    expect(stuck.close).toHaveBeenCalledOnce();
+    expect(stuck.leave).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+    const { channel: next, send } = connection();
+    expect(await match.reconnect(async () => next)).toBe(true);
+    expect(send).toHaveBeenCalledWith(0, { k: 'resume', snapshot: true, slot: undefined });
+    sim.answer();
+    next.onMessage(0, { k: 'snapshot', slot: 0, bytes: 1 });
+    next.onMessage(0, { k: 'chunk', offset: 0, data: 'AA==' });
+    await settle();
+    next.onMessage(0, { k: 'replay', slot: 0 });
+    next.onMessage(0, { k: 'live', next: 0, seen: [], members: [0], seq: 0 });
+    next.onMessage(0, turn(0));
+    expect(match.frame(60)).toBe(2);
+    expect(match.slot).toBe(0);
+    old(labels[2], 100);
+    sim.onChecksum!(labels[1], 101);
+    sim.answer();
+    sim.onChecksum!(labels[2], 102);
+    expect(checks).toEqual([[0, 102]]);
+    expect(match.slot).toBe(2);
+    expect(match.submit('move')).toBe(false);
+    next.onClosed('link');
+    const { channel: last, send: resume } = connection();
+    await match.reconnect(async () => last);
+    expect(resume).toHaveBeenCalledWith(0, { k: 'resume', slot: 2, snapshot: true });
+  });
+
+  it('counts a frozen page as a short wait', async () => {
+    const { match, sim } = interrupted(), { channel: next } = connection();
+    let frozen = 0;
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + frozen);
+    const attached = match.reconnect(async () => next);
+    await vi.advanceTimersByTimeAsync(100);
+    frozen = 60_000;
+    await vi.advanceTimersByTimeAsync(10);
+    sim.answer();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await attached).toBe(true);
+  });
+
+  it('refuses the connection when the simulation fails during the wait', async () => {
+    const { match, sim } = interrupted(), { channel: next, send, leave } = connection();
+    const attached = match.reconnect(async () => next);
+    await vi.advanceTimersByTimeAsync(100);
+    sim.failure = new Error('worker failed');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await attached).toBe(false);
+    expect(match.retained).toBe(false);
+    expect(match.stage).toBe('offline');
+    expect(send).not.toHaveBeenCalled();
+    expect(leave).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps the world for another try when the new connection ends during the wait', async () => {
+    const { match, sim } = interrupted(), lost = connection();
+    const attached = match.reconnect(async () => lost.channel);
+    await vi.advanceTimersByTimeAsync(100);
+    lost.channel.onClosed('link');
+    expect(await attached).toBe(false);
+    expect(match.stage).toBe('offline');
+    expect(match.retained).toBe(true);
+    const { channel: next, send } = connection();
+    const again = match.reconnect(async () => next);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(send).not.toHaveBeenCalled();
+    sim.answer();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await again).toBe(true);
+    expect(send).toHaveBeenCalledWith(0, { k: 'resume', slot: 4, snapshot: true });
+    expect(lost.send).not.toHaveBeenCalled();
+  });
+
+  it('hands the wait over to a newer attempt', async () => {
+    const { match, sim } = interrupted(), first = connection(), cancel = vi.fn();
+    const older = match.reconnect(async () => first.channel, cancel);
+    await vi.advanceTimersByTimeAsync(100);
+    const { channel: next, send, leave } = connection();
+    const newer = match.reconnect(async () => next);
+    expect(await older).toBe(false);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(first.leave).toHaveBeenCalledOnce();
+    expect(match.stage).toBe('connecting');
+    sim.answer();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await newer).toBe(true);
+    expect(send).toHaveBeenCalledOnce();
+    expect(leave).not.toHaveBeenCalled();
+    expect(first.send).not.toHaveBeenCalled();
+  });
+
+  it.each([['disconnect', 'offline'], ['finish', 'over'], ['dispose', 'closed']] as const)('ends the wait on %s', async (end, stage) => {
+    const { match, sim } = interrupted(), { channel: next, send, close, leave } = connection();
+    const attached = match.reconnect(async () => next);
+    await vi.advanceTimersByTimeAsync(100);
+    match[end]();
+    expect(await attached).toBe(false);
+    expect(match.stage).toBe(stage);
+    expect(close).toHaveBeenCalledOnce();
+    expect(leave).toHaveBeenCalledOnce();
+    sim.answer();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(send).not.toHaveBeenCalled();
+    expect(match.stage).toBe(stage);
+  });
+
+  it('does not keep the world of a simulation that already failed', () => {
+    const { channel } = connection();
+    const match = connectAsyncMatch(channel, rules, { ...options, members: [0, 1] });
+    const sim = {
+      frame: 0, busy: false, failure: null as Error | null, onChecksum: null,
+      step: () => match.take() !== null, checkpoint() {}, flush() { this.busy = true; },
+    };
+    match.ready(sim);
+    channel.onMessage(0, turn(0));
+    expect(match.frame(60)).toBe(2);
+    sim.failure = new Error('worker failed');
+    channel.onClosed('link');
+    expect(match.retained).toBe(false);
+  });
 });
 
 it('never flushes a partial batch when reporting progress closes the connection synchronously', async () => {

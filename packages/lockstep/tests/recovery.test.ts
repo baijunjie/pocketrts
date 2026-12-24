@@ -110,6 +110,96 @@ it.each(['request', 'commit'])('lets the host deny a return at %s', stage => {
   expect(m.host.members.has(1)).toBe(false);
 });
 
+it('answers a member that is back before the turn announcing its drop', () => {
+  const m = new Match();
+  m.connected = false;
+  m.guest.close();
+  m.host.memberLost(1);
+  const { slot } = m.guest;
+  m.resume(slot);
+  expect(m.host.members.has(1)).toBe(true);
+  m.advance(10);
+  expect(m.failures).toEqual([]);
+  expect(m.returns).toEqual([1, 1]);
+  expect(m.logs[1].slice(0, m.logs[0].length)).toEqual(m.logs[0]);
+  expect(m.logs[0].filter(Boolean)).toEqual(['takeover', 'return']);
+});
+
+it('forgets the request of a member that leaves again before its drop is announced', () => {
+  const m = new Match();
+  m.connected = false;
+  m.guest.close();
+  m.host.memberLost(1);
+  m.resume(m.guest.slot);
+  m.connected = false;
+  m.guest.close();
+  m.host.memberLost(1);
+  const send = vi.spyOn(m.messages, 'push');
+  m.connected = true;
+  m.now += 100;
+  m.host.update();
+  m.host.update();
+  expect(m.host.members.has(1)).toBe(false);
+  expect(send.mock.calls.map(([{ msg }]) => msg.k)).not.toContain('replay');
+});
+
+it.each(['before', 'after'])('refuses an early return when the host finished %s the request', when => {
+  const m = new Match();
+  m.connected = false;
+  m.guest.close();
+  m.host.memberLost(1);
+  if (when === 'before') m.host.finish();
+  m.resume(m.guest.slot);
+  if (when === 'after') m.host.finish();
+  m.pump();
+  expect(m.failures).toEqual(['unavailable']);
+});
+
+/** One of three peers on its own, with everything it sends and every drop it reports. */
+function peer(self: number) {
+  const sent: [number | 'all', LockstepMsg][] = [], dropped: [number, boolean][] = [];
+  const clock = { now: 0 };
+  const ls = new Lockstep({
+    self, host: 0, members: [0, 1, 2], authorize: () => true, now: () => clock.now, canAdvance: () => true,
+    options: { turnTicks: 2, checkTurns: 2 },
+  }, {
+    send: (to, msg) => { sent.push([to, msg]); },
+    dropped: (id, _reason, gone) => { dropped.push([id, gone]); },
+    selfDropped: () => {}, dropHost: () => {}, status: () => {},
+  });
+  return { ls, sent, dropped, clock };
+}
+
+it('answers a former host that is back during the migration and spares its new link', () => {
+  const { ls, sent, dropped, clock } = peer(1);
+  ls.ready();
+  ls.receive(0, { k: 'go' });
+  ls.receive(0, { k: 'turn', t: { n: 0, c: [] } });
+  sent.length = 0;
+  ls.hostChanged(1);
+  ls.receive(0, { k: 'resume', slot: 2, snapshot: false });
+  clock.now += 50;
+  ls.update();
+  expect(ls.migrating).toBe(true);
+  expect(sent.filter(([to]) => to === 0)).toEqual([]);
+  ls.receive(2, { k: 'rep', last: 0, done: -1, run: true });
+  expect(dropped).toEqual([[0, true]]);
+  ls.update();
+  expect(sent.filter(([to]) => to === 0).map(([, msg]) => msg.k)).toEqual(['replay', 'history', 'live']);
+});
+
+it('tells a lost connection from a verdict on a member whose earlier drop came as history', () => {
+  const { ls, dropped } = peer(1);
+  ls.resume(0);
+  ls.receive(0, { k: 'replay', slot: 0 });
+  ls.memberLost(2);
+  ls.receive(0, { k: 'history', t: { n: 0, c: [], drop: [[2, 'left']] } });
+  ls.receive(0, { k: 'history', t: { n: 1, c: [], returned: [2] } });
+  ls.receive(0, { k: 'live', next: 2, members: [0, 2], seen: [], seq: 0 });
+  ls.receive(0, { k: 'turn', t: { n: 2, c: [], drop: [[2, 'stall']] } });
+  expect(dropped).toEqual([[2, false]]);
+});
+
 it('keeps ordered input during a brief authority gap and declines new recovery', () => {
   const m = new Match();
   m.allowed = false;

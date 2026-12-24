@@ -39,6 +39,9 @@ export class BatchDriver<C> {
   get busy(): boolean { return !this.simulation || this.simulation.busy; }
   get slot(): number { return this.offset + (this.simulation?.frame ?? 0); }
 
+  /** Slots were taken for a batch that has not been sent. */
+  get partial(): boolean { return this.buffered; }
+
   start(simulation: MatchSimulation): void {
     this.simulation = simulation;
     this.restored(0);

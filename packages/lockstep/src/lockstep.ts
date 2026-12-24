@@ -193,8 +193,12 @@ export type LockstepMsg =
 export interface LockstepHooks {
   /** Deliver a message reliably and in order to one member or to all others (for example over a room sub-channel). */
   send(to: number | 'all', msg: LockstepMsg): void;
-  /** The host dropped a member (a turn's `drop`): close the link to it and remove it from the member list. */
-  dropped(id: number, reason: DropReason): void;
+  /**
+   * The host dropped a member (a turn's `drop`): close the link to it and remove it from the member list. `gone` means
+   * that the connection layer already reported it lost or replaced it as host. With recovery it can be back by now, so
+   * do not touch its link then: it is a new one.
+   */
+  dropped(id: number, reason: DropReason, gone: boolean): void;
   /** This peer is out: dropped by the host, isolated, or hidden or frozen too long. Called once; the scheduler is closed. */
   selfDropped(reason: SelfDropReason): void;
   /** The host was silent too long or proved gone: ask the connection layer to treat it as gone (then call `hostChanged`). */
@@ -296,6 +300,8 @@ export class Lockstep {
   /** Highest sequence number accepted (into the inbox or a turn) per member. */
   private accepted = new Map<number, number>();
   private drops: [number, DropReason][] = [];
+  /** Recovery requests from members that came back before the turn announcing their drop, answered after it. */
+  private readonly early = new Map<number, LockstepMsg>();
   private beatAt = 0;
   /** Halted, waiting for someone. */
   private halted = false;
@@ -324,6 +330,8 @@ export class Lockstep {
   private readonly reportedBy = new Set<number>();
   /** Members that left but whose drop has not appeared in a turn (old hosts etc.): announced by whoever becomes host. */
   private readonly unannounced = new Set<number>();
+  /** Members whose connection was reported lost and whose drop has not appeared in a turn. */
+  private readonly lost = new Set<number>();
 
   // ---- member ----
   /** Someone claims to be the new host while ours is still here: hold its messages until ours speaks or stays silent. */
@@ -370,6 +378,7 @@ export class Lockstep {
       live: m => {
         this.members.clear();
         for (const id of m.members) this.members.add(id);
+        for (const id of this.lost) if (!this.members.has(id)) this.lost.delete(id);
         for (const [id, seq] of m.seen) this.seen.set(id, seq);
         this.seq = m.seq;
         this.hooks.status();
@@ -541,6 +550,11 @@ export class Lockstep {
       this.finishMigration();
       return;
     }
+    for (const [id, request] of [...this.early]) {
+      if (this.members.has(id)) continue;
+      this.early.delete(id);
+      this.hostReceive(id, request);
+    }
     if (this.phase === 'loading') {
       const gone = new Set(this.drops.map(d => d[0]));
       if ([...this.members].every(m => this.loaded.has(m) || gone.has(m)) || now >= this.loadUntil) return this.go(now);
@@ -643,6 +657,8 @@ export class Lockstep {
 
   /** This peer's match is over (results screen): stop ordering and stop checking the host's silence. */
   finish(): void {
+    for (const id of this.early.keys()) this.recovery.fail(id, 'unavailable');
+    this.early.clear();
     this.recovery.clear();
     this.replay = undefined;
     this.phase = 'over';
@@ -770,7 +786,10 @@ export class Lockstep {
     const mine = this.seen.get(this.self) ?? 0;
     if (this.pending.length && this.pending[0].s <= mine) this.pending = this.pending.filter(p => p.s > mine);
     // Historical system commands still run, but old verdicts must never close a replacement link.
-    if (historical) return;
+    if (historical) {
+      for (const [id] of t.drop ?? []) this.lost.delete(id);
+      return;
+    }
     for (const id of Array.isArray(t.returned) ? t.returned : []) {
       if (!this.cfg.members.includes(id) || this.members.has(id)) continue;
       this.members.add(id);
@@ -790,6 +809,7 @@ export class Lockstep {
       // Members already gone and awaiting announcement (old hosts removed earlier) are reported once too; members in
       // neither set were reported already
       const pending = this.unannounced.delete(id);
+      const gone = this.lost.delete(id);
       if (id === this.self) {
         this.die(reason);
         return;
@@ -800,7 +820,7 @@ export class Lockstep {
       if (!member && !pending) continue;
       this.progress.delete(id);
       this.waiting = this.waiting.filter(w => w !== id);
-      this.hooks.dropped(id, reason);
+      this.hooks.dropped(id, reason, gone);
     }
   }
 
@@ -893,6 +913,11 @@ export class Lockstep {
       if (!this.cfg.canAdvance || !this.cfg.members.includes(from)) return;
       switch (m.k) {
         case 'resume':
+          if (this.phase === 'running' && this.mig) {
+            // The former host is back already: its drop comes with the first turn after the migration
+            this.early.set(from, m);
+            return;
+          }
           if (this.phase !== 'running' || this.migrating || this.cfg.mayReturn?.(from) === false) return this.recovery.fail(from, 'unavailable');
           return this.recovery.start(from, m.slot, m.snapshot === true);
         case 'pull': return this.recovery.pull(from, m.offset);
@@ -904,7 +929,11 @@ export class Lockstep {
       }
       return;
     }
-    if (m.k === 'resume' && this.cfg.canAdvance) return this.recovery.fail(from, 'unavailable');
+    if (m.k === 'resume' && this.cfg.canAdvance) {
+      if (this.phase !== 'running' || !this.drops.some(d => d[0] === from)) return this.recovery.fail(from, 'unavailable');
+      this.early.set(from, m);
+      return;
+    }
     switch (m.k) {
       case 'cmd':
         if (!Number.isInteger(m.s) || typeof m.d !== 'string') return;
@@ -953,6 +982,8 @@ export class Lockstep {
   /** The connection layer lost a member (host changes go through `hostChanged`): the host drops it, members await the verdict. */
   memberLost(id: number): void {
     this.recovery.remove(id);
+    this.early.delete(id);
+    if (this.members.has(id)) this.lost.add(id);
     if (this.closed || this.replay) return;
     if (this.leaveIfOutOfTouch(this.cfg.now(), true)) return;
     if (this.isHost) {
@@ -975,7 +1006,10 @@ export class Lockstep {
     this.host = id;
     // The old host left but its drop is not in a turn yet: remember it, whoever becomes host announces it (none is
     // missed when several hosts drop in a row)
-    if (this.members.has(old)) this.unannounced.add(old);
+    if (this.members.has(old)) {
+      this.unannounced.add(old);
+      this.lost.add(old);
+    }
     this.members.delete(old);
     this.progress.delete(old);
     this.waiting = this.waiting.filter(w => w !== old);
