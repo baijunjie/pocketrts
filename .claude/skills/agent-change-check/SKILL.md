@@ -25,15 +25,13 @@ why.
 - Coding conventions:
   - `docs/standards/coding.md`
   - `docs/standards/ui.md` (UI conventions)
+  - `docs/standards/testing.md` (testing conventions)
 - UI code:
   - `apps/homepage/app/`
   - `apps/homepage/i18n/`
   - `apps/homepage/public/`
-  - `apps/netplay-demo/`
-  - `apps/lockstep-demo/`
-  - `apps/grid-demo/`
-  - `apps/determinism-demo/`
-  - `apps/three-demo/`
+  - `apps/*-demo/`
+  - `apps/march-lab/`
   - `apps/demo-theme.css`
 
 When "UI code" says "unspecified", judge from the content of this change. When this change adds UI code outside the
