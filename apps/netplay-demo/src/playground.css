@@ -30,6 +30,16 @@
 #say input { flex: 1 1 8rem; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 7px; background: white; color: inherit }
 .lab #say button { flex: none }
 
+.modes { flex-wrap: wrap }
+.lab #finder [role='status'] { border: 0; padding: 0; min-height: 3.1em }
+#find-error:not(:empty) { padding: 8px 12px; border-radius: 6px; background: #fae8e8; color: #a22a35 }
+.rooms { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
+.rooms li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 8px 12px; border: 1px solid #40594d; border-radius: 8px; background: #1a3029; overflow-wrap: anywhere }
+.lab .fields { align-items: end }
+.lab .fields label { flex: 1 1 8rem; font-size: .9rem; font-weight: 600 }
+.lab .fields input { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 7px; background: white; color: inherit }
+#find-code { text-transform: uppercase }
+
 .players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 2vw, 28px); align-items: start }
 .players section { border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; background: #f9faf5; scroll-margin-top: 8px }
 .players h2 { padding: 13px 18px; display: flex; gap: 12px; align-items: center; background: #e5eedc; font-size: 1.08rem }

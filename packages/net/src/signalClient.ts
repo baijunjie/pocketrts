@@ -326,10 +326,14 @@ export class SignalClient {
   }
 
   private openSocket(s: SocketLike): void {
+    // Closed while the factory made the socket
+    if (this.closed) return s.close();
     this.sock = s;
     s.onopen = () => {
       this.retry = RETRY_MIN_MS;
       this.setConnected(true);
+      // `onStatus` closed the client
+      if (this.sock !== s) return;
       if (this.versionOk) this.send({ t: 'hello', version: this.version });
       if (this.watching) this.send({ t: 'watch' });
       this.startPing();

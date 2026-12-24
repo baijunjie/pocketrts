@@ -98,6 +98,23 @@ async function exercise(page, demo) {
       await page.waitForFunction(start => document.querySelector('#world').getAttribute('transform') !== start, initial)
       assert.equal(await text('#status'), flag)
       await page.click('#reset')
+      await page.locator('#camera-pad').scrollIntoViewIfNeeded()
+      const stick = await page.locator('#stick').boundingBox()
+      await page.mouse.move(stick.x + stick.width / 2, stick.y + stick.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(stick.x + stick.width, stick.y + stick.height / 2)
+      await moves(view)
+      await page.mouse.up()
+      await rests(view)
+      await page.locator('#left').hover()
+      await page.mouse.down()
+      await moves(view)
+      await page.mouse.up()
+      await page.click('#compass')
+      await rests(view)
+      await page.locator('#zoom').press('End')
+      await page.getByText('400%', { exact: true }).waitFor()
+      await page.click('#reset')
       const radar = page.locator('#radar')
       await radar.click({ button: 'right' })
       assert.match(await text('#status'), /Flag at 480, 320/)
@@ -139,6 +156,19 @@ async function exercise(page, demo) {
       assert.equal(await page.locator('#give-up').isEnabled(), false)
       await page.click('#reset')
       await start.waitFor()
+      await page.click('a[href="#finder"]')
+      const status = page.locator('#find-status')
+      await page.getByRole('button', { name: 'Join Citadel' }).click()
+      await page.locator('#find-error').filter({ hasText: /Could not join/ }).waitFor()
+      await page.check('#find-slow')
+      await page.getByRole('button', { name: 'Join Harbor' }).click()
+      await page.click('#find-cancel')
+      await page.locator('#find-open').filter({ hasText: /1 to the service, 0 to players/ }).waitFor()
+      await page.uncheck('#find-slow')
+      await page.getByRole('button', { name: 'Join Harbor' }).click()
+      await status.filter({ hasText: /You joined.*Harbor/ }).waitFor()
+      await page.click('#find-leave')
+      await status.filter({ hasText: /Connected to the service/ }).waitFor()
       assert.equal(await page.locator('iframe[src]').count(), 0)
       break
     }
@@ -225,10 +255,26 @@ async function exercise(page, demo) {
       await page.click('#reset')
       await page.waitForFunction(before => document.querySelector('#field').width === before, width)
       assert.equal(await page.locator('#outline').isChecked(), false)
+      const atlas = await text('#atlas-stats')
+      await page.click('#name-more')
+      await page.waitForFunction(before => document.querySelector('#atlas-stats').textContent !== before, atlas)
+      await page.click('#redraw')
+      const cache = page.locator('#portrait-stats')
+      await page.selectOption('#team', { index: 1 })
+      await cache.filter({ hasText: / 2 of 24 cached/ }).waitFor()
+      const drawn = parseInt(await cache.innerText())
+      await page.selectOption('#team', { index: 0 })
+      await cache.filter({ hasText: /drawn, [1-9]\d* from the cache, 2 of/ }).waitFor()
+      assert.equal(parseInt(await cache.innerText()), drawn)
+      // One portrait per idle moment, which software rendering rarely has
+      await page.click('#warm')
+      await cache.filter({ hasText: / ([4-9]|1\d|2\d) of 24 cached/ }).waitFor()
+      await page.click('#reset')
       const memory = await text('#memory')
       for (let i = 0; i < 2; i++) {
         await page.click('#clear')
         assert.equal(await text('#visible'), '0 / 0')
+        assert.equal(await text('#sprite-stats') + await text('#atlas-stats') + await text('#portrait-stats'), '')
         assert.equal(await text('#batches'), '0 / 0')
         assert.equal(await text('#selection'), 'No unit selected')
         assert.notEqual(await text('#memory'), memory)
@@ -249,6 +295,27 @@ function watch(context, errors) {
   context.on('response', response => {
     if (response.status() >= 400) errors.push(response.url() + ' ' + response.status())
   })
+}
+
+/** Waits until a reading changes, or stops changing. */
+async function moves(read) {
+  const before = await read()
+  for (let i = 0; i < 100; i++) {
+    if (await read() !== before) return
+    await new Promise(done => setTimeout(done, 50))
+  }
+  assert.fail('Nothing moved')
+}
+
+async function rests(read) {
+  let previous
+  for (let i = 0; i < 100; i++) {
+    const now = await read()
+    if (now === previous) return
+    previous = now
+    await new Promise(done => setTimeout(done, 100))
+  }
+  assert.fail('It never stopped')
 }
 
 async function exerciseDeck(page) {

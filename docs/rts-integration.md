@@ -22,7 +22,10 @@ worlds, 0.6.0 or later for batched simulations, or `@pocketrts/net` 0.10.0 or la
 | [Lock the mouse](#virtual-cursor-and-hud) | `moveVirtualCursor` and `clickCount` from `@pocketrts/input/pointer-lock/core` | `mountPointerLock` from `@pocketrts/input/pointer-lock/kit` |
 | [Bind a HUD](#virtual-cursor-and-hud) | `HudLayout`, `HudButtons` and `placeTooltip` from `@pocketrts/input/hud/core` | `mountCards`, `mountTooltips` and `mountHorizontalScroll` from `@pocketrts/input/hud/kit` |
 | [Draw a battlefield](#scene-lifetime-and-picking) | `staticBatches` from `@pocketrts/three/scene/core` | `SceneKit` from `@pocketrts/three/scene/kit` |
+| [Draw sprites](#sprites-and-cached-portraits) | `SpriteAtlas` and `SpriteBatch` from `@pocketrts/three/sprites/core` | `SpriteKit` from `@pocketrts/three/sprites/kit` |
+| [Show unit portraits](#sprites-and-cached-portraits) | `PortraitRenderer` and `PortraitCache` from `@pocketrts/three/portraits/core` | `PortraitKit` from `@pocketrts/three/portraits/kit` |
 | [Recover a match](#verified-match-return) | `Lockstep` from `@pocketrts/lockstep/core` | `connectMatch` and [`connectAsyncMatch`](#run-a-batched-simulation) from `@pocketrts/lockstep/kit` |
+| [Move the camera on a touchscreen](#on-screen-camera-controls) | `JoystickInput`, `SliderInput` and `PressInput` from `@pocketrts/input/controls/core` | `mountJoystick`, `mountSlider`, `mountHoldButton`, `mountCompass` and `mountPress` from `@pocketrts/input/controls/kit` |
 | [Show a minimap](#minimap-and-gestures) | `Minimap` from `@pocketrts/input/minimap/core` | `mountMinimap` from `@pocketrts/input/minimap/kit` |
 | [Run a lobby](#seats-match-control-and-chat) | `reduceLobby` from `@pocketrts/net/lobby/core` | `connectLobby` and [`connectSeats`](#host-authoritative-seats) from `@pocketrts/net/lobby/kit` |
 
@@ -33,6 +36,7 @@ worlds, 0.6.0 or later for batched simulations, or `@pocketrts/net` 0.10.0 or la
 | [Compare routes and pick a fallback](#directed-reachability) | `GridReach` from `@pocketrts/grid` |
 | [Keep a choice stable during a press](#dynamic-action-menus) | `mountActionMenu` from `@pocketrts/input/hud/kit` |
 | [Draw outlines at a screen-space width](#screen-space-outlines) | `ScreenOutline` from `@pocketrts/three/scene/core` or `SceneKit.setOutline` from `@pocketrts/three/scene/kit` |
+| [Find, create or join a room](netplay/integration-guide.md#minimal-usage) | `RoomFinder` from `@pocketrts/net` |
 | [Reconnect across attempts](#coordinate-match-recovery) | `MatchRecovery` from `@pocketrts/net` |
 
 ### Verify a local build before release
@@ -58,6 +62,7 @@ done
 import assert from 'node:assert/strict'
 for (const [path, symbol] of Object.entries({
   grid: 'GridReach', net: 'MatchRecovery', 'input/hud/kit': 'mountActionMenu',
+  'input/controls/core': 'JoystickInput', 'input/controls/kit': 'mountJoystick',
   'three/scene/core': 'ScreenOutline',
 })) assert.equal(typeof (await import('@pocketrts/' + path))[symbol], 'function')
 for (const [feature, entry] of Object.entries({
@@ -65,6 +70,7 @@ for (const [feature, entry] of Object.entries({
   'input/pointer-lock': 'mountPointerLock', 'input/hud': 'mountCards',
   'input/minimap': 'mountMinimap', 'net/lobby': 'connectLobby',
   'input/battlefield': 'mountBattlefield', 'three/scene': 'SceneKit', lockstep: 'connectMatch',
+  'three/sprites': 'SpriteKit', 'three/portraits': 'PortraitKit',
 })) {
   const path = '@pocketrts/' + feature
   const core = await import(path + '/core')
@@ -962,6 +968,13 @@ Draw with the same layout and safe insets. Route each pointer by its down result
 that choice through release or cancellation. Forward other pointers to the battlefield
 gesture recognizer. Cancel all presses on blur or relayout. Poll for holds even between moves.
 
+## On-screen camera controls
+
+[The five controls](../packages/input/README.md#on-screen-controls) bind to elements your page already has.
+Read the joystick each frame, sync the slider and compass from the camera, and call `release()` when the layout
+switches or a dialog takes over. Remove click listeners for the same action. Markup, styles, accessible names and
+what each control does stay in the application.
+
 ## Spatial sound and voice limits
 
 ```ts
@@ -1043,6 +1056,19 @@ closed, smooth, opaque geometry. Allow for the shell when culling. Its width is 
 units and varies in screen pixels with zoom. Frame portraits from bounds that include
 animation. Use the existing `Puppet.pose` layers for multi-part rigs. Keep model structure,
 effect art, transforms, render targets and shared resource lifetimes in the application.
+
+## Sprites and cached portraits
+
+[`SpriteKit`](../packages/three/README.md#sprite-kit-pocketrtsthreespriteskit) draws health bars, rings, names and
+particles from one atlas, with a draw call per layer in use. Give the terrain a `renderOrder` below -1 when the
+`ground` layer marks it. Adding to a full atlas throws and leaves it usable, so decide which images may be missing.
+
+[`PortraitKit`](../packages/three/README.md#portrait-kit-pocketrtsthreeportraitskit) draws unit pictures with the
+battlefield's renderer and keeps them by key. Put everything the picture depends on in the key: model, team, size and
+equipment. Keep the batch and material of a model across its portraits. Warm the pictures a match needs while the
+page is idle, and again after a lost WebGL context is restored.
+
+What a sprite or portrait shows, its art, its framing and when it changes stay in the application.
 
 ## What belongs to the game
 

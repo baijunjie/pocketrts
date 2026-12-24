@@ -1,7 +1,7 @@
 {
   "name": "@pocketrts/input",
-  "version": "0.13.0",
-  "description": "RTS input for mouse, trackpad and touch with optional browser bindings for battlefield gestures, cameras, minimaps, HUD controls and pointer lock",
+  "version": "0.14.0",
+  "description": "RTS input for mouse, trackpad and touch with optional browser bindings for battlefield gestures, cameras, on-screen controls, minimaps, HUD controls and pointer lock",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
   "repository": {
@@ -34,6 +34,16 @@
       "@pocketrts/source": "./src/browser.ts",
       "types": "./dist/browser.d.ts",
       "import": "./dist/browser.js"
+    },
+    "./controls/core": {
+      "@pocketrts/source": "./src/controls.ts",
+      "types": "./dist/controls.d.ts",
+      "import": "./dist/controls.js"
+    },
+    "./controls/kit": {
+      "@pocketrts/source": "./src/controlsKit.ts",
+      "types": "./dist/controlsKit.d.ts",
+      "import": "./dist/controlsKit.js"
     },
     "./minimap": {
       "@pocketrts/source": "./src/minimap.ts",
@@ -81,6 +91,8 @@
     "*": {
       "battlefield/core": ["./dist/battlefield.d.ts"],
       "battlefield/kit": ["./dist/battlefieldKit.d.ts"],
+      "controls/core": ["./dist/controls.d.ts"],
+      "controls/kit": ["./dist/controlsKit.d.ts"],
       "minimap/core": ["./dist/minimap.d.ts"],
       "minimap/kit": ["./dist/minimapKit.d.ts"],
       "hud": ["./dist/hud.d.ts"],

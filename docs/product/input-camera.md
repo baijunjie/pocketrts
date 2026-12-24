@@ -5,7 +5,7 @@
 ## What stays in the game
 
 - The camera itself, behind a `CameraRig` (see "Camera rig"): its projection, its bounds and its pitch range.
-- Key bindings, the styling and placement of on-screen controls (buttons, zoom slider, joystick), the minimap, which units can be followed and what the player may see. The game calls the controller's actions from its own keys and controls; keys, on-screen controls, finger gestures and the minimap are never wired by the browser adapter.
+- Key bindings, the styling and placement of on-screen controls (buttons, zoom slider, joystick), the minimap, which units can be followed and what the player may see. The game calls the controller's actions from its own keys and controls; keys, on-screen controls, finger gestures and the minimap are never wired by the browser adapter. For ready-made bindings of on-screen controls, see `docs/product/input-controls.md` "Presses".
 - Whether the camera turns and tilts: the `rotate` and `tilt` options (see "Fixed orientation").
 
 ## Camera rig
@@ -258,7 +258,7 @@ A game that sends the mouse to `GestureRecognizer` (a mobile layout) should leav
 
 ## Helpers
 
-These are exported for games that wire input themselves; the controller uses them as noted.
+These are exported for games that wire input themselves; the controller uses them as noted. The mounted controls in `docs/product/input-controls.md` "Joystick" and "Slider" cover the pointer handling around the slider and joystick functions.
 
 ### Wheel classification
 

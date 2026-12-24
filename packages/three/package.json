@@ -1,7 +1,7 @@
 {
   "name": "@pocketrts/three",
-  "version": "0.5.0",
-  "description": "Three.js batch drawing for RTS armies: skeletal animation baked into a bone texture, per-instance playback with clip transitions, team colors, levels of detail and growable instance buffers, drawn with the caller's own materials",
+  "version": "0.6.0",
+  "description": "Three.js drawing for RTS games, with instanced sprites, cached portraits and batched armies: skeletal animation baked into a bone texture, per-instance playback with clip transitions, team colors, levels of detail and growable instance buffers, drawn with the caller's own materials",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
   "repository": {
@@ -9,7 +9,7 @@
     "url": "git+https://github.com/baijunjie/pocketrts.git",
     "directory": "packages/three"
   },
-  "keywords": ["three", "threejs", "instancing", "skeletal-animation", "vertex-animation", "rts", "game"],
+  "keywords": ["three", "threejs", "instancing", "skeletal-animation", "vertex-animation", "sprites", "rts", "game"],
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.js",
@@ -19,7 +19,13 @@
       "scene": ["./dist/scene.d.ts"],
       "scene/core": ["./dist/scene.d.ts"],
       "scene/kit": ["./dist/sceneKit.d.ts"],
-      "quality": ["./dist/quality.d.ts"]
+      "quality": ["./dist/quality.d.ts"],
+      "sprites": ["./dist/sprites.d.ts"],
+      "sprites/core": ["./dist/sprites.d.ts"],
+      "sprites/kit": ["./dist/spriteKit.d.ts"],
+      "portraits": ["./dist/portraits.d.ts"],
+      "portraits/core": ["./dist/portraits.d.ts"],
+      "portraits/kit": ["./dist/portraitKit.d.ts"]
     }
   },
   "exports": {
@@ -47,6 +53,36 @@
       "@pocketrts/source": "./src/sceneKit.ts",
       "types": "./dist/sceneKit.d.ts",
       "import": "./dist/sceneKit.js"
+    },
+    "./sprites": {
+      "@pocketrts/source": "./src/sprites.ts",
+      "types": "./dist/sprites.d.ts",
+      "import": "./dist/sprites.js"
+    },
+    "./sprites/core": {
+      "@pocketrts/source": "./src/sprites.ts",
+      "types": "./dist/sprites.d.ts",
+      "import": "./dist/sprites.js"
+    },
+    "./sprites/kit": {
+      "@pocketrts/source": "./src/spriteKit.ts",
+      "types": "./dist/spriteKit.d.ts",
+      "import": "./dist/spriteKit.js"
+    },
+    "./portraits": {
+      "@pocketrts/source": "./src/portraits.ts",
+      "types": "./dist/portraits.d.ts",
+      "import": "./dist/portraits.js"
+    },
+    "./portraits/core": {
+      "@pocketrts/source": "./src/portraits.ts",
+      "types": "./dist/portraits.d.ts",
+      "import": "./dist/portraits.js"
+    },
+    "./portraits/kit": {
+      "@pocketrts/source": "./src/portraitKit.ts",
+      "types": "./dist/portraitKit.d.ts",
+      "import": "./dist/portraitKit.js"
     },
     "./package.json": "./package.json"
   },

@@ -5,13 +5,16 @@
  *
  * Starts the Node signaling service and a Vite dev server on free ports. First the simulated network, which must not
  * open any connection: ready and start, chat, a cut client covered and returned, a refused return and its retry, a new
- * host, back to the room, a host leaving the room, reset, and narrow and right-to-left layouts. Then on `#webrtc`: the two panels join,
+ * host, back to the room, a host leaving the room, reset, and narrow and right-to-left layouts. On `#finder`, also without
+ * a connection: refusals, a cancelled join, an unreachable service and a verification that takes long. Then on `#webrtc`: the two panels join,
  * chat, share a ready flag and hand the host over when Player A leaves, on desktop and mobile layouts. Then, in three
  * isolated browser contexts: hosting with a password, the room list, joining by code and from the list (wrong
  * password first), chat both ways, HostState changes seen alike, host migration after the host's page closes, room
  * sizes following the service limits, the name field locked in a room, leaving shown as a notice, a long default room
  * name cut to fit. A match over WebRTC follows: returning with the kept copy, a damaged copy replaced, a refusal by
  * the host, a page refresh, a lost host, back to the room and another match, giving up, and a match that is gone.
+ * The way into a room: a wrong code, a join cancelled during its WebRTC handshake, a full room, and the service stopped
+ * and started again, counting the WebSockets and peer connections each page keeps open.
  * Last, (from a second dev server built with VITE_GAME) a page whose game the service does not serve.
  * Everything it starts is stopped before it exits. Screenshots go to E2E_OUT (default: a temp directory).
  *
@@ -94,9 +97,10 @@ function assertEqual(actual, expected, text) {
 
 const text = (page, sel) => page.locator(sel).innerText();
 
-async function openPage(browser, name) {
+async function openPage(browser, name, init, arg) {
   const context = await browser.newContext({ viewport: { width: 640, height: 900 } });
   const page = await context.newPage();
+  if (init) await page.addInitScript(init, arg);
   page.setDefaultTimeout(TIMEOUT);
   page.on('pageerror', e => console.error(`[${name}] page error: ${e.message}`));
   page.on('console', m => {
@@ -233,6 +237,193 @@ async function simulated() {
   assertEqual(problems.join('; '), '', 'no errors and no connection outside the page');
   await context.close();
   ok('simulated: narrow and right-to-left layouts fit, reset opens a fresh room, and nothing left the page');
+}
+
+/** The room finder on the network inside the page. */
+async function finderLab() {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(TIMEOUT);
+  const problems = [];
+  page.on('pageerror', e => problems.push(e.message));
+  page.on('websocket', s => { if (new URL(s.url()).host !== new URL(baseUrl).host) problems.push(`opened ${s.url()}`); });
+  await page.goto(`${baseUrl}#finder`);
+  const log = value => page.locator('#find-log li', { hasText: value }).first().waitFor();
+  const status = value => page.locator('#find-status', { hasText: value }).waitFor();
+  const open = value => page.locator('#find-open').filter({ hasText: value }).waitFor();
+  const enter = name => page.getByRole('button', { name: `Join ${name}` }).click();
+  mkdirSync(outDir, { recursive: true });
+
+  await status('Connected');
+  await page.locator('#find-rooms li').nth(2).waitFor();
+  await enter('Citadel');
+  await log('The room is full.');
+  await enter('Vault');
+  await log('Wrong password.');
+  assertEqual(await page.evaluate(() => document.activeElement.id), 'find-password', 'focus on the password');
+  const code = await page.locator('#find-code').inputValue();
+  await page.fill('#find-code', 'ZZZZZZ');
+  await page.click('#find-code-form [type=submit]');
+  await log('No such room.');
+  await page.fill('#find-password', 'sesame');
+  await enter('Vault');
+  await status('Members: Vault, Visitor.');
+  await open(/^1 to the service, 1 to players$/);
+  await page.screenshot({ path: join(outDir, 'finder-room.png') });
+  await page.click('#find-leave');
+  await open(/^1 to the service, 0 to players$/);
+  ok('finder: a full room, a wrong password and a wrong code are refused with a reason, and the next try gets in');
+
+  await page.check('#find-slow');
+  await enter('Harbor');
+  await open('1 to players');
+  await page.screenshot({ path: join(outDir, 'finder-joining.png') });
+  await page.click('#find-cancel');
+  await open(/^1 to the service, 0 to players$/);
+  assertEqual(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Join Harbor', 'focus is back');
+  await page.uncheck('#find-slow');
+  await status('Connected');
+  await page.fill('#find-code', code);
+  await page.click('#find-code-form [type=submit]');
+  await status('Members: Harbor, Visitor.');
+  await page.uncheck('#find-reachable');
+  await open(/^0 to the service, 1 to players$/);
+  await status('Members: Harbor, Visitor.');
+  await page.click('#find-leave');
+  ok('finder: a join cancelled halfway closes what it opened, and the room outlives the finder and the service');
+
+  await status('Could not reach the signaling service');
+  await page.click('#find-create');
+  await log('Could not create the room: Could not reach');
+  await page.screenshot({ path: join(outDir, 'finder-unreachable.png') });
+  await page.check('#find-reachable');
+  await status('Connected');
+  await page.check('#find-verify');
+  await status('Waiting for your verification');
+  // No list yet, so by code
+  await page.click('#find-code-form [type=submit]');
+  await page.click('#find-robot');
+  await log('Could not verify this browser');
+  await page.locator('#find-human').click();
+  await status('Connected');
+  await page.click('#find-create');
+  await status('You host a room with code');
+  ok('finder: an unreachable service and a failed verification are reported, and both recover');
+
+  for (const [dir, width] of [['rtl', 1280], ['ltr', 390], ['rtl', 320]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(d => { document.documentElement.dir = d; }, dir);
+    assertEqual(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `finder fits ${width} ${dir}`);
+    await page.screenshot({ path: join(outDir, `finder-${dir}-${width}.png`), fullPage: true });
+  }
+  assertEqual(problems.join('; '), '', 'no errors and no connection outside the page');
+  await context.close();
+  ok('finder: narrow and right-to-left layouts fit, and nothing left the page');
+}
+
+/** The real clients' way into a room, counting what each page keeps open. */
+async function entering() {
+  const pages = await Promise.all(['Hal', 'Gus', 'Tim'].map(name => openPage(browser, name, port => {
+    const sockets = (window.sockets = []), peers = (window.peers = []);
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        if (new URL(this.url).port === port) sockets.push(this);
+      }
+    };
+    window.RTCPeerConnection = class extends RTCPeerConnection {
+      constructor(...args) {
+        super(...args);
+        peers.push(this);
+      }
+      // A handshake that takes as long as the test wants
+      async setRemoteDescription(...args) {
+        while (window.holdLinks) await new Promise(r => setTimeout(r, 20));
+        return super.setRemoteDescription(...args);
+      }
+    };
+  }, String(signalPort))));
+  const [host, guest, third] = pages.map(p => p.page);
+  const opened = async (p, sockets, peers, what) => {
+    const read = () => p.evaluate(() => [
+      window.sockets.filter(s => s.readyState <= 1).length, window.peers.filter(c => c.connectionState !== 'closed').length].join());
+    const deadline = Date.now() + TIMEOUT;
+    while ((await read()) !== `${sockets},${peers}` && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
+    assertEqual(await read(), `${sockets},${peers}`, `${what}: open WebSockets, peer connections`);
+  };
+  const total = p => p.evaluate(() => window.sockets.length);
+  const error = (p, value) => p.locator('#error', { hasText: value }).waitFor();
+  const joinCode = async (p, code) => {
+    await p.fill('#code', code);
+    await p.click('#join-code');
+  };
+
+  await host.selectOption('#room-max', '2');
+  await host.click('#create');
+  await host.locator('#room-code').filter({ hasText: /^[A-Z0-9]{6}$/ }).waitFor();
+  const code = await text(host, '#room-code');
+  await guest.locator('#rooms li', { hasText: "Hal's room" }).waitFor();
+  await joinCode(guest, 'ZZZZZZ');
+  await error(guest, 'No such room');
+  assertEqual(await total(guest), 1, 'the same connection after a refusal');
+  await opened(guest, 1, 0, 'refused');
+
+  await guest.evaluate(() => { window.holdLinks = true; });
+  await joinCode(guest, code);
+  await opened(guest, 1, 1, 'joining');
+  assertEqual(await guest.evaluate(() => document.activeElement.id), 'cancel', 'focus on Cancel');
+  await guest.click('#cancel');
+  await guest.evaluate(() => { window.holdLinks = false; });
+  await guest.locator('#notice', { hasText: 'Cancelled.' }).waitFor();
+  assertEqual(await guest.evaluate(() => document.activeElement.id), 'join-code', 'focus is back');
+  await opened(guest, 1, 0, 'cancelled');
+  assertEqual(await total(guest), 2, 'the cancelled join gave up its connection');
+  await joinCode(guest, code);
+  await guest.locator('#room').waitFor();
+  await host.locator('#members li').nth(1).waitFor();
+  ok('entering: a wrong code is refused, a join cancelled during its handshake closes everything, and the next one gets in');
+
+  // The page closed its finder on entering
+  await opened(guest, 1, 1, 'in the room');
+  await opened(host, 1, 1, 'hosting');
+  await new Promise(r => setTimeout(r, 6000));
+  await guest.fill('#chat-input', 'still here');
+  await guest.click('#send');
+  await host.locator('#chat li', { hasText: 'Gus: still here' }).waitFor();
+  await opened(guest, 1, 1, 'later');
+  assertEqual(await total(guest), 2, 'the room uses the connection of the finder');
+  await joinCode(third, code);
+  await error(third, 'The room is full.');
+  await opened(third, 1, 0, 'full');
+  ok('entering: the room lives on after its finder is closed, over the same connection, and a third client finds it full');
+
+  await guest.click('#leave');
+  await guest.locator('#lobby').waitFor();
+  await guest.locator('#status[data-connected="true"]').waitFor();
+  await opened(guest, 1, 0, 'left');
+  await opened(host, 1, 0, 'alone');
+  await joinCode(guest, code);
+  await guest.locator('#room').waitFor();
+  await opened(guest, 1, 1, 'back');
+  signal.stop();
+  await third.locator('#status', { hasText: 'Lost the connection' }).waitFor();
+  await third.locator('#status', { hasText: 'Could not reach the signaling service' }).waitFor();
+  await third.click('#create');
+  await error(third, 'Could not reach the signaling service');
+  await third.screenshot({ path: join(outDir, 'entering-unreachable.png'), fullPage: true });
+  await host.fill('#chat-input', 'no service needed');
+  await host.click('#send');
+  await guest.locator('#chat li', { hasText: 'Hal: no service needed' }).waitFor();
+  signal = startSignal(signalPort);
+  await signal.ready;
+  // It may have tried again by itself just now
+  await third.click('#reconnect', { timeout: 1000 }).catch(() => {});
+  await third.locator('#status[data-connected="true"]').waitFor();
+  await third.click('#create');
+  await third.locator('#room').waitFor();
+  await opened(third, 1, 0, 'after the restart');
+  ok('entering: leaving releases the session, and a stopped service is reported, retried and used again');
+  for (const p of pages) await p.context.close();
 }
 
 /** A match between three isolated browsers, and every way back into it. */
@@ -382,7 +573,7 @@ async function sameSum(pages) {
 let baseUrl = '';
 const signalPort = await freePort();
 const webPort = await freePort();
-const signal = startSignal(signalPort);
+let signal = startSignal(signalPort);
 let vite;
 let unregisteredVite;
 let browser;
@@ -414,7 +605,7 @@ try {
     // Plain host candidates, so two contexts of one browser link without mDNS resolution
     args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
   });
-  await simulated();
+  await Promise.all([simulated(), finderLab()]);
 
   const playground = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await playground.newPage();
@@ -564,6 +755,7 @@ try {
   ok('a default room name from a 32-character player name is cut to 32 characters and accepted');
 
   await recovery();
+  await entering();
 
   // A game id the service does not serve: a second dev server built with VITE_GAME, same signaling service
   const unregisteredPort = await freePort();

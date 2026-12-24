@@ -59,9 +59,9 @@ Flush with `stopOnPause` false in a match (see `docs/product/netplay-overview.md
    };
    ```
 
-2. **Lobby.** Keep a `SignalClient` of your own while the lobby is on screen, call `watch()` and render `onRooms`. Close it when you enter a room.
-3. **Create or join.** `createRoom(browserRoomDeps(config), { name, hostName, max, password })` or `joinRoom(browserRoomDeps(config), { code } | { room }, name, password)`. Both reject with a `JoinError` whose `reason` is a code.
-4. **Channels, synchronously.** Right after the promise resolves, before any other `await`, open every channel you will use. A message for a channel that is not open yet is dropped.
+2. **Lobby.** Keep one `RoomFinder` while the lobby is on screen and render its `stage`, `problem` and `rooms` from `onStatus` and `onRooms` ([`src/main.ts`](../../apps/netplay-demo/src/main.ts)). It connects, tries again by itself and hands the connection to the room you enter. Close it when the page goes away. [Its reference](../../packages/net/README.md#finding-a-room) lists every member.
+3. **Create or join.** `finder.create({ name, hostName, max, password })` or `finder.join({ code } | { room }, name, password)`. The session arrives in `entered`, and a refusal in `failed` with a `reason` code. `finder.cancel()` gives the attempt up. Without a room list, call `createRoom(browserRoomDeps(config), …)` or `joinRoom(browserRoomDeps(config), …)` yourself. Both reject with a `JoinError` that carries the same codes.
+4. **Channels, synchronously.** Inside `entered`, or right after the promise resolves, before any `await`, open every channel you will use. A message for a channel that is not open yet is dropped.
 
    ```ts
    const mux = channels(session);

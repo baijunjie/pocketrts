@@ -43,7 +43,7 @@ export interface MemberInfo {
  * - `link`: no direct link could be made with the host or a member (`JoinError.member` names the member;
  *   absent for the host before its welcome arrived) — NAT type or client isolation on the router
  * - `host-left`: the link to the host closed during the join
- * - `cancelled`: the host cancelled the join (it did not complete in time on the host's side)
+ * - `cancelled`: the host cancelled the join (it did not complete in time on the host's side), or the caller aborted it
  * - `join-timeout`: the whole join did not complete within {@link JOIN_MS}
  */
 export type JoinReason = SignalReason | 'closed' | 'link' | 'host-left' | 'cancelled' | 'join-timeout';
@@ -486,18 +486,37 @@ class Room implements RoomSession {
 
   // ---------- Joining ----------
 
-  async join(target: { room: string } | { code: string }, name: string, password?: string): Promise<void> {
+  async join(target: { room: string } | { code: string }, name: string, password?: string, abort?: AbortSignal): Promise<void> {
     this.name = name;
-    let hostPeer: string;
+    let joiner: Joiner | undefined;
+    const cancel = (): void => {
+      this.deps.signal.close();
+      joiner?.cancel();
+    };
+    if (abort?.aborted) cancel();
+    else abort?.addEventListener('abort', cancel, { once: true });
     try {
-      hostPeer = (await this.deps.signal.join(target, password)).peer;
+      const { peer } = await this.deps.signal.join(target, password).catch(e => {
+        throw new JoinError(failReason(e));
+      });
+      if (!abort?.aborted) {
+        await new Promise<void>((resolve, reject) => {
+          joiner = new Joiner(this.deps, peer, name, (j, joinedNext) => {
+            this.adopt(j, name, joinedNext);
+            resolve();
+          }, reject);
+          joiner.start();
+        });
+      }
     } catch (e) {
-      throw new JoinError(failReason(e));
+      if (!abort?.aborted) throw e;
+    } finally {
+      abort?.removeEventListener('abort', cancel);
     }
-    await new Promise<void>((resolve, reject) => new Joiner(this.deps, hostPeer, name, (j, joinedNext) => {
-      this.adopt(j, name, joinedNext);
-      resolve();
-    }, reject).start());
+    if (!abort?.aborted) return;
+    // It can be aborted between being admitted and the caller hearing of it
+    this.leave();
+    throw new JoinError('cancelled');
   }
 
   /** Joined: take over the links and member list the joiner built. */
@@ -1408,10 +1427,13 @@ export async function createRoom(deps: RoomDeps, opts: HostOptions): Promise<Roo
   return r;
 }
 
-/** Join a room: resolves with the session once linked to every member; rejects with `JoinError`. */
-export async function joinRoom(deps: RoomDeps, target: { room: string } | { code: string }, name: string, password?: string): Promise<RoomSession> {
+/**
+ * Join a room: resolves with the session once linked to every member; rejects with `JoinError`. Aborting rejects with
+ * `cancelled` and closes the links and the supplied signaling client, which any other failure leaves open.
+ */
+export async function joinRoom(deps: RoomDeps, target: { room: string } | { code: string }, name: string, password?: string, abort?: AbortSignal): Promise<RoomSession> {
   const r = new Room(deps);
-  await r.join(target, name, password);
+  await r.join(target, name, password, abort);
   return r;
 }
 

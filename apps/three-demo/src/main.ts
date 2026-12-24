@@ -4,14 +4,17 @@ import { Battle, LOD_PX, TEAMS } from './battle.js';
 import { type CheckResult, runChecks } from './checks.js';
 import { interact } from './interact.js';
 import { serpent, spearman } from './models.js';
-import { PortraitStudio } from './portrait.js';
+import { type PortraitSpec, portraitKit } from './portraits.js';
 import './style.css';
 
 const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
 
-const team = $<HTMLSelectElement>('#team');
-// Filled before the renderer exists, so the select reads properly even when WebGL is missing
-TEAMS.forEach((_c, i) => team.add(new Option(['Red', 'Blue', 'Gold', 'Green'][i], String(i))));
+const TEAM_NAMES = ['Red', 'Blue', 'Gold', 'Green'], MODEL_NAMES = ['Spearman', 'Serpent'], SIZES = [64, 128, 256];
+const team = $<HTMLSelectElement>('#team'), model = $<HTMLSelectElement>('#model'), size = $<HTMLSelectElement>('#size');
+// Filled before the renderer exists, so the selects read properly even when WebGL is missing
+TEAM_NAMES.forEach((name, i) => team.add(new Option(name, String(i))));
+MODEL_NAMES.forEach((name, i) => model.add(new Option(name, String(i))));
+SIZES.forEach(px => size.add(new Option(`${px} px`, String(px), px === 128, px === 128)));
 
 const canvas = $<HTMLCanvasElement>('#field');
 
@@ -36,9 +39,10 @@ function showChecks(results: CheckResult[]): void {
 function createScene(renderer: THREE.WebGLRenderer) {
   const models = [spearman(), serpent()];
   const battle = new Battle(models);
-  const studio = new PortraitStudio(renderer);
+  const counts = { drawn: 0, hits: 0 };
+  const studio = portraitKit(renderer, models, counts);
   return {
-    battle, models, studio,
+    battle, models, studio, counts,
     dispose() {
       battle.dispose();
       studio.dispose();
@@ -59,8 +63,10 @@ function mount(renderer: THREE.WebGLRenderer): void {
   const shield = $<HTMLInputElement>('#shield'), samples = $<HTMLSelectElement>('#samples');
   const resolution = $<HTMLSelectElement>('#resolution');
   const outlineHint = $('#outline-status').textContent;
-  const portraits = [$<HTMLCanvasElement>('#portrait-0'), $<HTMLCanvasElement>('#portrait-1')];
-  const controls = document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, #clear, #run-checks');
+  const bars = $<HTMLInputElement>('#bars'), effects = $<HTMLInputElement>('#effects');
+  const portrait = $<HTMLCanvasElement>('#portrait'), atlas = $<HTMLCanvasElement>('#atlas');
+  const roster = $('#roster'), warm = $<HTMLButtonElement>('#warm');
+  const controls = document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, #clear, #run-checks, #name-more, #redraw, #warm');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   paused.checked = reduced.matches;
   reduced.addEventListener('change', () => { if (reduced.matches) paused.checked = true; });
@@ -80,14 +86,62 @@ function mount(renderer: THREE.WebGLRenderer): void {
     count.setAttribute('aria-valuetext', `${n} spearmen and ${snakes} serpents`);
   }
 
-  function drawPortraits(): void {
-    if (!scene) return;
-    const { models, studio } = scene;
-    const name = team.selectedOptions[0]?.text ?? '';
-    models.forEach((m, i) => {
-      PortraitStudio.paint(portraits[i], studio.shoot(m, TEAMS[Number(team.value)]), studio.size);
-      portraits[i].setAttribute('aria-label', `${name} ${['spearman', 'serpent'][i]} portrait`);
-    });
+  /** Every combination the page offers, in the order they are warmed */
+  const specs: PortraitSpec[] = SIZES.flatMap(px => MODEL_NAMES.flatMap((_m, m) => TEAMS.map((_c, i) => ({ model: m, team: i, size: px }))));
+  let cancelWarm: (() => void) | undefined;
+  const nameMore = $<HTMLButtonElement>('#name-more');
+  let shownAtlas = -1, shownRoster = '';
+
+  function drawPortrait(): void {
+    // A lost context keeps the last picture
+    if (!scene || renderer.getContext().isContextLost()) return;
+    const { studio, counts } = scene;
+    const spec: PortraitSpec = { model: Number(model.value), team: Number(team.value), size: Number(size.value) };
+    if (every.checked) studio.invalidate(s => s.model === spec.model && s.team === spec.team && s.size === spec.size);
+    else if (studio.has(spec)) counts.hits++;
+    const image = studio.get(spec);
+    portrait.width = portrait.height = spec.size;
+    portrait.getContext('2d')!.drawImage(image, 0, 0);
+    const label = `${TEAM_NAMES[spec.team]} ${MODEL_NAMES[spec.model].toLowerCase()}`;
+    portrait.setAttribute('aria-label', `${label} portrait`);
+    display('#portrait-label', `${label}, ${spec.size} px`);
+  }
+
+  /** The cached portraits and their counts, redrawn only when the cache changed */
+  function showCache(): void {
+    const { studio, counts } = scene!;
+    const cached = specs.filter(s => studio.has(s)), state = cached.map(s => specs.indexOf(s)).join();
+    display('#portrait-stats', `${counts.drawn} drawn, ${counts.hits} from the cache, ${cached.length} of ${specs.length} cached`);
+    if (state === shownRoster) return;
+    shownRoster = state;
+    // Copies: drawing them must not count as use of the cached images
+    roster.replaceChildren(...cached.map(s => {
+      const copy = document.createElement('canvas');
+      copy.width = copy.height = 40;
+      copy.getContext('2d')!.drawImage(studio.get(s), 0, 0, 40, 40);
+      return copy;
+    }));
+  }
+
+  function stopWarming(): void {
+    cancelWarm?.();
+    cancelWarm = undefined;
+    warm.textContent = 'Draw all when idle';
+  }
+
+  function showAtlas(battle: Battle): void {
+    const { sprites } = battle, { layers } = sprites.kit;
+    const { canvas: picture } = sprites.kit.atlas, list = Object.values(layers);
+    display('#sprite-stats', `${list.reduce((n, b) => n + b.count, 0)} sprites in ${list.filter(b => b.count).length} draw calls`);
+    nameMore.disabled = !sprites.capNames(battle.armies);
+    const waiting = sprites.full ? '. No room for more names'
+      : sprites.pending ? `. ${sprites.pending} names wait for units to come into view` : '';
+    display('#atlas-stats', `Atlas ${picture.width} × ${picture.height} texels, ${sprites.drawn} images${waiting}`);
+    if (shownAtlas === sprites.revision) return;
+    shownAtlas = sprites.revision;
+    atlas.width = picture.width;
+    atlas.height = picture.height;
+    atlas.getContext('2d')!.drawImage(picture, 0, 0);
   }
 
   function configureOutline(): void {
@@ -116,7 +170,9 @@ function mount(renderer: THREE.WebGLRenderer): void {
     if (battle.distance !== zoom.valueAsNumber) battle.view(zoom.valueAsNumber, battle.angle);
     battle.showLevels = levels.checked;
     battle.level = detail.value === 'auto' ? undefined : Number(detail.value);
-    battle.update(t, canvas.height);
+    battle.sprites.show.bars = bars.checked;
+    battle.sprites.show.effects = effects.checked;
+    battle.update(t, canvas.height, w, h);
   }
 
   function stats(): void {
@@ -150,7 +206,9 @@ function mount(renderer: THREE.WebGLRenderer): void {
     renderer.info.reset();
     battle.kit.render(renderer, battle.scene, battle.camera, Number(samples.value));
     stats();
-    if (every.checked) drawPortraits();
+    showAtlas(battle);
+    if (every.checked) drawPortrait();
+    showCache();
     frames++;
     if (now - fpsAt >= 500) {
       $('#fps').textContent = String(Math.round(frames * 1000 / (now - fpsAt)));
@@ -162,9 +220,9 @@ function mount(renderer: THREE.WebGLRenderer): void {
 
   function check(): CheckResult[] {
     if (!scene) return [];
-    const { battle, studio, models } = scene;
+    const { battle, models } = scene;
     update(battle);
-    const results = runChecks(renderer, battle, studio, models[0], models[1]);
+    const results = runChecks(renderer, battle, models[0], models[1]);
     showChecks(results);
     return results;
   }
@@ -172,6 +230,9 @@ function mount(renderer: THREE.WebGLRenderer): void {
   function release(): void {
     cancelAnimationFrame(request);
     cancelGesture();
+    stopWarming();
+    shownAtlas = -1;
+    shownRoster = '';
     if (scene) angle = scene.battle.angle;
     scene?.dispose();
     scene = undefined;
@@ -179,6 +240,10 @@ function mount(renderer: THREE.WebGLRenderer): void {
     renderer.info.reset();
     renderer.clear();
     stats();
+    display('#sprite-stats', '');
+    display('#atlas-stats', '');
+    display('#portrait-stats', '');
+    atlas.width = atlas.height = 1;
     $('#fps').textContent = '–';
     $('#checks').replaceChildren();
     $('#checks-status').textContent = 'Rebuild the scene to run checks.';
@@ -195,7 +260,7 @@ function mount(renderer: THREE.WebGLRenderer): void {
     $('#empty').hidden = true;
     $('.portraits').hidden = false;
     populate();
-    drawPortraits();
+    drawPortrait();
     $('#checks-status').textContent = 'Run the checks on this scene.';
     last = fpsAt = performance.now();
     request = requestAnimationFrame(frame);
@@ -206,7 +271,22 @@ function mount(renderer: THREE.WebGLRenderer): void {
     populate();
     if (scene) update(scene.battle);
   });
-  team.addEventListener('change', drawPortraits);
+  for (const select of [model, team, size]) select.addEventListener('change', drawPortrait);
+  canvas.addEventListener('webglcontextrestored', drawPortrait);
+  $('#redraw').addEventListener('click', () => {
+    stopWarming();
+    scene?.studio.invalidate();
+    drawPortrait();
+  });
+  warm.addEventListener('click', () => {
+    if (cancelWarm) stopWarming();
+    else if (scene) {
+      if (specs.every(s => scene!.studio.has(s))) return;
+      warm.textContent = 'Stop drawing';
+      cancelWarm = scene.studio.warm(specs, stopWarming);
+    }
+  });
+  nameMore.addEventListener('click', () => scene?.battle.sprites.nameMore(60));
   $('#run-checks').addEventListener('click', check);
   (window as unknown as { threeDemoChecks: () => CheckResult[] }).threeDemoChecks = check;
   $('#clear').addEventListener('click', () => {
@@ -229,7 +309,9 @@ function mount(renderer: THREE.WebGLRenderer): void {
     zoom.value = zoom.defaultValue;
     levels.checked = every.checked = outline.checked = shield.checked = overlap.checked = false;
     samples.selectedIndex = resolution.selectedIndex = 0;
-    team.selectedIndex = detail.selectedIndex = 0;
+    team.selectedIndex = model.selectedIndex = detail.selectedIndex = 0;
+    size.value = '128';
+    bars.checked = effects.checked = true;
     paused.checked = reduced.matches;
     rebuild(true);
     $('#scene-status').textContent = 'Default army, camera and detail restored.';

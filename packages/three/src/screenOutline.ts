@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { displayTarget, release, withTarget } from './displayTarget.js';
 import { outlineFragment, outlineVertex } from './outlineShader.js';
 
 type RGB = readonly [number, number, number];
@@ -36,44 +37,6 @@ export interface ScreenOutlineOptions {
 export type OutlineIssue =
   | { reason: 'display-space'; actual: number; expected: number }
   | { reason: 'readback' | 'output-color-space' | 'depth-mode' };
-
-function displayTarget(width: number, height: number, samples: number): THREE.WebGLRenderTarget {
-  // Three applies canvas tone mapping and output encoding to XR targets. RGBA8 keeps
-  // blending in display space and prevents a second hardware sRGB conversion.
-  const target = new THREE.WebGLRenderTarget(width, height, {
-    colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8', samples,
-    depthTexture: new THREE.DepthTexture(width, height),
-  });
-  return Object.assign(target, { isXRRenderTarget: true });
-}
-
-function release(target?: THREE.WebGLRenderTarget): void {
-  if (!target) return;
-  // Some peer versions dispose the attached depth texture with the target, others
-  // destroy its GPU storage directly. Notify user-space listeners exactly once.
-  const depth = target.depthTexture!;
-  let released = false;
-  const mark = () => { released = true; };
-  depth.addEventListener('dispose', mark);
-  target.dispose();
-  depth.removeEventListener('dispose', mark);
-  if (!released) depth.dispose();
-}
-
-function withTarget(renderer: THREE.WebGLRenderer, draw: () => void): void {
-  const previous = renderer.getRenderTarget();
-  const face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
-  const { autoClear, autoClearColor, autoClearDepth } = renderer;
-  try {
-    renderer.autoClear = renderer.autoClearColor = renderer.autoClearDepth = true;
-    draw();
-  } finally {
-    renderer.autoClear = autoClear;
-    renderer.autoClearColor = autoClearColor;
-    renderer.autoClearDepth = autoClearDepth;
-    renderer.setRenderTarget(previous, face, mip);
-  }
-}
 
 /** Probe once per renderer before using ScreenOutline. Undefined means the canvas path is supported. */
 export function checkOutlineSupport(renderer: THREE.WebGLRenderer): OutlineIssue | undefined {

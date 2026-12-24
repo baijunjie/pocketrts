@@ -38,9 +38,9 @@ deterministic implementation with native arithmetic may use native functions as 
 ## Package boundaries
 
 - Browser-only APIs (`window`, `document`, `navigator`, WebRTC, WebSocket, the Turnstile script) are used only in
-  browser adapter modules (`packages/input/src/browser.ts`, `packages/net/src/browser.ts`,
-  `packages/net/src/turnstile.ts`); the rest of a package receives them through injected interfaces (`RoomDeps`,
-  `SocketFactory`, `LinkFactory`) or plain arguments, so it runs under the Node tests.
+  browser adapter modules (`browser.ts`, `turnstile.ts`) and in the modules behind a `/kit` entry, and importing one of
+  these touches no browser global, so it also loads in Node. `/core` and the rest of a package receive them through
+  injected interfaces (`RoomDeps`, `SocketFactory`, `LinkFactory`) or plain arguments, so they run under the Node tests.
 - A package's `src` imports other workspace packages only through their package name, never through a relative path
   into another package or into `apps/`: the published build contains only its own `dist`. Tests may reach further, as
   `packages/net/tests/fakes.ts` runs the signaling service's core from `apps/signal`.

@@ -65,6 +65,8 @@ export class FakeSignalServer {
     return () => {
       const s = new FakeSocket(this);
       later(() => {
+        // Closed before it opened: the service never sees it
+        if (s.dead) return;
         if (!this.up) return s.kill();
         this.connects++;
         if (!this.registered) {

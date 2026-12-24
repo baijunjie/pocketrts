@@ -7,7 +7,8 @@ import { SceneKit } from '@pocketrts/three/scene/kit';
 import * as THREE from 'three';
 import { type Battle, setFog } from './battle.js';
 import { outlineChecks } from './outlineChecks.js';
-import type { PortraitStudio } from './portrait.js';
+import { portraitKit } from './portraits.js';
+import { spriteChecks } from './spriteChecks.js';
 
 export interface CheckResult {
   name: string;
@@ -31,7 +32,7 @@ function snap(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, 
   return px;
 }
 
-const differing = (a: Uint8Array, b: Uint8Array): number => {
+const differing = (a: ArrayLike<number>, b: ArrayLike<number>): number => {
   let n = 0;
   for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) n++;
   return n;
@@ -171,14 +172,18 @@ function levels(r: THREE.WebGLRenderer, model: BakedModel): CheckResult {
   };
 }
 
-function isolation(r: THREE.WebGLRenderer, battle: Battle, studio: PortraitStudio, model: BakedModel): CheckResult {
+function isolation(r: THREE.WebGLRenderer, battle: Battle, model: BakedModel): CheckResult {
   const name = 'Battlefield and portrait stay apart';
   if (battle.armies.every(a => a.units.length === 0)) return { name, ok: false, skipped: true, detail: 'skipped: the battlefield has no units to compare; raise the army size and run again' };
   const w = 320, h = 180;
+  const studio = portraitKit(r, [model], { drawn: 0 });
   const field = (): Uint8Array => snap(r, battle.scene, battle.camera, w, h);
-  const tint = new THREE.Color(0.2, 0.7, 0.3);
+  const portrait = (): Uint8ClampedArray => {
+    studio.invalidate();
+    return studio.get({ model: 0, team: 3, size: 128 }).getContext('2d')!.getImageData(0, 0, 128, 128).data;
+  };
   const a = field();
-  const p1 = studio.shoot(model, tint);
+  const p1 = portrait();
   // A batch of the battlefield's model drawn and disposed elsewhere must not take the model's vertex data with it
   const extra = stage(model);
   extra.batch.begin();
@@ -188,8 +193,9 @@ function isolation(r: THREE.WebGLRenderer, battle: Battle, studio: PortraitStudi
   extra.batch.dispose();
   const b = field();
   setFog(false);
-  const p2 = studio.shoot(model, tint);
+  const p2 = portrait();
   setFog(true);
+  studio.dispose();
   const c = field();
   const fieldDiff = differing(a, b) + differing(a, c), portraitDiff = differing(p1, p2);
   let covered = 0;
@@ -201,7 +207,7 @@ function isolation(r: THREE.WebGLRenderer, battle: Battle, studio: PortraitStudi
   };
 }
 
-/** Exercise disposal on the live renderer while the portrait still owns a batch of the same model. */
+/** Exercise disposal on the live renderer while the battlefield still draws the same model. */
 function lifecycle(r: THREE.WebGLRenderer, model: BakedModel): CheckResult {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0);
@@ -243,15 +249,16 @@ function lifecycle(r: THREE.WebGLRenderer, model: BakedModel): CheckResult {
 }
 
 /** Runs every check synchronously on the battle's current frame; the isolation check is skipped when the battlefield has no units. */
-export function runChecks(r: THREE.WebGLRenderer, battle: Battle, studio: PortraitStudio, spearman: BakedModel, serpent: BakedModel): CheckResult[] {
+export function runChecks(r: THREE.WebGLRenderer, battle: Battle, spearman: BakedModel, serpent: BakedModel): CheckResult[] {
   return [
     animation(r, spearman, 'Baked animation plays'),
     animation(r, serpent, 'Baked animation plays (skinned, two bones per vertex)'),
     teams(r, spearman),
     growth(r, spearman),
     levels(r, spearman),
-    isolation(r, battle, studio, spearman),
+    isolation(r, battle, spearman),
     lifecycle(r, spearman),
     ...outlineChecks(r),
+    ...spriteChecks(r),
   ];
 }

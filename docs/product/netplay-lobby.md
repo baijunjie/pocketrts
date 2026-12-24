@@ -1,6 +1,6 @@
 # Seats and match control
 
-`@pocketrts/net/lobby` and `@pocketrts/net/lobby/core` expose the same roster, request and match controls. The game can drive the network session phases itself or use `@pocketrts/net/lobby/kit` to synchronize the room and handle transitions. See `docs/product/netplay-rooms.md` "Room phase and match phase" and "Resumable matches".
+`@pocketrts/net/lobby` and `@pocketrts/net/lobby/core` expose the same roster, request and match controls. The game can drive the network session phases itself or use `@pocketrts/net/lobby/kit` to synchronize the room and handle transitions. See `docs/product/netplay-rooms.md` "Room phase and match phase" and "Resumable matches". These controls start inside a room. For the room list and entering a room, see `docs/product/netplay-room-finder.md` "Attempts".
 
 ## Room membership
 

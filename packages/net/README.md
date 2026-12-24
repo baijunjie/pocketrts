@@ -64,13 +64,23 @@ try {
 }
 ```
 
-To list the rooms on the same network, keep a `SignalClient` of your own and call `watch()`:
+For an online lobby with a room list, use a `RoomFinder` instead. It keeps the list, runs one attempt at a time to create or join a room, and closes whatever a cancelled or failed attempt leaves behind:
 
 ```ts
-const lobbyClient = new SignalClient(config, { socket: webSocketFactory });
-lobbyClient.onRooms = list => renderRooms(list); // RoomInfo[]
-lobbyClient.watch();
-// join with { room: info.room }; close lobbyClient when leaving the lobby
+const finder = new RoomFinder({
+  config,
+  socket: webSocketFactory,
+  links: rtcLinkFactory(config.iceServers),
+  entered: session => openRoom(session), // yours from here on: open every channel right away
+  failed: ({ reason, member }) => showError(t(`join.${reason}`, { member })),
+});
+finder.onRooms = () => renderRooms(finder.rooms); // RoomInfo[]
+finder.onStatus = () => renderStatus(finder.stage, finder.problem, finder.pending);
+
+finder.join({ room: info.room }, 'Grace'); // or { code }, with a password as the third argument
+finder.create({ name: 'Friday night', hostName: 'Ada', max: 4 });
+finder.cancel(); // the attempt; the list stays
+finder.close();  // when the page goes away. Harmless once a room was entered
 ```
 
 ## Interface
@@ -101,7 +111,7 @@ language selection when the attribute is empty or absent.
 | Name | Purpose |
 |------|---------|
 | `createRoom(deps, opts)` | Register a room and become member 0 and host. `opts` is `HostOptions` `{ name, hostName, max, password? }`. |
-| `joinRoom(deps, target, name, password?)` | Join by `{ code }` or `{ room }`. Resolves once linked to every member. |
+| `joinRoom(deps, target, name, password?, abort?)` | Join by `{ code }` or `{ room }`. Resolves once linked to every member. Aborting the optional `AbortSignal` before that rejects with `cancelled` and closes `deps.signal` and every link of the attempt. |
 | `RoomDeps` | `{ signal: SignalClient, links: LinkFactory, version }`. The session owns `signal` and closes it when the room is left or an ordinary match starts. A resumable match retains the client until it ends. It sets the client's callbacks it uses; `onGameRefused` only once `createRoom` has registered the room or `joinRoom` has joined, so a lobby's own handler stays while either can still fail. |
 | `browserRoomDeps(config)` | `RoomDeps` for browsers: a new `SignalClient` over WebSocket, WebRTC links with `config.iceServers`, `config.version`. |
 | `RoomSession` | `self`, `host`, `members` (id → `{ name, rtt }`, ordered by id), `code` (`null` while the room has none), `max` (the room's member limit from `HostOptions.max`, the same on every member and after host changes); `send(to, msg)`; callbacks `onMessage`, `onMember`, `onHost`, `onClosed`, `onCode(code: string \| null)`, `onRegisterFailed`; `enterMatch()`, `backToRoom(signal)`, `setOccupancy(players, capacity)`, `drop(id)`, `setLinkTimeout(ms)`, `leave()`. |
@@ -120,6 +130,30 @@ Behaviour worth knowing:
 - `backToRoom(signal)` returns to the room phase with a new signaling client. The host registers the room again: the old code is void at once, so `code` becomes `null` (`onCode(null)`) until the new code arrives with `onCode(code)`.
 - When registering again fails (after a host change, after `backToRoom`, or when the signaling client registers the room by itself after reconnecting), the host gets `onRegisterFailed(reason)`, for example `rooms` when the network already has as many rooms as the game allows. The room stays unlisted with `code === null` (`onCode(null)` has fired, before `onRegisterFailed`) while the session keeps working, and registration is retried every `REGISTER_RETRY_MS` (5 s) while this peer stays host in the room phase (not after `game`, `limits` or `text`, which cannot clear up). The host also gets `onRegisterFailed('game')`, once, when the service closes its signaling connection with `CLOSE.game` in the room phase, and `code` becomes `null` (`onCode(null)` fires first). The event fires on the first failure and again only if the reason changes; `onCode(code)` fires once a retry succeeds. Retrying stops on `enterMatch()`, `leave()` and when the session closes.
 - `setOccupancy(players, capacity)` tells the room list how many places are taken and offered. The list shows `capacity` as the maximum, and the room counts as full when `players >= capacity`: the service refuses joins with `full`, and so does the host's own join check, so a joiner never gets in only to find no place. Without it the member count is reported against `max`; read `RoomSession.max` to clamp `capacity` to it. Both values must be integers with `1 <= players <= capacity <= max`; anything else throws a `RangeError` and nothing is sent: the signaling client and the service silently drop such values, so the list would keep showing the old numbers.
+
+### Finding a room
+
+`RoomFinder` (`src/roomFinder.ts`) owns everything between opening an online lobby and holding a `RoomSession`. It has no DOM and takes its transports as options. Your game keeps which rooms may be joined, asking for a password, every word on screen, and where the verification widget goes.
+
+| Member | Meaning |
+|--------|---------|
+| `new RoomFinder(options)` | Connects at once. `RoomFinderOptions`: `config`, `socket`, `links`, `entered(session, request)`, `failed(failure)`, `connectMs?` (10 s). |
+| `stage` | `verifying` (waiting for `getSignalTicket`), `connecting`, `online`, `offline` or `closed`. |
+| `problem` | Why the latest connection failed: `verification`, `unreachable`, `disconnected` or `game`. Kept during automatic tries. |
+| `rooms`, `listed`, `limits` | The latest list, whether the current connection has delivered one, and the game's limits once known. |
+| `pending` | The attempt under way (`RoomRequest`), or `null`. |
+| `create(room)`, `join(target, name, password?)` | Start an attempt. `false`, with no effect, while another is pending or after the finder closed. |
+| `cancel()` | Give the attempt up without a `failed` call. `false` when there is none. |
+| `retry()` | Connect now instead of waiting for the next automatic try. Only while `offline` with nothing pending. |
+| `close()` | Give everything up. After `entered` it does nothing. |
+| `onStatus`, `onRooms` | `stage`, `problem`, `pending`, `listed` or `limits` changed; the list changed. |
+
+- One connection serves the list and the attempt, so a protected service verifies the player once for both. On `entered` the session takes that connection over, and the finder becomes `closed` without an `onStatus`.
+- An attempt made before the connection is up waits for it, and fails with the connection's `problem` when that fails. Made while `offline`, it connects at once.
+- Verification does not count toward `connectMs`, which starts when the socket is opened. A ticket still missing after 90 seconds counts as `verification`, and the finder asks for a new one on its next try.
+- After a refusal such as `full` or `password`, the next attempt reuses the connection. After a cancelled attempt that was already sent, or one that failed halfway (`timeout`, `link`, `host-left` and the like), the finder opens a new one, because a late answer on the old one could be taken for the next attempt's. A protected service then verifies again.
+- A room that is still reached after `cancel()` or `close()` is left at once and never reported.
+- `EntryFailure` carries the `request`, so a game can ask for a password on `password` and join the same target again.
 
 ### Resumable matches
 
@@ -335,8 +369,16 @@ The subpath has no dependencies and no environment access.
 | `closed` | client | The signaling client was closed while the request still waited for the connection, or a newer request replaced this one. |
 | `link` | session | No direct link with the host or with the member named in `JoinError.member` within `HANDSHAKE_MS`: NAT type or client isolation on the router. |
 | `host-left` | session | The link to the host closed during the join. |
-| `cancelled` | host | The host gave up on the join (it did not complete in time on the host's side). |
+| `cancelled` | host or client | The host gave up on the join (it did not complete in time on the host's side), or the `AbortSignal` passed to `joinRoom` was aborted. |
 | `join-timeout` | session | The whole join did not finish within `JOIN_MS`. |
+
+`RoomFinder` reports the same codes, plus these (`EntryFailureReason`):
+
+| Code | Meaning |
+|------|---------|
+| `verification` | `getSignalTicket` failed or took longer than 90 seconds. |
+| `unreachable` | The service could not be reached within `connectMs`, or closed the connection before it opened. |
+| `error` | An unexpected exception, in `EntryFailure.error`. |
 
 `RoomSession.onClosed(reason)` (`CloseReason`) explains how a session ended:
 

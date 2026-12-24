@@ -2,7 +2,7 @@
  * The demo's own words for the reason codes of the shared layer. The packages carry no user-facing text; every
  * game keeps a table like this one in its own language.
  */
-import { LIMITS, type CloseReason, type JoinReason, type RecoveryFailure, type SignalReason } from '@pocketrts/net';
+import { LIMITS, type CloseReason, type EntryFailureReason, type JoinReason, type RecoveryFailure, type SignalReason } from '@pocketrts/net';
 import type { ResumeReason } from '@pocketrts/net/protocol';
 import { config } from './config.js';
 
@@ -26,9 +26,16 @@ const JOIN_TEXT: Record<JoinReason, string> = {
   'join-timeout': 'Joining took too long.',
 };
 
-/** Text for a failed createRoom / joinRoom; `member` names the unreachable member for `link`. */
-export function joinText(reason: JoinReason, member?: string): string {
-  return JOIN_TEXT[reason].replace('{member}', member ?? 'a member');
+const ENTRY_TEXT: Record<EntryFailureReason, string> = {
+  ...JOIN_TEXT,
+  verification: 'Could not verify this browser for online play.',
+  unreachable: 'Could not reach the signaling service.',
+  error: 'Something unexpected went wrong.',
+};
+
+/** Text for an attempt or a connection of `RoomFinder` that failed; `member` names the unreachable member for `link`. */
+export function entryText(reason: EntryFailureReason, member?: string): string {
+  return ENTRY_TEXT[reason].replace('{member}', member ?? 'a member');
 }
 
 /** Text for `RoomSession.onRegisterFailed`: the room stays open but is not listed and has no code. */

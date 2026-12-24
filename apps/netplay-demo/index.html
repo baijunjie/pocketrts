@@ -11,12 +11,13 @@
         <p class="packages">@pocketrts/net</p>
         <h1>Netplay playground</h1>
         <p class="intro">Play all three clients yourself: get ready, chat, change hosts, cut one off and bring it back to its seat.</p>
-        <p class="intro">Core · <code>reduceLobby</code> &nbsp; Kit · <code>connectLobby</code>, <code>connectSeats</code></p>
+        <p class="intro">Core · <code>RoomFinder</code>, <code>reduceLobby</code> &nbsp; Kit · <code>connectLobby</code>, <code>connectSeats</code></p>
       </div>
     </header>
 
     <nav class="modes" aria-label="Network">
       <a href="#simulated">Simulated network</a>
+      <a href="#finder">Room finder</a>
       <a href="#webrtc">Real WebRTC</a>
     </nav>
 
@@ -70,6 +71,61 @@
             <li><strong>Change hosts in the room.</strong> Let the host leave before the match. The next client takes over and the room gets a new code.</li>
           </ul>
           <p>Rooms, elections, private tickets and checks are the real package code, with the same signaling core that the service runs. Only the sockets and direct links are simulated.</p>
+        </details>
+      </section>
+
+      <section id="finder" aria-label="Room finder" hidden>
+        <div class="workbench">
+          <section class="turn-action" aria-labelledby="find-title">
+            <h2 id="find-title">Find a room</h2>
+            <p id="find-status" role="status"></p>
+            <p id="find-error" role="alert"></p>
+            <div class="toolbar">
+              <button id="find-cancel" type="button" class="primary" hidden>Cancel</button>
+              <button id="find-retry" type="button" class="primary" hidden>Connect now</button>
+              <button id="find-leave" type="button" class="primary" hidden>Leave the room</button>
+            </div>
+            <div id="find-challenge" class="toolbar" role="group" aria-label="Verification" hidden>
+              <button id="find-human" type="button">I am human</button>
+              <button id="find-robot" type="button">Fail the check</button>
+            </div>
+          </section>
+
+          <section class="stage" aria-labelledby="find-rooms-title">
+            <h2 id="find-rooms-title">Rooms on this network</h2>
+            <ul id="find-rooms" class="rooms"></ul>
+            <p class="hint">Harbor is open, Citadel is full, and Vault wants the password “sesame”. This page offers all three so that you can see a refusal. A game decides for itself which rooms to offer.</p>
+            <p class="hint">Your open connections: <span id="find-open"></span></p>
+          </section>
+
+          <section class="controls" aria-label="Room and network options">
+            <form id="find-code-form" class="toolbar fields">
+              <label>Room code <input id="find-code" maxlength="8" autocomplete="off" required /></label>
+              <label>Password <input id="find-password" maxlength="32" autocomplete="off" /></label>
+              <button type="submit" data-enter>Join by code</button>
+              <button id="find-create" type="button" data-enter>Create a room</button>
+            </form>
+            <div class="toolbar options">
+              <label><input id="find-reachable" type="checkbox" checked /> Service reachable</label>
+              <label><input id="find-slow" type="checkbox" /> Slow network</label>
+              <label><input id="find-verify" type="checkbox" /> Ask for verification</label>
+            </div>
+          </section>
+
+          <section class="events" aria-labelledby="find-events-title">
+            <h2 id="find-events-title">Events</h2>
+            <ol id="find-log" class="log" tabindex="0" aria-labelledby="find-events-title"></ol>
+          </section>
+        </div>
+
+        <details class="explanation">
+          <summary>More to try</summary>
+          <ul>
+            <li><strong>Cancel halfway.</strong> Turn on the slow network, join Harbor and cancel. The connections it opened are closed, and you can join again at once.</li>
+            <li><strong>Be refused.</strong> Join Citadel, join Vault without its password, or change a letter of the room code. The connection stays, so the next try needs no new verification.</li>
+            <li><strong>Lose the service.</strong> Clear “Service reachable”. The finder tries again on its own, waiting longer each time. An attempt made meanwhile fails with the connection.</li>
+            <li><strong>Take your time.</strong> Ask for verification and join before you answer. The attempt waits for you.</li>
+          </ul>
         </details>
       </section>
 

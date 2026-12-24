@@ -1,14 +1,14 @@
 /**
- * Netplay demo page: a lobby (create a room, list the rooms on this network, join by code) and a room (members,
- * chat, and host-authoritative room state: a title and a ready flag per member).
+ * Netplay demo page: a lobby (create a room, list the rooms on this network, join by code), run by a `RoomFinder`, and
+ * a room (members, chat, and host-authoritative room state: a title and a ready flag per member).
  *
- * Every session gets two channels, opened synchronously right after createRoom / joinRoom resolves:
+ * Every session gets two channels, opened synchronously when the finder hands it over:
  * 'room' (HostState) and 'chat' (plain messages, also used for the session events the page shows).
  * A match adds 'seats' (`match.ts`) and can move to another session, which opens the same channels again.
  */
 import {
-  JoinError, LIMITS, channels, createRoom, joinRoom,
-  type Channel, type GameLimits, type RoomDeps, type RoomInfo, type RoomSession, type SignalClient,
+  LIMITS, RoomFinder, channels,
+  type Channel, type EntryFailure, type GameLimits, type RoomSession,
 } from '@pocketrts/net';
 import { connectLobby } from '@pocketrts/net/lobby/kit';
 import { ChatGate, startBlocker, type Lobby, type LobbyRules } from '@pocketrts/net/lobby/core';
@@ -16,7 +16,7 @@ import { config } from './config.js';
 import { CuttableNetwork } from './cuttableNetwork.js';
 import { ClientMatch } from './match.js';
 import { GOAL } from './race.js';
-import { closeText, joinText, registerText } from './text.js';
+import { closeText, entryText, registerText } from './text.js';
 import './style.css';
 
 // ---- Room state, held by the host -------------------------------------------------------------------------
@@ -93,7 +93,7 @@ function setError(text: string): void {
 
 /** A plain lobby message that is not a failure (`#notice`), such as leaving a room yourself. */
 function setNotice(text: string): void {
-  $('notice').textContent = text;
+  if ($('notice').textContent !== text) $('notice').textContent = text;
 }
 
 function showView(view: 'lobby' | 'room'): void {
@@ -103,53 +103,74 @@ function showView(view: 'lobby' | 'room'): void {
 
 // ---- Lobby ------------------------------------------------------------------------------------------------
 
-let lobbyClient: SignalClient | null = null;
-let busy = false;
-/** The service does not serve this game: nothing in the lobby can work. */
-let gameRefused = false;
-const verificationError = 'Could not verify this browser for online play.';
-const verifying = 'Verifying this browser for online play…';
-
-function waitingForVerification(): boolean {
-  return Boolean(config.getSignalTicket && !lobbyClient?.connected);
-}
+let finder: RoomFinder | null = null;
+/** What had the focus when the attempt under way started. */
+let opener: HTMLElement | null = null;
 
 function enterLobby(): void {
   showView('lobby');
   nameInput.disabled = false;
-  lobbyClient?.close();
-  const client = network.signal();
-  lobbyClient = client;
+  finder?.close();
+  finder = new RoomFinder({
+    config, socket: network.socket, links: network.links,
+    entered: (session, request) => enterRoom(session, request.kind === 'create' ? request.room.name : ''),
+    failed: showFailure,
+  });
+  finder.onStatus = renderFinder;
+  finder.onRooms = renderRooms;
+  renderRooms();
+  renderFinder();
+}
+
+function showFailure({ reason, member, error }: EntryFailure): void {
+  if (reason === 'error') console.error(error);
+  setNotice('');
+  setError(entryText(reason, member));
+  restoreFocus();
+}
+
+/** After an attempt was started: clear the last message and offer to cancel. */
+function attempt(started: boolean): void {
+  if (!started) return;
+  setError('');
+  if (finder?.pending) $('cancel').focus();
+}
+
+function restoreFocus(): void {
+  if (opener?.isConnected) opener.focus();
+  opener = null;
+}
+
+function renderFinder(): void {
+  if (!finder) return;
+  const { stage, problem, pending, limits } = finder;
+  const refused = problem === 'game', failed = problem !== null && stage !== 'verifying';
   const status = $('status');
-  const showStatus = (): void => {
-    gameRefused = client.gameRefused;
-    status.classList.toggle('error', gameRefused);
-    status.classList.toggle('muted', !gameRefused);
-    status.dataset.connected = String(client.connected && !gameRefused);
-    status.textContent = gameRefused ? joinText('game')
-      : client.connected ? `Connected to ${config.signalUrl}`
-      : config.getSignalTicket ? verifying : `Connecting to ${config.signalUrl}…`;
-    $<HTMLFieldSetElement>('create-fields').disabled = gameRefused || waitingForVerification();
-    $<HTMLFieldSetElement>('join-fields').disabled = gameRefused || waitingForVerification();
-    renderRooms(client.rooms);
-  };
-  client.onStatus = showStatus;
-  client.onTicketError = () => {
-    status.textContent = `${verificationError} Retrying…`;
-  };
-  // Fires once when the service closes the connection because it does not serve this game (an invalid game id is
-  // refused at construction: gameRefused is already true then)
-  client.onGameRefused = showStatus;
-  client.onRooms = renderRooms;
-  client.onLimits = renderRoomSizes;
-  if (client.limits) renderRoomSizes(client.limits);
-  client.watch();
-  showStatus();
+  status.classList.toggle('error', failed);
+  status.classList.toggle('muted', !failed);
+  status.dataset.connected = String(stage === 'online');
+  const text = stage === 'online' ? `Connected to ${config.signalUrl}`
+    : failed ? `${entryText(problem)}${refused ? '' : ' Retrying…'}`
+    : stage === 'verifying' ? 'Verifying this browser for online play…' : `Connecting to ${config.signalUrl}…`;
+  // A live region: write it only when it says something new
+  if (status.textContent !== text) status.textContent = text;
+  $('reconnect').hidden = !failed || refused || pending !== null;
+  if (pending) {
+    opener ??= document.activeElement as HTMLElement | null;
+    setNotice(stage !== 'online' ? 'Waiting for the connection…' : pending.kind === 'create' ? 'Creating the room…' : 'Joining…');
+  }
+  $('cancel').hidden = !pending;
+  $<HTMLFieldSetElement>('create-fields').disabled = $<HTMLFieldSetElement>('join-fields').disabled = refused || pending !== null;
+  if (limits) renderRoomSizes(limits);
+  if (refused) $('rooms').replaceChildren();
+  for (const button of $('rooms').querySelectorAll('button')) button.disabled = !!button.title || !finder.listed || pending !== null;
 }
 
 /** Offer only the room sizes the service allows for this game (until it tells, the page's own choice of 2, 3, 4, 6 or 8). */
 function renderRoomSizes(limits: GameLimits): void {
   const select = $<HTMLSelectElement>('room-max');
+  if (select.dataset.limits === `${limits.minPlayers}-${limits.maxPlayers}`) return;
+  select.dataset.limits = `${limits.minPlayers}-${limits.maxPlayers}`;
   const current = Number(select.value);
   const sizes: number[] = [];
   for (let n = limits.minPlayers; n <= limits.maxPlayers; n++) sizes.push(n);
@@ -162,12 +183,13 @@ function renderRoomSizes(limits: GameLimits): void {
   }));
 }
 
-function renderRooms(list: RoomInfo[]): void {
+function renderRooms(): void {
   const ul = $('rooms');
   ul.replaceChildren();
-  if (gameRefused) return;
-  if (list.length === 0) ul.append(el('li', 'No rooms on this network yet.', 'muted'));
-  for (const info of list) {
+  if (!finder || finder.problem === 'game') return;
+  const { rooms, listed } = finder;
+  if (rooms.length === 0) ul.append(el('li', listed ? 'No rooms on this network yet.' : 'Waiting for the list…', 'muted'));
+  for (const info of rooms) {
     const li = el('li');
     li.dataset.room = info.room;
     li.append(el('span', info.name, 'room-name'), el('span', ` by ${info.hostName} · ${info.players}/${info.max}${info.locked ? ' · locked' : ''}`));
@@ -176,69 +198,46 @@ function renderRooms(list: RoomInfo[]): void {
     const full = info.state !== 'playing' && info.players >= info.max;
     if (full) li.append(el('span', ' · full', 'muted'));
     const btn = el('button', 'Join');
-    const why = info.state === 'playing' ? 'The match has already started.'
+    // `renderFinder` disables the buttons with a reason
+    btn.title = info.state === 'playing' ? 'The match has already started.'
       : info.version !== config.version ? `That room runs version ${info.version}; this page runs ${config.version}.`
       : full ? 'The room is full.' : '';
-    btn.disabled = why !== '' || waitingForVerification();
-    if (why) btn.title = why;
-    btn.onclick = () => void join({ room: info.room });
+    btn.onclick = () => join({ room: info.room });
     li.append(btn);
     ul.append(li);
   }
-}
-
-async function attempt(start: (deps: RoomDeps) => Promise<RoomSession>, title: string): Promise<void> {
-  if (busy || gameRefused || waitingForVerification()) return;
-  busy = true;
-  setError('');
-  setNotice(config.getSignalTicket ? verifying : '');
-  $('lobby').classList.add('busy');
-  let deps: RoomDeps | undefined;
-  let verificationFailed = false;
-  try {
-    deps = network.deps();
-    const { signal } = deps;
-    signal.onStatus = connected => {
-      if (connected) setNotice('');
-    };
-    signal.onTicketError = () => {
-      verificationFailed = true;
-      signal.close();
-    };
-    const session = await start(deps);
-    signal.onStatus = null;
-    signal.onTicketError = null;
-    lobbyClient?.close();
-    lobbyClient = null;
-    enterRoom(session, title);
-  } catch (e) {
-    deps?.signal.close();
-    setError(verificationFailed ? `${verificationError} Try again.` : e instanceof JoinError ? joinText(e.reason, e.member) : String(e));
-    setNotice('');
-  } finally {
-    busy = false;
-    $('lobby').classList.remove('busy');
-  }
+  renderFinder();
 }
 
 $('create-form').onsubmit = e => {
   e.preventDefault();
   // The service refuses text longer than LIMITS.textLen, so cut the default name as well as a typed one
+  if (!finder) return;
   const name = ($<HTMLInputElement>('room-name').value.trim() || `${playerName()}'s room`).slice(0, LIMITS.textLen);
   const password = $<HTMLInputElement>('room-password').value || undefined;
   const max = Number($<HTMLSelectElement>('room-max').value);
-  void attempt(deps => createRoom(deps, { name, hostName: playerName(), max, password }), name);
+  attempt(finder.create({ name, hostName: playerName(), max, password }));
 };
 
-function join(target: { room: string } | { code: string }): Promise<void> {
+function join(target: { room: string } | { code: string }): void {
   const password = $<HTMLInputElement>('join-password').value || undefined;
-  return attempt(deps => joinRoom(deps, target, playerName(), password), '');
+  if (finder) attempt(finder.join(target, playerName(), password));
 }
 
 $('join-form').onsubmit = e => {
   e.preventDefault();
   const code = $<HTMLInputElement>('code').value.trim().toUpperCase();
-  if (code) void join({ code });
+  if (code) join({ code });
+};
+
+$('cancel').onclick = () => {
+  if (!finder?.cancel()) return;
+  setNotice('Cancelled.');
+  restoreFocus();
+};
+$('reconnect').onclick = () => {
+  // The button goes away while it connects
+  if (finder?.retry()) $('join-code').focus();
 };
 
 // ---- Room -------------------------------------------------------------------------------------------------
@@ -257,6 +256,9 @@ function logLine(who: string, text: string, cls?: string): void {
 }
 
 function enterRoom(session: RoomSession, title: string, resume?: Lobby<string>): void {
+  // Harmless after a hand-over: the room keeps the connection the finder used
+  finder?.close();
+  finder = opener = null;
   // Open every channel right away, before awaiting anything else
   const mux = channels(session);
   const rules = roomRules(resume?.seats.length ?? session.max, title);

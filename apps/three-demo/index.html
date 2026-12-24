@@ -32,6 +32,17 @@
             <span id="selected-level"></span>
           </div>
           <p id="gestures">Drag to orbit. Tap a unit to highlight it. Use arrow keys to orbit and zoom, Enter to pick near the center and Escape to deselect.</p>
+          <fieldset class="sprites">
+            <legend>Sprites</legend>
+            <div class="toolbar">
+              <label><input id="bars" type="checkbox" checked /> Health bars and rings</label>
+              <label><input id="effects" type="checkbox" checked /> Smoke and arrows</label>
+              <button id="name-more" type="button">Name 60 more units</button>
+            </div>
+            <p id="sprite-stats"></p>
+            <canvas id="atlas" width="1" height="1" role="img" aria-label="Sprite atlas" aria-describedby="atlas-stats"></canvas>
+            <p id="atlas-stats"></p>
+          </fieldset>
         </section>
 
         <section class="controls" aria-label="Scene controls">
@@ -98,27 +109,34 @@
       <details class="card">
         <summary>How the batches work</summary>
         <p>Core groups the trees with <code>staticBatches</code>. The <code>SceneKit</code> class manages those groups, animated units, detail changes and picking. The demo adds lighting, fog and the selection marker.</p>
-        <p>Visible counts include units whose bounding spheres touch the view. Each model uses one batch per active detail level. The trees use three static batches for trunks, crowns and tips. Draw calls include battlefield shadows and exclude portraits.</p>
+        <p>Visible counts include units whose bounding spheres touch the view. Each model uses one batch per active detail level. The trees use three static batches for trunks, crowns and tips. Draw calls include battlefield shadows and sprites and exclude portraits.</p>
         <p>Spearmen use packed vertices and switch detail around <span id="thresholds"></span> pixels tall. Serpents always use their single, two-bone level. A texture holds animation frames. The battlefield adds its own fog.</p>
         <p>Spearman batch capacity, full to low: <span id="capacity"></span>. Geometry and texture counts cover the whole renderer, including portraits and shadow maps.</p>
       </details>
       <section class="card studio">
         <div>
           <h2>Portraits from the same renderer</h2>
-          <p>Draw the same models offscreen with separate batches, lights and materials, away from the battlefield fog.</p>
+          <p>Draw the same models offscreen with their own lights and materials, away from the battlefield fog. Each picture is drawn once and then comes from the cache.</p>
           <div class="toolbar">
+            <label>Model <select id="model"></select></label>
             <label>Team <select id="team"></select></label>
-            <label><input id="every" type="checkbox" /> Redraw both every frame</label>
+            <label>Size <select id="size"></select></label>
           </div>
+          <div class="toolbar">
+            <button id="warm" type="button">Draw all when idle</button>
+            <button id="redraw" type="button">Clear cache</button>
+            <label><input id="every" type="checkbox" /> Redraw every frame</label>
+          </div>
+          <p id="portrait-stats"></p>
         </div>
         <div class="portraits">
-          <figure><canvas id="portrait-0" width="128" height="128" role="img" aria-label="Spearman portrait"></canvas><figcaption>Spearman</figcaption></figure>
-          <figure><canvas id="portrait-1" width="128" height="128" role="img" aria-label="Serpent portrait"></canvas><figcaption>Serpent</figcaption></figure>
+          <figure><canvas id="portrait" width="128" height="128" role="img" aria-label="Portrait"></canvas><figcaption id="portrait-label"></figcaption></figure>
+          <div id="roster" aria-hidden="true"></div>
         </div>
       </section>
       <details class="card">
         <summary>Inspect the pixel checks on this GPU</summary>
-        <p>Compare rendered pixels for animation, team colors, batch growth, detail levels, portrait isolation and resource cleanup.</p>
+        <p>Compare rendered pixels for animation, team colors, batch growth, detail levels, sprites, portraits and resource cleanup.</p>
         <div class="toolbar"><button id="run-checks" type="button">Run again</button> <span id="checks-status" role="status"></span></div>
         <ul id="checks"></ul>
       </details>

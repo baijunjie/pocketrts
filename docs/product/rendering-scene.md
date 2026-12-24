@@ -53,6 +53,8 @@ The pass replaces private targets as sizes or samples change. Drawing errors pro
 
 ## Portrait framing
 
+To draw and cache the portraits themselves, see `docs/product/rendering-sprites-and-portraits.md` "Portrait drawing" and "Portrait Kit".
+
 `portraitCamera(bounds, direction, aspect, padding = 1)` returns an unparented orthographic camera looking at the centre of a world-space bounding sphere. The direction points from the centre toward the eye, two radii away. The shorter viewport dimension spans the sphere diameter times padding. Use bounds covering the poses to be shown.
 
 The centre must be finite, radius and viewport width-to-height ratio positive and finite, direction of finite nonzero length and padding finite and at least 1. Invalid inputs throw `RangeError`.

@@ -12,7 +12,7 @@
 
 ## What stays in the game
 
-The game provides the models, maps game states to clips and chooses how to measure clip phase (elapsed seconds, distance walked over a stride or a simulation timer). It can cull and pick units directly or delegate both to the Kit described in `docs/product/rendering-scene.md` "Scene lifecycle and picking". The game sets level-of-detail thresholds, applies fog, chooses which objects to outline and supplies effect assets and animation. For outline options and the effect pool, see `docs/product/rendering-scene.md` "Outline shells", "Screen-space outlines" and "Effect lifetime".
+The game provides the models, maps game states to clips and chooses how to measure clip phase (elapsed seconds, distance walked over a stride or a simulation timer). It can cull and pick units directly or delegate both to the Kit described in `docs/product/rendering-scene.md` "Scene lifecycle and picking". The game sets level-of-detail thresholds, applies fog, chooses which objects to outline and supplies effect assets and animation. For outline options and the effect pool, see `docs/product/rendering-scene.md` "Outline shells", "Screen-space outlines" and "Effect lifetime". For health bars, rings, names and unit pictures, see `docs/product/rendering-sprites-and-portraits.md` "Sprite layers" and "Portrait Kit".
 
 ## Model space and placement
 
@@ -182,3 +182,5 @@ The demo (`apps/three-demo`, served on the homepage at `/demos/three/`) reads re
 A lifecycle check runs twice with a static prop and a pickable unit. It checks that an empty unit frame loses the pick, that both objects contribute pixels and that disposal restores the empty image and the baseline geometry and texture counts. While the scene is cleared, `window.threeDemoChecks()` returns an empty array.
 
 Outline checks compare direct and outlined pixels at pixel ratios 1 and 2, with MSAA off and up to four samples respectively. They test seams between distinct IDs, depth occlusion, transparency, CSS width and unaffected pixels. An unsupported renderer reports the probe reason. Rebuilding and disposing the passes must restore the original geometry and texture counts.
+
+Sprite checks compare known pictures and colors with the pixels drawn. They cover the four placement modes, blending and tint against 2D canvas results, the depth rules of the default layers, a custom color function, and an atlas and batch that grow within a frame after the first sprite was written. Portrait checks cover center colors, antialiased edges, the main view's clear color and one drawing per cache key. Both check that disposal restores the geometry and texture counts.

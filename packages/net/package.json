@@ -1,7 +1,7 @@
 {
   "name": "@pocketrts/net",
-  "version": "0.11.0",
-  "description": "Browser peer-to-peer rooms for small multiplayer games: signaling client, WebRTC mesh, channels and host-authoritative state",
+  "version": "0.12.0",
+  "description": "Browser peer-to-peer rooms for small multiplayer games: room finder, signaling client, WebRTC mesh, channels and host-authoritative state",
   "license": "MIT",
   "author": "Junjie Bai <bjj19851010@gmail.com>",
   "repository": {

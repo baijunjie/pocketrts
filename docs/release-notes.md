@@ -1,5 +1,21 @@
 # Package release notes
 
+## December 2026 instanced sprites, cached portraits, on-screen controls and room finding
+
+Existing entry points keep working and no wire protocol changes. Every addition is opt-in.
+
+| Package | Version | Adoption |
+|---|---|---|
+| `@pocketrts/three` | 0.6.0 | `sprites/core` and `sprites/kit` draw health bars, rings, names, particles and trails from one growing atlas. Give the terrain a `renderOrder` below -1 when you use the `ground` layer. `portraits/core` and `portraits/kit` draw portraits with a renderer you already have and cache them by key. Include everything the picture depends on in the key. |
+| `@pocketrts/input` | 0.14.0 | `controls/core` and `controls/kit` add a joystick, slider, held button, compass and tap or hold press on elements you own. Remove click listeners for the same action, and call `release()` when the layout switches. |
+| `@pocketrts/net` | 0.12.0 | `RoomFinder` owns the room list, the connection and one attempt at a time until a session takes over. `joinRoom` accepts an optional `AbortSignal` as its fifth argument. |
+
+- Sprite positions in the atlas are texels, so a sprite added in the middle of a frame leaves the ones already written
+  valid. Atlas textures hold premultiplied display values. Code that blends in another space passes its own `color`
+  function to the layer.
+- `RoomFinder` verifies the player once for the list and the room together. After a cancelled or half-finished attempt it
+  opens a new connection, and a protected service then verifies again.
+
 ## December 2026 marching columns keep moving
 
 `@pocketrts/grid` 0.19.0 removes two cases in which a whole marching column crawled or stood still with the way ahead

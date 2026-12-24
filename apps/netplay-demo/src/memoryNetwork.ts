@@ -133,6 +133,7 @@ export class MemoryNetwork {
       this.sockets.add(socket);
       this.later(client, client, () => {
         if (socket.closed) return;
+        if (this.down.has(client)) return socket.end();
         socket.id = this.core.open('page');
         socket.onopen?.();
       });
@@ -152,6 +153,12 @@ export class MemoryNetwork {
   cut(client: number): void {
     this.down.add(client);
     for (const link of [...this.links.values()]) if (link.client === client) link.end();
+    this.cutService(client);
+  }
+
+  /** Only the signaling service is out of reach for the client; its direct links stay. */
+  cutService(client: number): void {
+    this.down.add(client);
     for (const socket of [...this.sockets]) if (socket.client === client) socket.end();
   }
 

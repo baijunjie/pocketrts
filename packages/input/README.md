@@ -26,7 +26,8 @@ ES module, TypeScript types included.
 | [`src/index.ts`](src/index.ts) | The package root exposes gesture and camera logic, including the recognizer in [`src/gestures.ts`](src/gestures.ts), the pinch step in [`src/pinch.ts`](src/pinch.ts) and the `Point` type in [`src/point.ts`](src/point.ts). |
 | [`src/battlefield.ts`](src/battlefield.ts) and [`src/battlefieldKit.ts`](src/battlefieldKit.ts) | `BattlefieldInput` interprets presses and `mountBattlefield` routes browser input to it. |
 | [`src/camera.ts`](src/camera.ts) and [`src/browser.ts`](src/browser.ts) | `CameraController` acts on a caller-supplied `CameraRig` and `attachCamera` adds optional browser wiring through `@pocketrts/input/browser`. |
-| [`src/wheel.ts`](src/wheel.ts), [`src/edge.ts`](src/edge.ts), [`src/focus.ts`](src/focus.ts), [`src/controls.ts`](src/controls.ts) and [`src/devices.ts`](src/devices.ts) | Camera and input helpers cover wheel classification, edge scrolling, unit focus, slider and joystick mapping, and device and layout routing. |
+| [`src/wheel.ts`](src/wheel.ts), [`src/edge.ts`](src/edge.ts), [`src/focus.ts`](src/focus.ts) and [`src/devices.ts`](src/devices.ts) | Camera and input helpers cover wheel classification, edge scrolling, unit focus, and device and layout routing. |
+| [`src/controls.ts`](src/controls.ts) and [`src/controlsKit.ts`](src/controlsKit.ts) | Core holds the press state and geometry of on-screen controls, and the Kit binds a joystick, slider, held button, compass or press to elements of the page. |
 | [`src/minimap.ts`](src/minimap.ts) and [`src/minimapKit.ts`](src/minimapKit.ts) | Core projects minimap geometry and the Kit mounts a Canvas panel. |
 | [`src/hud.ts`](src/hud.ts) and [`src/hudKit.ts`](src/hudKit.ts) | Core handles layout, button state and placement, and the Kit exports the DOM controllers, including [`src/hudActionMenu.ts`](src/hudActionMenu.ts). |
 | [`src/pointerLock.ts`](src/pointerLock.ts) and [`src/pointerLockKit.ts`](src/pointerLockKit.ts) | Core handles cursor and click calculations, and the Kit binds the browser's pointer lock. |
@@ -292,6 +293,58 @@ Open [the sector map](http://127.0.0.1:8000/examples/convoy.html) to move a tank
 
 The controllers are independently mountable. The application owns the controls, their content and the actions
 that follow each gesture. See the [flight deck](../../apps/input-demo/src/deck.ts) for their public imports and wiring.
+
+## On-screen controls
+
+`@pocketrts/input/controls/kit` binds five independent controls to elements you own. The page supplies the markup,
+styles and accessible names. The controls take callbacks, so they work with or without `CameraController`.
+
+```ts
+import { mountCompass, mountHoldButton, mountJoystick, mountPress, mountSlider } from '@pocketrts/input/controls/kit';
+
+const stick = mountJoystick(base, { knob });
+const zoom = mountSlider(slider, { track, handle, change: f => camera.setZoomFraction(f) });
+const left = mountHoldButton(turnLeft, { start: () => camera.pressTurn(-1), end: () => camera.releaseTurn(-1) });
+const compass = mountCompass(north, { needle, northYaw: 0, reset: () => camera.reset(true) });
+const squad = mountPress(squadButton, { tap: centerSquad, hold: followSquad });
+
+function frame(dt: number) {
+  camera.holdPan('stick', stick.value.x, stick.value.y);
+  zoom.sync(camera.zoomFraction);
+  compass.update(camera.rig.yaw ?? 0);
+  camera.update(dt);
+}
+```
+
+```css
+/* The Kit writes 0 to 1. Logical properties keep the handle and the finger together in either text direction. */
+.handle { position: absolute; width: 26px; inset-inline-start: calc(var(--slider-value, 0) * (100% - 26px)); }
+```
+
+| Function | Behaviour |
+|----------|-----------|
+| `mountJoystick(base, { knob?, dead?, curve?, change? })` | `value` is the reading of `stickVector`. The knob follows the finger inside the base through its CSS `translate`. Pointer only, so give players another way to pan and hide the joystick from assistive technology. |
+| `mountSlider(element, { track?, handle?, vertical?, value?, keyStep?, text?, change })` | Makes the element an ARIA slider with arrow, Home and End keys. `sync(value)` follows outside changes silently and is ignored while pressed. `nudge(amount)` moves it for buttons beside it. `change` runs only when the value changes. |
+| `mountHoldButton(element, { start, end })` | Acts while a pointer, Enter or Space is held, even after the pointer slides off. Every `start` gets exactly one `end`. |
+| `mountCompass(element, { needle, northYaw?, reset, tapSlopPx? })` | A tap calls `reset`. `update(yaw)` turns the needle through its CSS `rotate`. |
+| `mountPress(element, { tap, hold?, holdMs?, tapSlopPx? })` | A tap, or a hold after `holdMs` (500 ms) that rules out the tap. Moving beyond `tapSlopPx` (8 px) abandons both. |
+
+All take `pressedClass` and return `active`, `release()` and `dispose()`.
+
+- **One press each.** Controls run side by side under different fingers. A new press on a control takes it over, since an
+  interrupted touch may never report its end. A control inside another one keeps its press to itself.
+- **Every ending counts.** Lost capture, cancellation, a missed release, window blur, a hidden page and a hidden, removed,
+  disabled or inert element all drop the press. Call `release()` when the layout switches. A dropped joystick reads zero, a held
+  button ends, a slider keeps its value and a press does nothing. An idle control reports nothing.
+- **Taps come from the pointer.** A browser may send no click after a prevented touch, so do not add a click listener for
+  the same action. Clicks without a pointer, from assistive technology, count as a tap.
+- **Style.** The Kit sets `touch-action: none` on every control but presses and compasses. Add `user-select: none` and
+  `-webkit-touch-callout: none` yourself. Positions account for CSS scaling but not rotation. Pressing a control does not focus it.
+- **Direction.** A horizontal slider follows the CSS `direction` of its track. Set `direction: ltr` for one that never mirrors.
+  The joystick, turn buttons and compass always use physical directions.
+
+Without a DOM, use `JoystickInput`, `SliderInput`, `PressInput` and `ControlInput` from `@pocketrts/input/controls/core` with
+your own pointer ids and coordinates. `trackFraction` and `needleDegrees` provide the geometry. The package root exports them too.
 
 ## Pointer lock
 

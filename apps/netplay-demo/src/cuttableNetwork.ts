@@ -7,8 +7,8 @@ import {
 export class CuttableNetwork {
   down = false;
   private readonly open = new Set<SocketLike | Link>();
-  private readonly socket: SocketFactory = (url, protocols) => this.keep(webSocketFactory(url, protocols));
-  private readonly links: LinkFactory;
+  readonly socket: SocketFactory = (url, protocols) => this.keep(webSocketFactory(url, protocols));
+  readonly links: LinkFactory;
 
   constructor(private readonly config: NetConfig) {
     const links = rtcLinkFactory(config.iceServers);

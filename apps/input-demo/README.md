@@ -24,6 +24,16 @@ The demo supplies the [map projection](src/view.ts), SVG artwork, hit tests and 
 [`src/main.ts`](src/main.ts) maps **Aim flight** drags and keyboard input to landing orders, and
 [`src/flight.ts`](src/flight.ts) applies the requested heading on arrival.
 
+## Camera pad
+
+Below the map, push the stick to pan, tap a turn arrow for 45° or hold it to keep turning, tap the compass to point north
+up, and drag the slider or tap its **+** and **−** to zoom. Tap **Find squad** to center the selected drones, or all of
+them without a selection. Hold it to follow them. The controls work together under several fingers. The buttons take Enter and Space, and the
+slider takes arrows, Home and End.
+
+[`src/pad.ts`](src/pad.ts) exports `mountPad`, which binds the pad's elements to the camera with
+`@pocketrts/input/controls/kit`. **Remove kits** disposes it with the deck.
+
 ## Flight deck and mouse controls
 
 Open **Flight offers** or right-click a card. Hold **West pad** with a pointer or Space until the live fares change. Release to fly at the displayed price. Slide outside the panel to cancel a pointer press, or press Escape to return to the trigger. **Restart drill** resets the fuel and receipt.

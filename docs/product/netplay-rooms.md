@@ -20,7 +20,7 @@ The package reads no environment variables; the game passes a `NetConfig`:
 
 ## Signaling client
 
-`SignalClient` is the connection to one game's lobby on the service. The game keeps one of its own while a lobby screen lists rooms; each room session owns another.
+`SignalClient` is the connection to one game's lobby on the service. Each room session owns one. A lobby screen that lists rooms can use a `RoomFinder`, which hands its client over to the session (see `docs/product/netplay-room-finder.md` "Success"), or keep a client of its own.
 
 - **Connection.** It connects on creation and reconnects after a disconnect (by default), waiting 1 s, doubling up to 10 s between attempts. `onStatus` / `connected` report the connection; `ready()` resolves once connected.
 - **Ticket acquisition.** When configured, the client acquires a fresh ticket before each WebSocket attempt. Each acquisition has up to 90 s. A verification failure fires `onTicketError` and follows the reconnect policy. `close()` cancels acquisition and prevents a late ticket from opening a socket.
@@ -34,11 +34,11 @@ The package reads no environment variables; the game passes a `NetConfig`:
 
 ## Creating a room
 
-`createRoom(deps, { name, hostName, max, password? })` registers a room with the service and resolves with a session in which the caller is member 0 and the host; `session.code` holds the room code. It rejects with a `JoinError` (see "Reason codes"). `max` must be an integer within the game's `minPlayers`..`maxPlayers` (the signaling client's `limits` once connected); otherwise `createRoom` rejects with `limits`. `browserRoomDeps(config)` provides a fresh signaling client, WebRTC links with `config.iceServers`, and `config.version`; the session owns that signaling client from then on. `createRoom` disables registration retries for the initial attempt and takes over the signaling callbacks only on success. A failed attempt leaves the client available for another request, without a room that could appear on a later reconnect. A client whose `joinRoom` failed can also be used again.
+`createRoom(deps, { name, hostName, max, password? })` registers a room with the service and resolves with a session in which the caller is member 0 and the host; `session.code` holds the room code. It rejects with a `JoinError` (see "Reason codes"). `max` must be an integer within the game's `minPlayers`..`maxPlayers` (the signaling client's `limits` once connected); otherwise `createRoom` rejects with `limits`. `browserRoomDeps(config)` provides a fresh signaling client, WebRTC links with `config.iceServers`, and `config.version`; the session owns that signaling client from then on. `createRoom` disables registration retries for the initial attempt and takes over the signaling callbacks only on success. A failed attempt leaves the client available for another request, without a room that could appear on a later reconnect. A client whose `joinRoom` failed can also be used again, unless the join was aborted.
 
 ## Joining a room
 
-`joinRoom(deps, { code } | { room }, name, password?)` resolves with a session once the joiner is linked to every member and announced to all; it rejects with a `JoinError`.
+`joinRoom(deps, { code } | { room }, name, password?, abort?)` resolves with a session once the joiner is linked to every member and announced to all; it rejects with a `JoinError`. Aborting the optional `AbortSignal` before the join resolves rejects with `cancelled` and closes every link of the attempt and the supplied signaling client. If the joiner had just been admitted, it leaves the room. An already aborted signal rejects the same way. `createRoom` takes no signal.
 
 1. The service checks the request (see `docs/product/netplay-signaling.md` "Joining a room") and puts the joiner in touch with the host.
 2. The joiner links to the host and introduces itself with its name and version. The host checks again itself: same version, room phase, and room for one more (fewer members than `max`, and, if the game set an occupancy, `players < capacity`; see "Occupancy"); otherwise it refuses with `version`, `playing` or `full`.
@@ -205,7 +205,7 @@ For retries across sessions, including a switch from the retained world to a sna
 | `closed` | signaling client | The signaling client was closed while the request waited for the connection, or a newer request replaced this one. A client closed while the request was already sent gives `disconnected`. |
 | `link` | session | The direct link to the host or the named member failed, exceeded its 15 s deadline or overflowed the joiner's early-message buffer (see “Messages”). |
 | `host-left` | session | The link to the host closed during the join. |
-| `cancelled` | host | The host gave up on the join (it did not complete in time on the host's side). |
+| `cancelled` | host or caller | The host gave up on the join (it did not complete in time on the host's side), or the caller aborted it. |
 | `join-timeout` | session | The whole join did not complete within 45 s. |
 
 ### SignalReason

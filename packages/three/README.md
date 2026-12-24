@@ -1,6 +1,6 @@
 # @pocketrts/three
 
-Batch drawing for armies in [three.js](https://threejs.org/): skeletal animation baked into a bone texture, so thousands of animated units draw in one instanced call per model and level of detail, each unit with its own clip, transition, team color, scale and custom values. The batches draw with your own materials, so each scene keeps its own lighting, fog and effects.
+Batch drawing for armies in [three.js](https://threejs.org/): skeletal animation baked into a bone texture, so thousands of animated units draw in one instanced call per model and level of detail, each unit with its own clip, transition, team color, scale and custom values. The batches draw with your own materials, so each scene keeps its own lighting, fog and effects. Around them, [sprites](#sprite-kit-pocketrtsthreespriteskit) draw bars, rings, names and particles from one atlas, and [portraits](#portrait-kit-pocketrtsthreeportraitskit) are drawn offscreen with the renderer you already have and cached.
 
 See [Screen-space outlines](../../docs/rts-integration.md#screen-space-outlines) for an integration example.
 
@@ -60,7 +60,7 @@ function frame(time: number) {
 }
 ```
 
-The [demo](../../apps/three-demo) runs a battlefield with fog and offscreen portraits from one renderer, and checks the rendered pixels.
+The [demo](../../apps/three-demo) runs a battlefield with fog, sprites and offscreen portraits from one renderer, and checks the rendered pixels.
 
 ## Interface
 
@@ -200,6 +200,141 @@ The existing `@pocketrts/three/scene` import exposes these same helpers. Combine
 | `portraitCamera` | Frame a subject's bounding sphere in an orthographic portrait view. |
 | `EffectPool` | Limit and reuse short-lived scene objects and drive their animation by age. |
 
+### Sprite Kit (`@pocketrts/three/sprites/kit`)
+
+Use `SpriteKit` for the flat drawings of a battlefield: health bars, rings, names, particles and trails. You draw each
+image once on a 2D canvas into a shared atlas, then write the frame's sprites into layers. Each layer with sprites in it
+is one draw call.
+
+```ts
+import * as THREE from 'three';
+import type { SpriteDraw } from '@pocketrts/three/sprites/core';
+import { SpriteKit } from '@pocketrts/three/sprites/kit';
+
+const sprites = new SpriteKit();
+scene.add(sprites.group); // at the world origin
+terrain.renderOrder = -2; // the ground layer draws over it
+const ring = sprites.add(32, 32, 2, c => {
+  c.strokeStyle = '#fff';
+  c.lineWidth = 3;
+  c.beginPath();
+  c.arc(16, 16, 13, 0, Math.PI * 2);
+  c.stroke();
+});
+const draw: SpriteDraw = { sprite: ring, mode: 'ground', x: 0, y: 0.03, z: 0, width: 1.7, height: 1.7 };
+
+function frame() {
+  sprites.begin();
+  for (const u of visibleUnits) {
+    Object.assign(draw, { x: u.x, z: u.y, tint: teamColors[u.team] });
+    sprites.layers.ground.add(draw);
+  }
+  // The drawing area in CSS pixels
+  sprites.end(canvas.clientWidth, canvas.clientHeight);
+  renderer.render(scene, camera);
+}
+```
+
+| Member | Role |
+|--------|------|
+| `group` | The meshes of all layers, to add to the scene. |
+| `atlas` | The kit's `SpriteAtlas`. |
+| `layers` | One `SpriteBatch` per layer; add the frame's sprites to them. |
+| `add(width, height, scale, draw)` | Draws an image into the atlas and returns its `Sprite`. |
+| `begin()`, `end(width, height)` | Start the frame's sprites and upload them. |
+| `dispose()` | Frees the batches and the atlas texture. |
+| `SPRITE_LAYERS`, `SpriteKitOptions` | The default layers below, and the options to replace them or configure the atlas. |
+
+| Layer | Drawn |
+|-------|-------|
+| `ground` | Under every model. |
+| `raised` | On the surface of a model (a bridge, a wall top), hidden by what stands in front. |
+| `world` | Between the models. |
+| `overlay` | Over everything. |
+
+The `ground` layer draws among the opaque objects without a depth test, so **give the terrain a `renderOrder` below -1**.
+
+### Sprite Core (`@pocketrts/three/sprites/core`)
+
+The `@pocketrts/three/sprites` import exposes the same exports. Use them to manage the atlas and batches yourself.
+
+| Export | Role |
+|--------|------|
+| [`SpriteAtlas`](src/spriteAtlas.ts) | Packs drawings into one canvas texture that grows: `add` draws a sprite, `redraw` replaces its picture, `dispose` frees the texture. |
+| [`SpriteBatch`](src/spriteBatch.ts) | Draws one layer's sprites in one instanced call, rewritten between `begin()` and `end()`. Its `color` option replaces how a pixel gets its color. |
+| `Sprite`, `SpritePainter` | A drawn image's place in the atlas and its size; the 2D drawing function that paints one. |
+| `SpriteDraw`, `SpriteMode` | One sprite to draw: facing the `camera`, flat on the `ground`, sized in `screen` pixels or turned around an `axis`. Reuse one object. |
+| `SpriteAtlasOptions`, `SpriteBatchOptions`, `SpriteRect` | Options of the two classes, and a region in texels. |
+
+- The atlas texture holds premultiplied display values. A custom `color` function receives premultiplied samples.
+- Sprites are addressed in texels, which keep their position when the atlas grows, so sprites already written for the
+  frame stay valid when a later `add` enlarges it.
+- When the atlas has no room left within `maxSize` (or the browser refuses a larger canvas), `add` throws and leaves
+  the atlas usable. Handle it where the number of images is open-ended, such as unit names.
+
+### Portrait Kit (`@pocketrts/three/portraits/kit`)
+
+Use `PortraitKit` for unit pictures in a HUD. It draws on a transparent background with a renderer you may already be
+using for the main view, leaves that renderer's target and clear color as they were, and keeps each picture by key.
+
+```ts
+import * as THREE from 'three';
+import { UnitBatch, clipRow } from '@pocketrts/three';
+import { PortraitKit } from '@pocketrts/three/portraits/kit';
+import { portraitCamera } from '@pocketrts/three/scene/core';
+
+// model is a BakedModel. The portraits have their own lights, material and batch.
+const studio = new THREE.Scene().add(new THREE.HemisphereLight(0xffffff, 0x887766, 3));
+const sitter = new UnitBatch(model, new THREE.MeshStandardMaterial(), { capacity: 1, castShadow: false, receiveShadow: false });
+const view = portraitCamera(model.bounds.getBoundingSphere(new THREE.Sphere()), new THREE.Vector3(1, 0.4, 0.8), 1);
+
+const portraits = new PortraitKit<{ team: number; size: number }>(renderer, {
+  scene: studio,
+  key: ({ team, size }) => `${team}/${size}`,
+  create({ team, size }, stage) {
+    sitter.begin();
+    sitter.add({ x: 0, y: 0, z: 0, yaw: 0, row: clipRow(model.clips.idle, 0), tint: teamColors[team] });
+    sitter.end();
+    return stage.shoot(sitter.mesh, view, size);
+  },
+});
+
+panel.append(portraits.get({ team: 0, size: 128 })); // a canvas
+const cancel = portraits.warm(teamColors.map((_, team) => ({ team, size: 128 })));
+
+// On teardown
+portraits.dispose();
+sitter.dispose();
+```
+
+| Member | Role |
+|--------|------|
+| `get(spec)`, `has(spec)`, `size` | The cached image or a new one; whether one is held; how many are. |
+| `warm(specs, done?)` | Makes the missing images one per idle moment, calls `done` after the last and returns a function that cancels the rest. |
+| `invalidate(matches?)` | Drops matching images, or all of them. |
+| `dispose()` | Cancels warming, drops the images and frees the offscreen target. |
+| `PortraitStage` | What `create` draws with: `shoot` returns the picture as a canvas, `own` disposes a temporary resource once the image is made. |
+| `PortraitKitOptions` | `key`, `create`, the lights' scene, antialiasing, the idle scheduler, and the cache's limit and release callback. |
+| `portraitCanvas(pixels)` | Copies `PortraitPixels` to a new canvas. |
+
+- **The key must include everything the picture depends on** (team, size, equipment), or specs share a stale image.
+- Drawing throws while the WebGL context is lost. Warming skips the images that fail, so warm again after the context is
+  restored.
+- Do not pass `own` a material that many portraits use: its shader program would be linked again for every image. Keep
+  it, as the example keeps its batch, and dispose it yourself.
+
+### Portrait Core (`@pocketrts/three/portraits/core`)
+
+The `@pocketrts/three/portraits` import exposes the same exports. Use them to separate drawing from caching.
+
+| Export | Role |
+|--------|------|
+| [`PortraitRenderer`](src/portraits.ts) | Draws one object offscreen and returns its pixels; `dispose` frees its target. |
+| [`PortraitCache`](src/portraits.ts) | Keeps images by key, made on demand or in idle moments, dropping the least recently used. The Kit is this cache with a `PortraitRenderer`. |
+| `PortraitPixels` | The pixels of a picture. |
+| `IdleScheduler` | Runs a task when the page has time and returns a function that cancels it. |
+| `PortraitRendererOptions`, `PortraitCacheOptions` | Options of the two classes. |
+
 ### Render quality (`@pocketrts/three/quality`)
 
 | Name | Purpose |
@@ -214,7 +349,9 @@ These paths use three.js internals in the supported 0.170 to 0.187 range.
 
 - The shader chunks the patch replaces (`#include <common>`, `void main() {`, `#include <beginnormal_vertex>`, `#include <begin_vertex>`, `#include <color_vertex>`). A missing chunk throws.
 - Growing a batch: three.js caches an instanced geometry's capacity in the private field `_maxInstanceCount` on its first draw and clamps later draws to it. The batch clears the field when it grows; were the field renamed, instances past the first capacity would silently not draw. The demo's "A grown batch draws every unit" check catches that.
-- Screen-space outlines mark the RGBA8 offscreen target with `isXRRenderTarget` to use canvas tone mapping and sRGB encoding. `checkOutlineSupport` verifies the result by reading a probe pixel. Compositing needs standard depth, so the check also rejects logarithmic and reversed depth.
+- Growing a sprite batch relies on the geometry's `dispose()` dropping that same field. The demo's "The atlas and the batch grow within a frame" check catches a change.
+- The sprite shader calls three.js's `sRGBTransferEOTF` and `linearToOutputTexel` and includes its `logdepthbuf` chunks. A missing name fails to compile.
+- Screen-space outlines and portraits mark their RGBA8 offscreen targets with `isXRRenderTarget` to use canvas tone mapping and sRGB encoding. For outlines, `checkOutlineSupport` verifies the result by reading a probe pixel. Compositing needs standard depth, so the check also rejects logarithmic and reversed depth. Portraits have no probe; the demo's "Portraits keep their colors, edges and the main view" check reads their colors back.
 
 ## License
 

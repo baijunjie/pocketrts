@@ -95,6 +95,27 @@
             <rect id="box" fill="#c3ff87" fill-opacity=".25" stroke="#19332e" stroke-width="2" stroke-dasharray="5 3"/>
             <path id="reticle" d="M-14 0H-4M14 0H4M0-14V-4M0 14V4" stroke="#173830" stroke-width="2.5"/>
           </svg>
+          <section id="camera-pad" aria-label="Camera pad">
+            <div id="stick" aria-hidden="true"><i></i></div>
+            <div class="turns">
+              <button id="left" aria-label="Turn map left">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5V10H10M5.5 9.5A7.5 7.5 0 1 1 4.6 14"/></svg>
+              </button>
+              <button id="compass" aria-label="Point north up">
+                <svg aria-hidden="true" viewBox="-12 -12 24 24"><path d="M0-10 4.5 0H-4.5Z" fill="#d6502f"/><path d="M0 10-4.5 0H4.5Z" fill="#5d7568"/></svg>
+              </button>
+              <button id="right" aria-label="Turn map right">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 5V10H14M18.5 9.5A7.5 7.5 0 1 0 19.4 14"/></svg>
+              </button>
+            </div>
+            <button id="track" aria-pressed="false" aria-describedby="camera-help">Find squad</button>
+            <div class="zoom">
+              <button id="wider" aria-label="Zoom out a step">−</button>
+              <div id="zoom" aria-label="Zoom"><span><i></i></span></div>
+              <button id="closer" aria-label="Zoom in a step">+</button>
+            </div>
+            <p id="camera-help">Push the stick to pan. Tap an arrow for one turn or hold it to keep turning. Hold <b>Find squad</b> to follow it.</p>
+          </section>
           <div id="deck">
             <div class="roster">
               <button id="back" aria-label="Previous drone cards" aria-controls="cards">‹</button>
@@ -154,7 +175,8 @@
           <p>Core turns gestures into taps, boxes and orders with <code>BattlefieldInput</code>. The Kit captures pointers and times holds with <code>mountBattlefield</code>. The scene checks hits and moves drones.</p>
           <p><code>CameraController</code> anchors zoom and eases the turn home. <code>mountMinimap</code> draws the camera outline and routes on the radar.</p>
           <p><code>mountActionMenu</code> keeps the fare you pressed as wind changes. Open Flight offers for the first selected drone, or drone 1 by default. Tab to a fare, hold Space and release, or press Enter. Esc closes the panel.</p>
-          <p>The HUD Kit also handles tips and card gestures. The pointer lock Kit sends mouse events to the control under the virtual cursor. Remove both kits to try the map on its own.</p>
+          <p>The camera pad mounts five controls from <code>controls/kit</code>. Each reads its own finger, so you can push the stick, turn and zoom at once. The page supplies the markup and styles.</p>
+          <p>The HUD Kit also handles tips and card gestures. The pointer lock Kit sends mouse events to the control under the virtual cursor. Remove the kits to try the map on its own.</p>
         </section>
       </div>
     </main>

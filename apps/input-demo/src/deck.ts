@@ -205,7 +205,7 @@ export function mountDeck(actions: DeckActions) {
       document.body.classList.remove('locked');
       lockButton.disabled = true;
       lockButton.textContent = 'Lock mouse';
-      state.textContent = 'Cards, tips and mouse lock removed. Map and radar still active.';
+      state.textContent = 'Cards, tips, camera pad and mouse lock removed. Map and radar still active.';
     },
   };
 }

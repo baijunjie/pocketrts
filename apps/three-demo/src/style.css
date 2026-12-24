@@ -37,9 +37,17 @@ dl, .levels, .readout { font-variant-numeric: tabular-nums }
 .lab .card p { color: #405a4c; margin-block: 12px; max-width: 80ch }
 .studio { display: flex; gap: 14px; justify-content: space-between; align-items: center; flex-wrap: wrap }
 .studio > div:first-child { flex: 1 1 26rem }
-.portraits { flex: 0 1 17rem; flex-wrap: nowrap; justify-content: space-between }
-.portraits figure { min-width: 0; text-align: center }
-.portraits canvas { width: 100%; height: auto; border-radius: 8px; background: #233229 }
+.studio .toolbar + .toolbar { margin-block-start: 10px }
+.studio .toolbar label { display: inline-flex; min-height: 40px; align-items: center; gap: 6px }
+.portraits { flex: 0 1 22rem; flex-wrap: nowrap; align-items: start }
+.portraits figure { flex: 0 0 8rem; margin: 0; text-align: center }
+.portraits figure canvas { width: 100%; height: auto; border-radius: 8px; background: #233229 }
+#roster { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); gap: 4px; min-height: 8rem; align-content: start }
+#roster canvas { width: 100%; border-radius: 4px; background: #233229 }
+#atlas { display: block; width: 100%; height: 7.5rem; object-fit: contain; object-position: left; border-radius: 6px; background: #182822 }
+.lab .sprites { display: grid; gap: 6px; border-color: #52695f }
+.lab .sprites .toolbar label { display: inline-flex; min-height: 40px; align-items: center; gap: 6px }
+#sprite-stats, #atlas-stats { font-size: .9rem; color: #cfdfd6 }
 #checks { padding-inline-start: 1.2rem }
 #checks li { margin-block: .5rem }
 .ok strong { color: #166534 }

@@ -7,6 +7,7 @@ import { type BakedModel, ClipTransitions, type UnitDraw, type UnitLodBatches, c
 import { SceneKit } from '@pocketrts/three/scene/kit';
 import { FRONT, IDS, ID_FRAGMENT, outlineOptions } from './outline.js';
 import { forest } from './scenery.js';
+import { BattleSprites } from './sprites.js';
 import * as THREE from 'three';
 import type { ClipName } from './models.js';
 
@@ -101,6 +102,7 @@ export class Battle {
     new THREE.MeshLambertMaterial({ color: 0x525c63 }),
   );
   readonly kit = new SceneKit<Unit>();
+  readonly sprites = new BattleSprites();
   private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
   private readonly trees = forest();
   readonly props = this.kit.addStatic(this.trees.items);
@@ -131,13 +133,15 @@ export class Battle {
     Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 120 });
     this.scene.add(sun);
     this.ground.receiveShadow = true;
+    // Below the ground sprites, which draw without a depth test
+    this.ground.renderOrder = -2;
     for (const mesh of this.props.children) mesh.castShadow = true;
     this.marker.visible = false;
     this.cover.position.set(-1.3, 1.9, 1.7);
     this.cover.visible = this.shield.visible = false;
     this.shield.layers.set(FRONT);
     this.camera.layers.enable(FRONT);
-    this.scene.add(this.ground, this.kit.group, this.marker, this.cover, this.shield);
+    this.scene.add(this.ground, this.kit.group, this.marker, this.cover, this.shield, this.sprites.kit.group);
     this.armies = models.map((model, i) => {
       const lods = this.kit.addModel(model, level => fogged(new THREE.MeshLambertMaterial(), level, this.mode), {
         radius: i === 0 ? 2.4 : 1.7, pickRadius: i === 0 ? 0.79 : 1, thresholdsPx: LOD_PX, capacity: 16,
@@ -151,6 +155,7 @@ export class Battle {
   dispose(): void {
     this.selected = undefined;
     this.kit.dispose();
+    this.sprites.dispose();
     this.trees.dispose();
     this.sun.dispose();
     this.ground.geometry.dispose();
@@ -200,10 +205,11 @@ export class Battle {
 
   /**
    * Writes every unit for simulation time t: each walks its circle for 6 s, attacks for 1.4 s, rests for 2 s. The
-   * clip changes fade through ClipTransitions.
+   * clip changes fade through ClipTransitions. Width and height are the view's in CSS pixels.
    */
-  update(t: number, viewportPx: number): void {
+  update(t: number, viewportPx: number, width: number, height: number): void {
     this.kit.begin(this.camera, viewportPx);
+    this.sprites.begin();
     this.cover.visible = this.overlap;
     this.central = undefined;
     let closest = Infinity;
@@ -240,6 +246,7 @@ export class Battle {
         u.level = this.kit.add(u, a.model, d, this.level);
         if (u.level === undefined) return;
         this.perLevel[u.level]++;
+        this.sprites.unit(u, d, a.model.height);
         const distance = d.x * d.x + d.z * d.z;
         if (distance < closest) {
           this.central = u;
@@ -253,5 +260,6 @@ export class Battle {
       });
     }
     this.kit.end();
+    this.sprites.end(t, this.camera, width, height);
   }
 }

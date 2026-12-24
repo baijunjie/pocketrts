@@ -1,5 +1,6 @@
 import './style.css';
 import { mountDeck } from './deck.js';
+import { mountPad } from './pad.js';
 import { advance, arrival, coords, depart, type Aircraft, type Flight } from './flight.js';
 import { CameraController, type Point } from '@pocketrts/input';
 import { attachCamera } from '@pocketrts/input/browser';
@@ -109,8 +110,13 @@ function fly(dt: number): void {
   }
 }
 
+const FOLLOWING = 'Following the squad. Pan or tap Find squad to stop.';
 const camera: CameraController = new CameraController(view, {
   minZoom: 1, maxZoom: 4, rotate: true, fingersDown: () => field.active,
+  onFollowEnd() {
+    pad?.followed(false);
+    if (status.textContent === FOLLOWING) status.textContent = 'Stopped following the squad.';
+  },
 });
 camera.edgeScroll = false;
 const field = mountBattlefield(map, {
@@ -187,6 +193,25 @@ function bindDeck(): ReturnType<typeof mountDeck> {
   });
 }
 let deck: ReturnType<typeof mountDeck> | undefined = bindDeck();
+function squadCenter(): Point {
+  const squad = selected().length ? selected() : drones;
+  const sum = squad.reduce((s, { at }) => ({ x: s.x + at.x, y: s.y + at.y }), { x: 0, y: 0 });
+  return { x: sum.x / squad.length, y: sum.y / squad.length };
+}
+function bindPad(): ReturnType<typeof mountPad> {
+  return mountPad(camera, {
+    north: () => camera.reset(!reduced.matches),
+    find() {
+      const { x, y } = squadCenter();
+      camera.focus(x, y);
+    },
+    follow() {
+      camera.follow(squadCenter);
+      status.textContent = FOLLOWING;
+    },
+  });
+}
+let pad: ReturnType<typeof mountPad> | undefined = bindPad();
 // The lock intercepts physical mouse input before the camera tracks it on window.
 let detach = attachCamera(map, camera, { window, middleDrag: false });
 const river = new Path2D(document.querySelector('#river')!.getAttribute('d')!);
@@ -316,9 +341,13 @@ click('toggle', () => {
   if (deck) {
     deck.dispose();
     deck = undefined;
+    pad?.dispose();
+    pad = undefined;
+    camera.stopFollow();
   } else {
     detach();
     deck = bindDeck();
+    pad = bindPad();
     detach = attachCamera(map, camera, { window, middleDrag: false });
   }
   button('toggle').textContent = deck ? 'Remove kits' : 'Restore kits';
@@ -388,6 +417,7 @@ function animate(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   fly(dt);
+  pad?.update();
   camera.update(dt);
   if (dirty || drawnTransform !== view.transform || drawnBox !== field.box || drawnPinch !== field.pinching) {
     dirty = false;
@@ -405,6 +435,7 @@ function dispose(): void {
   events.abort();
   resize.disconnect();
   deck?.dispose();
+  pad?.dispose();
   field.dispose();
   radar.dispose();
   detach();

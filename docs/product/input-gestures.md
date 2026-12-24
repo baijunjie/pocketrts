@@ -2,14 +2,14 @@
 
 `@pocketrts/input` is an ES module with TypeScript types and no runtime dependencies. Its main entry recognizes taps, drags and two-pointer pinches and handles layouts, pointer routing, input kind and camera control without DOM access. See `docs/product/input-camera.md` "Camera controller" and "Browser adapter" for the camera and its optional wiring at `@pocketrts/input/browser`.
 
-Separate entry points handle minimaps, HUD controls and mouse lock. See `docs/product/input-minimap.md` "Actions", `docs/product/input-hud.md` "Pointer capture" and "DOM controls", and `docs/product/input-pointer-lock.md` "Requesting and releasing the lock".
+Separate entry points handle minimaps, on-screen camera controls, HUD controls and mouse lock. See `docs/product/input-minimap.md` "Actions", `docs/product/input-controls.md` "Presses", `docs/product/input-hud.md` "Pointer capture" and "DOM controls", and `docs/product/input-pointer-lock.md` "Requesting and releasing the lock".
 
 ## What stays in the game
 
 - When using the recognizer directly, the game forwards pointer events to it — `down`, `move` and `up` with the pointer's id and position, and `cancel` when the system takes the pointers away — and decides which pointers reach it (touches only, or the mouse's primary button too); `usesGestures` gives a default (see "Layouts and pointer routing").
 - Coordinates are whatever the game passes (canvas pixels, usually); the recognizer never converts them, and every callback reports positions in the same coordinates. `tapSlop` and `minPinchSpan` are in those units too. When the pinches go to a `CameraController`, they must be the camera rig's screen coordinates (see `docs/product/input-camera.md`, "Camera rig").
 - What a gesture means stays in the game: projecting a position onto the world, which units a box selects, whether a tap on the ground moves or attack-moves, and dragged cards. A pinch can be passed straight to a `CameraController` (see `docs/product/input-camera.md`, "Finger pinches").
-- The game decides what counts as a touch-first device, chooses the layout setting and places and draws the controls. The package resolves the layout, reads a joystick (see `docs/product/input-camera.md` "Joystick reading") and fits controls to the safe area (see `docs/product/input-hud.md` "Safe area and scale").
+- The game decides what counts as a touch-first device, chooses the layout setting and places and draws the controls. The package resolves the layout, binds a joystick, slider and buttons to the game's elements (see `docs/product/input-controls.md` "Presses") and fits controls to the safe area (see `docs/product/input-hud.md` "Safe area and scale").
 
 ## Battlefield selection and orders
 
