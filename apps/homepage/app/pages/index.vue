@@ -24,6 +24,11 @@ const icons = { easy: PhCursorClick, mobile: PhDeviceMobile, friends: PhUsersThr
     <GameShowcase />
     <section id="vision" tabindex="-1" class="vision" aria-labelledby="vision-title"><div class="shell section">
       <div class="section-heading"><PhFlagPennant :size="28" weight="duotone"/><h2 id="vision-title">{{ t('visionTitle') }}</h2><span class="rule"/></div>
+      <div class="vision-intro">
+        <p>{{ t('visionIntro') }}</p>
+        <p>{{ t('visionPlay') }}</p>
+        <p><strong>{{ t('visionTagline') }}</strong></p>
+      </div>
       <div class="ideas"><article v-for="idea in principles" :key="idea.key">
         <component :is="icons[idea.key]" :size="32" weight="duotone"/><h3>{{ t(idea.key) }}</h3><p>{{ t(idea.body) }}</p>
       </article></div>

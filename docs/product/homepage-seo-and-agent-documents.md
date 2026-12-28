@@ -77,7 +77,7 @@ The homepage Markdown contains these sections in order, separated by blank lines
 2. `Canonical: <homepage URL>`
 3. The introduction.
 4. `## <game showcase heading>` and a localized link to `#games` on the canonical homepage.
-5. `## <vision heading>`, then `### <principle>` and its paragraph for each of the three principles.
+5. `## <vision heading>`, two introductory paragraphs and a separate `**<tagline>**` paragraph, then `### <principle>` and its paragraph for each of the three principles.
 6. `## <FAQ heading>`, then `### <question>` and its answer for each of the two portal questions.
 
 The catalog Markdown includes the localized heading, canonical URL, introduction and a link to the integration examples, followed by one section per package in display order. Each section contains the package name, localized description, npm link, source link, hosted demo and local run instructions. Where a card lists import paths, the Markdown places each one in inline code followed by its localized description, in the card's order, between the package description and links. A missing or blank description for any of them stops generation. The paths and demo hints match the corresponding cards in `docs/product/homepage.md` "Open-source packages".
@@ -91,7 +91,7 @@ The catalog Markdown includes the localized heading, canonical URL, introduction
 
 In English: the site header, then
 
-- **Notes** includes the introduction, each vision principle with its paragraph, and each portal FAQ question with its answer.
+- **Notes** includes the homepage introduction, the two vision paragraphs and bold tagline, each vision principle with its paragraph, and each portal FAQ question with its answer.
 - **Pages**: links to both English Markdown pages.
 - **Languages**: one line per language (English first) with its name, code and a link to its full-text file, plus, for every language but English, links to both of its Markdown pages.
 - **Indexes**: `/llms-full.txt` (all languages) and `/sitemap.md`.

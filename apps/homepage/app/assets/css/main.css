@@ -109,6 +109,9 @@ h3 { font-size: 24px; line-height: 1.2; font-weight: 680; letter-spacing: -.04em
 .game-website { border: 1px solid var(--line); border-radius: 3px; padding: 13px 18px; color: #355b37 }
 .game-website:hover { color: #172e19; border-color: currentColor }
 .vision { background: #e9eddf; border-top: 1px solid var(--line) }
+.vision-intro { max-width: 50em; margin-block-end: 30px; font-size: clamp(16px, 1.3vw, 18px); line-height: 1.7; text-wrap: pretty }
+.vision-intro p + p { margin-block-start: 10px }
+.vision-intro strong { color: #355b37; font-weight: 680 }
 .ideas { display: grid; grid-template-columns: repeat(3,1fr); gap: 36px }
 .ideas article { border-top: 2px solid #abb9a3; padding: 20px 0 4px }
 .ideas article > svg { color: #4c7153 }

@@ -10,6 +10,10 @@ import english from '../i18n/locales/en'
 
 type Copy = typeof english
 
+function visionIntro(copy: Copy) {
+  return [copy.visionIntro, copy.visionPlay, '**' + copy.visionTagline + '**']
+}
+
 function homepage(copy: Copy, canonical: string) {
   return [
     '# ' + copy.headline + ' ' + copy.accent,
@@ -18,6 +22,7 @@ function homepage(copy: Copy, canonical: string) {
     '## ' + copy.showcase,
     `[${copy.browse}](${canonical}#games)`,
     '## ' + copy.visionTitle,
+    ...visionIntro(copy),
     ...principles.flatMap(({ key, body }) => ['### ' + copy[key], copy[body]]),
     '## ' + copy.faq,
     ...questions.flatMap(({ question, answer }) => ['### ' + copy[question], copy[answer]]),
@@ -78,6 +83,7 @@ export default defineNuxtModule({
     const en = pages[0]!
     const header = (copy: Copy) => `# ${site.name}\n\n> ${copy.description}\n\nCanonical Origin: ${site.origin}/`
     const overview = [header(en.copy), '## Notes', en.copy.intro,
+      ...visionIntro(en.copy),
       ...principles.map(({ key, body }) => `**${en.copy[key]}** — ${en.copy[body]}`),
       ...questions.map(({ question, answer }) => `**${en.copy[question]}** ${en.copy[answer]}`),
       '## Pages', `- [${en.copy.seoTitle}](${site.origin}${en.md}) — ${en.copy.description}`,

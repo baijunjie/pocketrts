@@ -72,7 +72,7 @@ Visitors can change their choice at any time in Analytics settings on any partic
 The hero pairs a pixel-art battle illustration and caption with the genre, headline, introduction and links to the game showcase and vision sections.
 
 - The **game showcase** displays cards in the configured order. Each card shows the game's name and description, with buttons to play and visit its official website. The play button uses the game address supplied for the card's language. The official website button uses the configured game site root and is labeled in the portal's language. Both buttons open in new tabs. The card also displays a status, screenshot, icon and logo when supplied. The artwork sits beside the details on wide screens and above them at widths of 780 px or less.
-- **Vision** has three principles in order, each with a title and paragraph. They cover ease of play, phone controls and playing with friends.
+- **Vision** opens with three paragraphs. The first explains that Pocket RTS has no plans to make AAA games and aims to let people play real-time strategy without a high-end PC or a desk. The second describes playing anytime on a phone or tablet. A bold tagline emphasizes keeping the strategic depth of the game. Three principles follow, each with a title and paragraph, covering ease of play, phone controls and playing with friends in that order.
 - The **FAQ** contains two questions about the portal. Each expands to show its answer.
 
 | Topic | Answer |
