@@ -1,5 +1,15 @@
 # Package release notes
 
+## December 2026 finger pan and zoom modes
+
+`@pocketrts/input` 0.17.0 adds [`pinchMode`](../packages/input/README.md#choosing-how-two-fingers-move-the-camera)
+to `CameraController`. The default `'combined'` keeps simultaneous panning and zooming. Choose `'exclusive'` to
+lock each touch gesture to a pan or a zoom after the initial movement exceeds `pinchSlop` (6 screen units by default).
+A locked zoom ignores midpoint drift and keeps following. Twist controls, wheel and trackpad behaviour are unchanged.
+
+Forward the full step from `GestureRecognizer` or `pinchStep` so the controller can use the new optional
+`spanDelta` and `singlePointer` fields to distinguish staggered finger movements.
+
 ## December 2026 page guards
 
 `@pocketrts/input` 0.16.0 adds `@pocketrts/input/page/kit` with three independent, opt-in guards. Existing entry points

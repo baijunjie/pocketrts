@@ -4,7 +4,7 @@ import { pinchStep } from '../src/index.js';
 describe('pinchStep', () => {
   it('measures scale and moves the midpoint', () => {
     const s = pinchStep({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 30, y: 10 });
-    expect(s).toEqual({ scale: 2, rotation: 0, x0: 5, y0: 0, x1: 20, y1: 10 });
+    expect(s).toEqual({ scale: 2, rotation: 0, x0: 5, y0: 0, x1: 20, y1: 10, spanDelta: 10 });
   });
 
   it('measures rotation clockwise on a y-down screen', () => {
@@ -24,7 +24,7 @@ describe('pinchStep', () => {
 
   it('neither scales nor rotates when the pointers nearly coincide, but still pans', () => {
     const s = pinchStep({ x: 0, y: 0 }, { x: 0.5, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 20 });
-    expect(s).toEqual({ scale: 1, rotation: 0, x0: 0.25, y0: 0, x1: 10, y1: 10 });
+    expect(s).toEqual({ scale: 1, rotation: 0, x0: 0.25, y0: 0, x1: 10, y1: 10, spanDelta: 0 });
     expect(pinchStep({ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 0, y: 0 }, { x: 10, y: 0 }, 6).scale).toBe(1);
   });
 });

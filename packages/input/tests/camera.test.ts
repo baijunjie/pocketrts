@@ -158,6 +158,155 @@ describe('CameraController: following', () => {
   });
 });
 
+describe('CameraController: exclusive finger pinches', () => {
+  function setup() {
+    const rig = topDown({ yaw: 0 }), ends: FollowEnd[] = [];
+    const cam = new CameraController(rig, { pinchMode: 'exclusive', rotate: true, onFollowEnd: r => ends.push(r) });
+    const g = new GestureRecognizer({
+      pinchStart: () => cam.pinchStart(),
+      pinch: s => cam.pinch(s),
+      pinchEnd: () => cam.pinchEnd(),
+    });
+    return { rig, cam, ends, g };
+  }
+
+  it('filters jitter and waits for both reports of a pan along the finger line', () => {
+    const { rig, g } = setup();
+    g.down(1, 200, 300);
+    g.down(2, 400, 300);
+    for (let i = 0; i < 5; i++) {
+      g.move(1, 202, 301);
+      g.move(2, 399, 299);
+      g.move(1, 200, 300);
+      g.move(2, 400, 300);
+    }
+    g.move(2, 399, 300);
+    g.move(1, 240, 300);
+    expect(rig).toMatchObject({ x: 5000, y: 5000, zoom: 1, yaw: 0 });
+    g.move(2, 440, 300);
+    expect(rig.x).toBeCloseTo(4960);
+    expect(rig.zoom).toBe(1);
+    g.move(1, 180, 300);
+    expect(rig.zoom).toBe(1);
+    g.move(2, 500, 300);
+    expect(rig.x).toBeCloseTo(4960);
+    expect(rig.zoom).toBe(1);
+  });
+
+  it('waits for the other finger after inward jitter and repeated reports from the first', () => {
+    const { rig, g } = setup();
+    g.down(1, 200, 300);
+    g.down(2, 400, 300);
+    g.move(1, 204, 300);
+    g.move(2, 396, 300);
+    g.move(1, 220, 300);
+    expect(rig).toMatchObject({ x: 5000, zoom: 1 });
+    g.move(1, 221, 300);
+    expect(rig).toMatchObject({ x: 5000, zoom: 1 });
+    g.move(2, 420, 300);
+    expect(rig.x).toBeCloseTo(4979.5);
+    expect(rig.zoom).toBe(1);
+  });
+
+  it('allows a sustained spread with one finger stationary', () => {
+    const { rig, g } = setup();
+    g.down(1, 200, 300);
+    g.down(2, 400, 300);
+    for (let i = 1; i <= 5; i++) g.move(2, 400 + i * 20, 301);
+    expect(rig.zoom).toBeCloseTo(1.5);
+  });
+
+  it('locks a staggered spread to its starting anchor until cancellation, even as both fingers drift', () => {
+    const { rig, g } = setup();
+    const anchor = rig.toWorld(300, 200);
+    g.down(1, 200, 200);
+    g.down(2, 400, 200);
+    g.move(2, 470, 200);
+    expect(rig).toMatchObject({ x: 5000, y: 5000, zoom: 1 });
+    g.move(1, 170, 200);
+    expect(rig.zoom).toBeCloseTo(1.5);
+    close(rig.toWorld(300, 200), anchor);
+    g.move(1, 270, 200);
+    close(rig.toWorld(300, 200), anchor);
+    g.move(2, 570, 200);
+    close(rig.toWorld(300, 200), anchor);
+    g.cancel();
+    g.down(1, 200, 200);
+    g.down(2, 400, 200);
+    g.move(1, 200, 230);
+    g.move(2, 400, 230);
+    close(rig.toWorld(300, 230), anchor);
+  });
+
+  it('keeps following through zoom drift and ends it once a new pan exceeds followBreak', () => {
+    const { rig, cam, ends } = setup();
+    cam.follow(() => ({ x: 5000, y: 5000 }));
+    cam.pinchStart();
+    cam.pinch(step([100, 200], [300, 200], [130, 200], [230, 200]));
+    cam.pinch(step([130, 200], [230, 200], [230, 200], [330, 200]));
+    expect(rig.zoom).toBeCloseTo(0.5);
+    close(rig, { x: 5000, y: 5000 });
+    expect(cam.following).toBe(true);
+    cam.pinchEnd();
+    cam.pinchStart();
+    cam.pinch(step([100, 200], [300, 200], [110, 200], [310, 200]));
+    expect(cam.following).toBe(true);
+    cam.pinch(step([110, 200], [310, 200], [120, 200], [320, 200]));
+    expect(ends).toEqual(['moved']);
+    expect(rig.x).toBeCloseTo(4980);
+  });
+
+  it('accumulates slow direct steps, retains independent twist and resets on release', () => {
+    const { rig, cam } = setup();
+    cam.pinchStart();
+    for (let i = 0; i < 10; i++) {
+      cam.pinch(step([300 - i, 300], [500 + i, 300], [299 - i, 300], [501 + i, 300]));
+    }
+    expect(rig.zoom).toBeCloseTo(1.1);
+    cam.pinch(step([290, 300], [510, 300], [400, 190], [400, 410]));
+    expect(rig.yaw).toBeCloseTo(Math.PI / 2);
+    cam.release();
+    cam.pinchStart();
+    cam.twist = false;
+    cam.pinch(step([300, 300], [500, 300], [430, 190], [430, 410]));
+    expect(rig.yaw).toBeCloseTo(Math.PI / 2);
+    expect(rig.zoom).toBeCloseTo(1.1);
+    expect(rig.y).not.toBeCloseTo(5000);
+  });
+
+  it('allows a pure twist before a pan or zoom has been chosen', () => {
+    const { rig, cam } = setup();
+    cam.pinchStart();
+    cam.pinch(step([200, 200], [400, 200], [300, 100], [300, 300]));
+    expect(rig.yaw).toBeCloseTo(Math.PI / 2);
+    cam.pinch(step([300, 100], [300, 300], [300, 80], [300, 320]));
+    expect(rig.zoom).toBeCloseTo(1.2);
+  });
+
+  it('uses the configured slop with hand-built steps that omit pointer measurements', () => {
+    const rig = topDown(), cam = new CameraController(rig, { pinchMode: 'exclusive', pinchSlop: 12 });
+    cam.pinchStart();
+    cam.pinch({ x0: 400, y0: 300, x1: 410, y1: 300, scale: 1.1, rotation: 0 });
+    expect(rig).toMatchObject({ x: 5000, zoom: 1 });
+    cam.pinch({ x0: 410, y0: 300, x1: 410, y1: 300, scale: 1.1, rotation: 0 });
+    expect(rig.zoom).toBeCloseTo(1.21);
+    expect(rig.x).toBeCloseTo(5000);
+  });
+
+  it('leaves trackpad zoom and scrolling immediate after an undecided pinch', () => {
+    const { rig, cam } = setup();
+    cam.pinchStart();
+    cam.pinch(step([100, 200], [300, 200], [101, 200], [302, 200]));
+    cam.pinchEnd();
+    cam.trackpadPinchStart();
+    cam.trackpadPinchChange(1.02, 400, 300);
+    cam.trackpadPinchEnd();
+    expect(rig.zoom).toBeCloseTo(1.02);
+    expect(cam.wheel({ deltaX: 1, deltaY: 0, deltaMode: 0 }, 400, 300, 0)).toBe('pan');
+    expect(rig.x).toBeGreaterThan(5000);
+  });
+});
+
 describe('CameraController: one source per pinch', () => {
   it('ignores Ctrl+wheel while a gesture-event pinch is in progress', () => {
     const rig = topDown(), cam = new CameraController(rig);

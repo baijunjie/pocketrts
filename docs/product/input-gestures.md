@@ -107,9 +107,13 @@ The new press then counts as a pointer going down now, so it is the latest point
 | `scale` | New spacing over old spacing: multiply the zoom by it. |
 | `rotation` | The angle in radians, in (−π, π], that the line from the first pointer to the second turned through; positive is clockwise on a screen whose y axis points down. A line crossing the ±π direction counts as a small turn, not almost a full circle. |
 | `x0`, `y0` | The midpoint before the step. |
-| `x1`, `y1` | The midpoint after the step. Anchor the zoom and the turn on the midpoints. |
+| `x1`, `y1` | The midpoint after the step. |
+| `spanDelta` (optional) | New spacing minus old spacing in the pointers' coordinate units. |
+| `singlePointer` (optional) | `'a'` if only the first pointer moved, `'b'` if only the second moved, and `undefined` if both or neither moved. |
 
-**Minimum span.** When the spacing before or after is below `minSpan`, the pointers are treated as one point: `scale` is 1 and `rotation` 0, while the midpoints still move.
+`pinchStep` supplies both optional measurements. The recognizer reports one pointer at a time, with `'a'` for the earlier pointer and `'b'` for the later one. For how the camera handles staggered moves and steps supplied without these measurements, see `docs/product/input-camera.md` "Finger pinches".
+
+**Minimum span.** When the spacing before or after is below `minSpan`, `scale` is 1 and both `rotation` and `spanDelta` are zero. The midpoints and `singlePointer` still report movement.
 
 ## Layouts, pointer routing and input kind
 
