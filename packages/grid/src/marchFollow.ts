@@ -73,7 +73,10 @@ export function marchSlotAhead(g: March, M: MarchRules, r: number, c: number, ah
 
 /** Whether a disc of radius r about (x, y) stands clear of obstacles: its middle and eight points on its rim. */
 function discClear(gr: MarchGround, x: number, y: number, r: number): boolean {
-  if (!gr.standable(x, y)) return false;
+  return gr.standable(x, y) && rimClear(gr, x, y, r);
+}
+
+function rimClear(gr: MarchGround, x: number, y: number, r: number): boolean {
   const d = r * Math.SQRT1_2;
   return gr.standable(x + r, y) && gr.standable(x - r, y) && gr.standable(x, y + r) && gr.standable(x, y - r)
     && gr.standable(x + d, y + d) && gr.standable(x + d, y - d) && gr.standable(x - d, y + d) && gr.standable(x - d, y - d);
@@ -150,14 +153,17 @@ export function marchFollow(gr: MarchGround, ux: number, uy: number): number {
   // for the gap before the next one, and go out again). On the place itself where that costs least
   const T = gr.cellSize, ex = -SLOT.hy, ey = SLOT.hx, step = T * FOLLOW_STEP, mo = (ux - px) * ex + (uy - py) * ey, on = T * FOLLOW_ON;
   const fx = px + hx * T, fy = py + hy * T, gx = fx + hx * T, gy = fy + hy * T;
-  const here = open && discClear(gr, px, py, rad) && !sweepBlocked(gr, ux, uy, px, py, SLOT.rad);
+  const here = open && rimClear(gr, px, py, rad) && !sweepBlocked(gr, ux, uy, px, py, SLOT.rad);
   let ahead = NaN;
   if (SLOT.rad > 0) {
     let best = Infinity;
     const lateral = mo < 0 ? -mo : mo, clear = discClear(gr, fx, fy, rad);
     if (clear) {
       ahead = 0;
-      best = lateral + (discClear(gr, gx, gy, rad) ? 0 : on);
+      // Even with the full penalty, a tie keeps the centre. The cheapest possible
+      // sidestep costs at least one step out and the remaining distance to the member.
+      if (step + (step - lateral) >= lateral + on) best = 0;
+      else best = lateral + (discClear(gr, gx, gy, rad) ? 0 : on);
     }
     // A member stepping out round an obstacle can make up the extra distance as it advances past it.
     // A place sweeping across the rank can make a member look further out than it is. Allow for up to
@@ -321,9 +327,10 @@ export function steerMember(gr: MarchGround, g: March, M: MarchRules, row: numbe
   if (g.tail && marchRelease(gr, g, M, ux, uy, destX, destY)) return STEER_LEAVE;
   // A thick obstacle keeps the place in its file until the way to its spot opens.
   // Thin obstacles can be stepped round as the place moves across.
-  let barred = gr.lineBlocked(SLOT.x, SLOT.y, destX, destY);
+  const reach = gr.lineReach(SLOT.x, SLOT.y, destX, destY);
+  let barred = reach < 1;
   if (barred) {
-    const wx = destX - SLOT.x, wy = destY - SLOT.y, wl = Math.sqrt(wx * wx + wy * wy), at = gr.lineReach(SLOT.x, SLOT.y, destX, destY) * wl + THICK * gr.cellSize;
+    const wx = destX - SLOT.x, wy = destY - SLOT.y, wl = Math.sqrt(wx * wx + wy * wy), at = reach * wl + THICK * gr.cellSize;
     barred = at >= wl || !gr.standable(SLOT.x + (wx / wl) * at, SLOT.y + (wy / wl) * at);
   }
   g.mBlock[g.rowStart[row] + col] = barred ? 1 : 0;

@@ -32,6 +32,27 @@ describe('lineReach', () => {
     expect(lineReach(4 * T + 16, 4 * T + 16, 5 * T + 16, 5 * T + 16, T, 10, st, 32)).toBe(0);
   });
 
+  it('tries directed corner steps in order and stops at the preceding sample', () => {
+    const seen: [number, number][] = [];
+    const reach = lineReach(1.5 * T, 1.5 * T, 3.5 * T, 3.5 * T, T, 10, (a, b) => {
+      seen.push([a, b]);
+      return a === 23 || b === 32;
+    }, T / 2);
+    // Six samples, with the second corner crossed on the fifth. The first corner
+    // needs only its horizontal route. At the second, both routes are blocked.
+    expect(reach).toBe(4 / 6);
+    expect(seen).toEqual([[11, 22], [11, 12], [12, 22], [22, 33], [22, 23], [23, 33], [22, 32]]);
+  });
+
+  it('uses the numbered cells for a corner across a row boundary', () => {
+    const seen: [number, number][] = [];
+    lineReach(9.5 * T, 1.5 * T, 10.5 * T, 1.5 * T, T, 10, (a, b) => (seen.push([a, b]), false));
+    expect(seen).toEqual([[19, 20], [19, 10], [10, 20]]);
+    seen.length = 0;
+    lineReach(10.5 * T, 1.5 * T, 9.5 * T, 1.5 * T, T, 10, (a, b) => (seen.push([a, b]), false));
+    expect(seen).toEqual([[20, 19], [20, 29], [29, 19]]);
+  });
+
   it('passes from and to cells to stuck', () => {
     const seen: [number, number][] = [];
     lineReach(1.5 * T, 1.5 * T, 3.5 * T, 1.5 * T, T, 20, (a, b) => (seen.push([a, b]), false));

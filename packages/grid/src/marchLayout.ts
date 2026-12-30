@@ -141,7 +141,13 @@ function drop(k: number, lo: number, m: number, pitch: number): number {
  * up and deploys, where a block is taken as a whole.
  */
 function fit(room: number, tilt: number, tight: number, sp: number, K: number): number {
-  const lack = K - (room / tight + 1), w = lack <= 0 ? 0 : lack < 1 ? lack : 1;
+  const files = room / tight + 1;
+  if (files >= K) {
+    NUM.UNIT = tight;
+    NUM.PITCH = 1;
+    return files;
+  }
+  const lack = K - files, w = lack < 1 ? lack : 1;
   NUM.UNIT = tight + (sp - tight) * w;
   NUM.PITCH = 1 + (Math.sqrt(1 + tilt * tilt) - 1) * w;
   return room / (NUM.UNIT * NUM.PITCH) + 1;
@@ -173,8 +179,11 @@ function seat(g: March, M: MarchRules, rad: number, d: number, tight: number, sp
   }
   const own = fit(room, tilt, tight, sp, K), pitchOwn = NUM.PITCH;
   let tau = at, len = 1;
-  for (let j = 1; j < BEHIND; j++) {
-    way(g, M, FLOWS[at] + behind + (j * LOOK * d) / BEHIND, rad);
+  // All levels stay abreast behind the place if even the full row fits throughout.
+  const start = FLOWS[at] + behind, end = start + ((BEHIND - 1) * LOOK * d) / BEHIND;
+  const samples = own >= K && rowFits(g, M, start, end, rad, tight, K) ? 1 : BEHIND;
+  for (let j = 1; j < samples; j++) {
+    way(g, M, start + (j * LOOK * d) / BEHIND, rad);
     BEHIND_K[j] = fit(NUM.WAY_ROOM, NUM.WAY_TILT, tight, sp, K);
     BEHIND_PITCH[j] = NUM.PITCH;
   }
@@ -197,7 +206,7 @@ function seat(g: March, M: MarchRules, rad: number, d: number, tight: number, sp
         extendWay(g, first);
         scanned = head;
         scans = 0;
-        if (!clearAhead(g, M, start - reach, start, rad, tight, K)) {
+        if (!rowFits(g, M, start - reach, start, rad, tight, K)) {
           for (let far = 0; far < reach; far += NUM.WAY_STEP) {
             way(g, M, start - far, rad);
             if (scans === SCAN_K.length) {
@@ -225,7 +234,7 @@ function seat(g: March, M: MarchRules, rad: number, d: number, tight: number, sp
     }
     let back = drop(own, lo, m, pitchOwn);
     if (AHEAD[level] > back) back = AHEAD[level];
-    for (let j = 1; j < BEHIND; j++) {
+    for (let j = 1; j < samples; j++) {
       if (BEHIND_K[j] >= m) continue;
       const need = drop(BEHIND_K[j], lo, m, BEHIND_PITCH[j]) * (1 - j / BEHIND);
       if (need > back) back = need;
@@ -1209,7 +1218,7 @@ function extendWay(g: March, first: number): void {
  * and addition as the interpolation even at its far end. On an undivided
  * section easing can only widen the span between the two sides.
  */
-function clearAhead(g: March, M: MarchRules, from: number, to: number, rad: number, tight: number, K: number): boolean {
+function rowFits(g: March, M: MarchRules, from: number, to: number, rad: number, tight: number, K: number): boolean {
   const first = Math.max(0, Math.floor((from - NUM.WAY_BASE) / NUM.WAY_STEP));
   const last = Math.max(0, Math.floor((to - NUM.WAY_BASE) / NUM.WAY_STEP));
   if (last + 4 > WAY_HAVE) wayFill(last + 4);

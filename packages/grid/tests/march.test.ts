@@ -897,6 +897,17 @@ describe('marchFollow beside trees and rocks', () => {
   };
   const R = 4.5 * CELL / 16;
 
+  it.each([-1, 1])('keeps a tied centre but steps aside beyond half a step (%s)', side => {
+    const gr = ground([]), px = mid(30), py = mid(29), step = CELL / 8;
+    Object.assign(SLOT, { x: px, y: py, hx: 1, hy: 0, l: 0, rad: R, vx: 0, vy: 0 });
+    // Only the centre is blocked two cells on. Its penalty is one lateral step.
+    gr.standable = (x, y) => x !== px + 2 * CELL || y !== py;
+    expect(marchFollow(gr, px, py + side * step / 2)).toBe(FOLLOW_SLOT);
+    expect(FOLLOW.y).toBe(py);
+    expect(marchFollow(gr, px, py + side * (step / 2 + 0.01))).toBe(FOLLOW_SQUEEZE);
+    expect(FOLLOW.y).toBe(py + side * step);
+  });
+
   it('steps in by as little as a rock corner asks where its place passes the corner, not out before the rock face', () => {
     // A rock below and ahead; the rank's heading slants down towards it, the place itself moves on past its corner
     const rock: number[][] = [];
@@ -996,6 +1007,31 @@ describe('marchFollow beside trees and rocks', () => {
 });
 
 describe('steerMember', () => {
+  it('avoids measuring the same route twice and rechecks its thickness after edits', () => {
+    const grid = plain(N), game = new Game(grid, 40, mid(10), mid(30));
+    const g = game.order(mid(50), mid(30)), gr = game.ground;
+    const x = mid(10), y = mid(30), goal = mid(40);
+    g.mX[0] = x;
+    g.mY[0] = y;
+    const reach = gr.lineReach.bind(gr);
+    let rays = 0;
+    gr.lineReach = (ax, ay, bx, by) => {
+      if (ax === x && ay === y && bx === goal && by === y) rays++;
+      return reach(ax, ay, bx, by);
+    };
+    const steer = () => {
+      rays = 0;
+      steerMember(gr, g, M, 0, 0, x, y, goal, y, 90, false);
+      expect(rays).toBeLessThanOrEqual(1);
+      return g.mBlock[0];
+    };
+    expect(steer()).toBe(0);
+    for (let col = 20; col <= 23; col++) grid.setBlocked(col, 30, true);
+    expect(steer()).toBe(1);
+    for (let col = 21; col <= 23; col++) grid.setBlocked(col, 30, false);
+    expect(steer()).toBe(0);
+  });
+
   it('keeps moving forward when a faster place catches up from just behind on slower ground', () => {
     const game = new Game(plain(N), 40, mid(10), mid(30));
     const g = game.order(mid(50), mid(30));

@@ -14,17 +14,29 @@ export function lineReach(ax: number, ay: number, bx: number, by: number, cellSi
   stuck: (from: number, to: number) => boolean, sample = 16): number {
   const dx = bx - ax, dy = by - ay;
   const steps = Math.ceil(dmath.hypot(dx, dy) / sample);
-  let prev = ((ay / cellSize) | 0) * w + ((ax / cellSize) | 0);
+  // Keep the sample coordinates for corner checks. Outside the grid a point can wrap
+  // into another row, so recover its coordinates from the cell seen by the callback.
+  let px = (ax / cellSize) | 0, py = (ay / cellSize) | 0, prev = py * w + px;
+  if (px < 0 || px >= w || py < 0) {
+    px = prev % w;
+    py = (prev / w) | 0;
+  }
   for (let k = 1; k <= steps; k++) {
     const t = k / steps;
-    const c = (((ay + dy * t) / cellSize) | 0) * w + (((ax + dx * t) / cellSize) | 0);
+    let x = ((ax + dx * t) / cellSize) | 0, y = ((ay + dy * t) / cellSize) | 0;
+    const c = y * w + x;
     if (c === prev) continue;
     if (stuck(prev, c)) return (k - 1) / steps;
-    const dxc = (c % w) - (prev % w), dyc = ((c / w) | 0) - ((prev / w) | 0);
-    if (dxc && dyc) {
-      const c1 = prev + dxc, c2 = prev + dyc * w;
+    if (x < 0 || x >= w || y < 0) {
+      x = c % w;
+      y = (c / w) | 0;
+    }
+    if (x !== px && y !== py) {
+      const c1 = prev + (x - px), c2 = prev + (y - py) * w;
       if ((stuck(prev, c1) || stuck(c1, c)) && (stuck(prev, c2) || stuck(c2, c))) return (k - 1) / steps;
     }
+    px = x;
+    py = y;
     prev = c;
   }
   return 1;

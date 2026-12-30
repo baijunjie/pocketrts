@@ -1,5 +1,16 @@
 # Package release notes
 
+## December 2026 member steering and line reach
+
+`@pocketrts/grid` 0.22.4 measures the walk from a place to its destination once and skips
+clearance probes that cannot change a member's choice. The layout skips detailed checks
+behind a place when the whole row fits. `lineReach` reuses sample coordinates and keeps
+the same sample positions and directed `stuck` calls, including at corners.
+
+March results and the save format are unchanged from 0.22.3 for consistent ground queries.
+Treat `standable`, `lineBlocked` and `lineReach` as queries. Their call counts can change.
+For the same walk, `lineBlocked` must agree with `lineReach` below 1.
+
 ## December 2026 rejoining a moving column
 
 `@pocketrts/grid` 0.22.3 fixes premature departures from a column. This changes march trajectories and checksums.
