@@ -37,6 +37,7 @@ worlds, 0.6.0 or later for batched simulations, or `@pocketrts/net` 0.10.0 or la
 | [Compare routes and pick a fallback](#directed-reachability) | `GridReach` from `@pocketrts/grid` |
 | [Keep a choice stable during a press](#dynamic-action-menus) | `mountActionMenu` from `@pocketrts/input/hud/kit` |
 | [Undo page zoom and absorb accidental back navigation](#keep-the-browser-from-interrupting-a-match) | `mountZoomReset`, `mountBackGuard` and `mountEdgeSwipeGuard` from `@pocketrts/input/page/kit` |
+| [Filter animated units](#filter-animated-units) | `UnitBatch.addIfVisible` and `unitInFrustum` from `@pocketrts/three` |
 | [Draw outlines at a screen-space width](#screen-space-outlines) | `ScreenOutline` from `@pocketrts/three/scene/core` or `SceneKit.setOutline` from `@pocketrts/three/scene/kit` |
 | [Find, create or join a room](netplay/integration-guide.md#minimal-usage) | `RoomFinder` from `@pocketrts/net` |
 | [Reconnect across attempts](#coordinate-match-recovery) | `MatchRecovery` from `@pocketrts/net` |
@@ -212,6 +213,45 @@ writes skip the Kit's sphere test, ID tracking, detail history and ray picking.
 Clear any game-owned detail history when an ID is reused. Use `layer.add`
 with an explicit level when the Kit should still cull and pick the instance.
 Submit each part through only one path.
+
+### Filter animated units
+
+With `@pocketrts/three` 0.7.0, direct batches can skip models whose current pose
+lies wholly outside the view. Keep updating animation, effects and detail as usual.
+This example uses a WebGL camera and batches at the world origin with identity
+transforms. Each part already has a chosen level and a `UnitDraw`.
+
+```ts
+import * as THREE from 'three';
+import { UnitLodBatches } from '@pocketrts/three';
+
+const batches = new UnitLodBatches(model, makeMaterial, { castShadow: false });
+scene.add(batches.group);
+const view = new THREE.Frustum(), clip = new THREE.Matrix4();
+
+// Once per frame, after updating the camera projection
+camera.updateMatrixWorld();
+view.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+batches.begin();
+for (const part of parts) {
+  const batch = batches.at(part.level);
+  batch.addIfVisible(part.draw, part.customMotion ? undefined : view);
+}
+batches.end();
+```
+
+`addIfVisible` returns the instance index or `undefined` when skipped. For a separate
+decision call `unitInFrustum(model, draw, view)`. Both test normalized planes in
+batch mesh space. For a transformed mesh include its world matrix on the right of
+the view-projection product. Allow extra room if projection precision is limited,
+especially with a very large far-to-near ratio.
+
+`model.poseRadius(row)` bounds the unscaled pose about the model origin across
+all detail levels. The first query scans vertices and each needed frame is computed
+once. Keep geometry and bones immutable until model disposal. Transitions and
+two-bone models always pass the filter. Omit the frustum or use `add` for custom
+deformation, expanded shells or offscreen casters needed by another pass. Measure
+the trade-off in dense views where almost every instance is visible.
 
 ### Screen-space outlines
 

@@ -69,7 +69,8 @@ Every moving node is a **column** of the bone texture, holding one 4×4 matrix p
 | `bounds`, `height` | The bounding box of the model posed at the texture's first row (the first recorded clip's first frame), and its top (`bounds.max.y`). |
 | `lods`, `levels` | Index count per level, and the number of levels. |
 | `packed()` | The packed form, or `null`. |
-| `dispose()` | Frees the bone texture and the packed palette. Call it after disposing every batch drawing the model. |
+| `poseRadius(row)` | Bounding radius in model units for a single pose (see "Pose bounds and frustum filtering"). |
+| `dispose()` | Clears the pose bounds and frees the bone texture and the packed palette. Call it after disposing every batch drawing the model. |
 
 `sortByLod`, `facetNormals` and `packGeometry` are the steps baking uses, exported for asset tools.
 
@@ -118,14 +119,15 @@ An instance plays a clip by naming a row of the bone texture, with a fraction: t
 
 | Member | Behaviour |
 |--------|-----------|
-| `mesh` | The mesh to add to a scene. It is never frustum culled and returns no raycast hits. The game culls units before adding them and handles picking. It is hidden until a frame ends with at least one instance. |
+| `mesh` | The mesh to add to a scene. The mesh as a whole is never frustum culled and returns no raycast hits. It is hidden until a frame ends with at least one instance. |
 | `begin()` | Starts a frame, forgetting the previous frame's instances. |
 | `add(draw)` | Adds one unit and returns its instance index. When the batch is full its capacity doubles, keeping the instances already added; capacity never shrinks. |
+| `addIfVisible(draw, frustum?)` | With a frustum, skips a rejected unit and returns `undefined` without consuming an index or growing the batch. A retained unit or a call without a frustum behaves exactly like `add(draw)`. |
 | `end()` | Uploads the instances added since `begin()` and draws that many; a batch with none is hidden. |
 | `count`, `capacity`, `level` | Instances this frame, current capacity, the level drawn. |
 | `dispose()` | See "Disposing". |
 
-`UnitDraw`, what `add` takes (one object can be reused for every call):
+`UnitDraw`, shared by `add` and `addIfVisible` (one object can be reused for every call):
 
 | Field | Default | Meaning |
 |-------|---------|---------|
@@ -137,6 +139,16 @@ An instance plays a clip by naming a row of the bone texture, with a fraction: t
 | `custom` | zeros | Four numbers for the game's own shader code; missing entries are 0. |
 
 Shadows draw with depth and distance materials the batch makes: the unit at its row's lower frame, without frame interpolation or transitions.
+
+### Pose bounds and frustum filtering
+
+`model.poseRadius(row)` bounds the unscaled pose about the model origin across all detail levels, including packed vertex quantization. The row is rounded to float32 as in the instance buffer. A fractional row uses the larger radius of the two neighboring frames to cover linear interpolation. The result is `Infinity` for two-bone models, rows outside the recorded range or poses without a usable bound, including non-affine bone transforms.
+
+The model computes frame bounds on demand and shares them across its batches until `model.dispose()`. Keep the baked geometry and bone texture immutable. Disposing one batch leaves the cached bounds available to others.
+
+`unitInFrustum(model, draw, frustum)` performs the same test as `addIfVisible` without submitting an instance. It returns `false` only when the sphere centered at the instance position lies wholly outside a clipping plane, allowing for rounding. The radius scales with the absolute uniform scale and covers any yaw. A touching sphere passes. A center inside the frustum passes without a radius query. A nonzero `blend` or an unavailable bound always passes.
+
+Supply six normalized planes in batch mesh space. Widen the frustum if projection precision is limited, for example with a large ratio of far to near distance. Use `add(draw)` or omit the frustum when custom vertex motion or an expanded outline can exceed the bound, or when another pass needs offscreen instances such as shadow casters. Filtering applies only to submission at the chosen detail level.
 
 ### Materials
 

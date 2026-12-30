@@ -1,5 +1,14 @@
 # Package release notes
 
+## December 2026 animated unit culling
+
+`@pocketrts/three` 0.7.0 adds optional frustum filtering for direct batch submissions.
+After choosing a detail level, call `batches.at(level).addIfVisible(draw, frustum)`.
+For a separate test, use `unitInFrustum(model, draw, frustum)`.
+The model caches frame radii on demand. Two-bone models and transitions still draw.
+Keep using `add(draw)` for custom vertex motion and offscreen shadow casters.
+Existing submissions and SceneKit picking and detail selection are unchanged.
+
 ## December 2026 bucket performance
 
 `@pocketrts/grid` 0.23.1 skips empty spans when rebuilding sparse grids and reduces

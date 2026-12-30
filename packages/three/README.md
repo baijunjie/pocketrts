@@ -2,7 +2,7 @@
 
 Batch drawing for armies in [three.js](https://threejs.org/): skeletal animation baked into a bone texture, so thousands of animated units draw in one instanced call per model and level of detail, each unit with its own clip, transition, team color, scale and custom values. The batches draw with your own materials, so each scene keeps its own lighting, fog and effects. Around them, [sprites](#sprite-kit-pocketrtsthreespriteskit) draw bars, rings, names and particles from one atlas, and [portraits](#portrait-kit-pocketrtsthreeportraitskit) are drawn offscreen with the renderer you already have and cached.
 
-See [Screen-space outlines](../../docs/rts-integration.md#screen-space-outlines) for an integration example.
+See [Filter animated units](../../docs/rts-integration.md#filter-animated-units) and [Screen-space outlines](../../docs/rts-integration.md#screen-space-outlines) for integration examples.
 
 ## Install
 
@@ -67,9 +67,10 @@ The [demo](../../apps/three-demo) runs a battlefield with fog, sprites and offsc
 | Export | Role |
 |--------|------|
 | `RigBaker` | Merges parts and records clips into a `BakedModel` (below). |
-| `BakedModel` | `geometry`, `bones` (the texture), `clips`, `influences` (1 or 2 bones per vertex), `flat`, `bounds` and `height` (first recorded frame), `lods` (index count per level, full first), `levels`, `packed()`, `dispose()`. |
+| `BakedModel` | `geometry`, `bones` (the texture), `clips`, `influences` (1 or 2 bones per vertex), `flat`, `bounds` and `height` (first recorded frame), `lods` (index count per level, full first), `levels`, `packed()`, `dispose()`. `poseRadius` gives a cached bounding radius for an animated pose. |
 | `Puppet` | A posable clone of a rigged scene with its `AnimationClip`s, for recording glTF clips: `pose(layers)` resets every node and applies clips sampled at given times, optionally only on nodes whose names match (`only` / `except`), so upper and lower body can come from different clips. |
 | `UnitBatch` | One instanced mesh of a model at one level (below). |
+| [`unitInFrustum`](src/poseBounds.ts) | Tests whether a posed instance may intersect a frustum. |
 | `UnitLodBatches` | One `UnitBatch` per level of a model: `group` (add it to the scene), `batches` (full detail first), `at(level)` (truncated toward zero and clamped to the model’s levels, with NaN treated as 0), `begin()`, `end()`, `dispose()`. The material factory is called once per level. |
 | `UnitDraw` | What `add()` takes: `x`, `y`, `z`, `yaw`, `row`; optional `prevRow`, `blend` (default 0), `scale` (1), `tint` (white; any `{ r, g, b }` in linear space, such as a `THREE.Color`), `custom` (four numbers, default zeros). Reuse one object. |
 | `Clip`, `clipRow(clip, phase)`, `loopPhase(clip, seconds)` | A clip's `start` row, step count `n` and `seconds`; the row at a phase (clamped to [0, 1], so one-shot clips hold their end); the phase of a looping clip after some seconds. |
@@ -118,6 +119,7 @@ A model whose vertex normals all equal their face normals and that has one bone 
 |--------|------|
 | `mesh` | The mesh to add to a scene. The game handles culling and picking. Raycasts skip the mesh because only the shader places its instances. Instances are in the mesh's space. |
 | `begin()`, `add(draw)`, `end()` | Rewrite the instances every frame. `add` returns the instance index; `end` uploads the used part and hides the mesh when empty. |
+| `addIfVisible` | Submits an instance with optional pose-based frustum culling. |
 | `count`, `capacity`, `level` | Instances this frame; current capacity; the level drawn (clamped to the model's). |
 | `dispose()` | Frees the batch, its shadow materials and the material it was given. The model is freed separately with `model.dispose()`, after its last batch. |
 

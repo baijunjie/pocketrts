@@ -3,5 +3,6 @@ export { UnitBatch, type UnitBatchOptions, type UnitDraw, UnitLodBatches } from 
 export { type Clip, ClipTransitions, clipRow, loopPhase } from './clip.js';
 export { lodLevel, screenHeight } from './lod.js';
 export { type PackedGeometry, packGeometry } from './pack.js';
+export { unitInFrustum } from './poseBounds.js';
 export { type PoseLayer, Puppet } from './puppet.js';
 export { UNIT_VERTEX_PARS, patchUnitMaterial } from './shader.js';

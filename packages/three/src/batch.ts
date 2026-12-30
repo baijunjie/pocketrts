@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import type { BakedModel } from './bake.js';
+import { unitInFrustum } from './poseBounds.js';
 import { patchUnitMaterial, unitShadowMaterials } from './shader.js';
 
 /** One unit to draw. Reuse one object for every add() call rather than allocating per unit. */
@@ -142,6 +143,15 @@ export class UnitBatch {
   /** Starts a frame: forgets the previous frame's instances. */
   begin(): void {
     this.count = 0;
+  }
+
+  /**
+   * Like add(), skipping units wholly outside a normalized frustum in mesh space (returns undefined).
+   * Omit the frustum to submit unconditionally, e.g. for custom deformation or offscreen shadows.
+   */
+  addIfVisible(draw: UnitDraw, frustum?: THREE.Frustum): number | undefined {
+    if (frustum && !unitInFrustum(this.model, draw, frustum)) return undefined;
+    return this.add(draw);
   }
 
   /** Adds one unit; returns its instance index. */

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Clip } from './clip.js';
 import { type PackedGeometry, packGeometry } from './pack.js';
+import { PoseBounds } from './poseBounds.js';
 
 /**
  * Optional per-vertex level-of-detail attribute (1 component) on source geometries: the coarsest level that still
@@ -41,6 +42,7 @@ export interface PartOptions {
 
 /** The baked result: one geometry, its bone texture and clips. Shared by any number of batches. */
 export class BakedModel {
+  private poseBounds?: PoseBounds;
   private packedCache: PackedGeometry | null | undefined;
 
   /**
@@ -81,8 +83,22 @@ export class BakedModel {
     return this.packedCache;
   }
 
+  /**
+   * Radius around the model origin in model units, cached by frame. Covers linear interpolation
+   * within a fractional texture row. Returns Infinity for two-bone models or unavailable rows.
+   */
+  poseRadius(row: number): number {
+    // Match the instance buffer before choosing the two endpoints of the shader's linear segment.
+    row = Math.fround(row);
+    if (this.influences !== 1 || !(row >= 0 && row <= this.bones.image.height - 1)) return Infinity;
+    const bounds = this.poseBounds ??= new PoseBounds(this);
+    const lo = Math.floor(row), radius = bounds.frame(lo);
+    return row === lo ? radius : Math.max(radius, bounds.frame(lo + 1));
+  }
+
   /** Frees the bone texture and palette. Dispose every batch drawing this model first. */
   dispose(): void {
+    this.poseBounds = undefined;
     this.bones.dispose();
     this.packedCache?.palette.dispose();
   }

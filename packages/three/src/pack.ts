@@ -22,7 +22,7 @@ export interface PackedGeometry {
   palette: THREE.DataTexture;
 }
 
-const Q = 65535;
+export const QUANT_MAX = 65535;
 const SLOTS = 256;
 
 /**
@@ -37,7 +37,7 @@ export function packGeometry(g: THREE.BufferGeometry): PackedGeometry | null {
   const box = new THREE.Box3().setFromBufferAttribute(pos as THREE.BufferAttribute);
   const offset = box.min.clone();
   const size = box.getSize(new THREE.Vector3());
-  const scale = new THREE.Vector3(size.x / Q, size.y / Q, size.z / Q);
+  const scale = new THREE.Vector3(size.x / QUANT_MAX, size.y / QUANT_MAX, size.z / QUANT_MAX);
   const colors = new Map<string, number>();
   const pal: number[] = [];
   const data = new Uint16Array(n * 4);
