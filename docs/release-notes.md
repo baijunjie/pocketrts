@@ -1,5 +1,16 @@
 # Package release notes
 
+## December 2026 rejoining a moving column
+
+`@pocketrts/grid` 0.22.3 fixes premature departures from a column. This changes march trajectories and checksums.
+With `MoveOrder.assembly` omitted, a member that gives way or takes a detour can keep following its moving place even when the gap grows.
+At the `stuck` timeout a member beyond `detach` walks on alone only if it has failed to gain on its place
+and its net displacement is at most its radius. Explicit assembly orders keep their existing behaviour.
+
+No order changes are required. Include `Motion.work.lagX` and `lagY` when saving motion state by hand.
+Use the same version on all peers, replay recordings with their original version and re-test movement
+after upgrading.
+
 ## December 2026 column layout performance
 
 `@pocketrts/grid` 0.22.2 skips detailed look-ahead where the entire rank fits throughout

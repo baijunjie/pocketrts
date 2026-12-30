@@ -14,7 +14,8 @@ This section covers both `@pocketrts/determinism` and `@pocketrts/grid`.
 - **Within one version**, every computed value is deterministic and bit-identical on every peer and engine: `dmath` results, `RNG` sequences, noise values, checksum digests, encoded bytes, flow-field directions, paths, formations, march trajectories and the rest. This is what lockstep relies on.
 - **Between versions**, results may change. A release that fixes or improves an algorithm makes the new behaviour the default at once; no option or parameter brings back the results of an earlier version.
 - **Every peer of a match runs the same version** of the packages, because peers on different versions diverge. A recording replays only with the version that produced it.
-- **A release that changes results** is a new minor version before 1.0, and its release notes describe how behaviour changed, so a game knows to re-test after updating.
+- **Before 1.0**, changes to the public API or intended behaviour require a minor release. A fix that restores intended behaviour ships as a patch even if results change. Other changes, including refactors and optimizations, require a minor release if they may change results and a patch otherwise.
+- **Release notes** describe actual or possible result changes, including those in patches, so games know what to re-test after upgrading.
 
 ## Deterministic math (dmath)
 

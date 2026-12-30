@@ -112,6 +112,77 @@ describe('an order far away', () => {
     expect(meanX(1)).toBeGreaterThan(meanX(2));
   });
 
+  it('keeps a moving file after it yields sideways and slows with the column at a bridge', () => {
+    const blocked: number[][] = [];
+    for (let x = 26; x <= 31; x++) for (let y = 1; y < N - 1; y++) {
+      if (y !== 30) blocked.push([x, y]);
+    }
+    const moves = motionRules(1, { detach: 2 * CELL, stuck: 1 });
+    const w = world([8, 0, 4], 10, 30, blocked, undefined, moves), { mo, all, ground } = w;
+    const speed = ground.speedAt.bind(ground);
+    ground.speedAt = c => speed(c) * (c % N >= 24 && c % N <= 31 ? 0.4 : 1);
+    const g = orderMove(mo, all, { x: mid(50), y: mid(30), hold: true })!.march!;
+    w.run(120);
+    const i = 0, row = mo.row[i], col = mo.col[i];
+    const gap = () => {
+      marchSlot(g, row, col);
+      return Math.hypot(mo.x[i] - MARCH_SLOT.x, mo.y[i] - MARCH_SLOT.y);
+    };
+    expect(gap()).toBeLessThan(mo.radius[i]);
+
+    // The game's traffic pass diverts a fast member around a slower one.
+    // It keeps moving forward but cannot close the sideways gap yet.
+    let x = mo.x[i], y = mo.y[i];
+    w.run(120, () => {
+      x += g.speed * DT;
+      y += CELL * DT;
+      mo.x[i] = x;
+      mo.y[i] = y;
+    });
+    expect(gap()).toBeGreaterThan(moves.detach);
+    expect(mo.marchOf[i]).toBe(g.id);
+    w.run(120);
+    expect(gap()).toBeLessThan(mo.radius[i]);
+    expect(mo.marchOf[i]).toBe(g.id);
+
+    // During the crossing it must stay with its own rank, even though
+    // it could walk three times as fast as the slow members.
+    let crossing = 0, lead = 0, detached = false;
+    w.run(2400, () => {
+      if (g.x >= mid(26) && g.x <= mid(31)) {
+        crossing++;
+        if (mo.marchOf[i] !== g.id) detached = true;
+        marchSlot(g, row, col);
+        lead = Math.max(lead, mo.x[i] - MARCH_SLOT.x);
+      }
+    });
+    expect(crossing * DT).toBeGreaterThan(5 * CELL / CLASSES[2].speed);
+    expect(detached).toBe(false);
+    expect(lead).toBeLessThan(CELL);
+    expect(states(w)).toEqual(all.map(() => MOVE_HOME));
+    for (const j of all) expect(offSpot(w, j)).toBe(0);
+  });
+
+  it('releases a pinned member of a proximity column to find its own way', () => {
+    const w = world([8, 0, 4], 10, 30), { mo, all } = w;
+    const g = orderMove(mo, all, { x: mid(50), y: mid(30) })!.march!;
+    w.run(120);
+    expect(mo.marchOf[0]).toBe(g.id);
+    const x = mo.x[0], y = mo.y[0];
+    while (mo.marchOf[0] === g.id && w.tick < 600) {
+      w.run(1);
+      mo.x[0] = x;
+      // Small alternating pushes cannot free it.
+      mo.y[0] = y + (w.tick % 2 ? 1 : -1);
+    }
+    expect(g.x - x).toBeGreaterThan(mo.moves.detach);
+    expect(mo.marchOf[0]).toBe(-1);
+    expect(mo.state[0]).toBe(MOVE_WALK);
+    w.run(900);
+    expect(mo.state[0]).toBe(MOVE_HOME);
+    expect(offSpot(w, 0)).toBe(0);
+  });
+
   it.each([false, true])('takes a detour to a hidden spot once clear of the last narrowing (gate: %s)', gate => {
     // One rear file has a spot across a solid block. With a gate the rear is still
     // queuing when the front arrives. Without one the column is folded by its width limit.

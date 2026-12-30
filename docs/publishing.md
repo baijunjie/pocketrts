@@ -40,7 +40,12 @@ pnpm publish:packages             # publish
 
 ## New versions
 
-1. Raise `version` in the `package.json` of each package that changed, by semver. Before 1.0, a new minor version is needed for a change to a package's interface or intended behaviour, a change to the wire protocol of `@pocketrts/net/protocol`, or a change that alters or may alter deterministic results; a bug fix, which brings the code back to the behaviour it was meant to have (even when its docs are corrected with it), is a patch version unless it also does one of those. Rebuild and release `@pocketrts/grid` when changing the deterministic algorithms it bundles. Installed grid copies keep their bundled algorithms until upgraded.
+1. Raise `version` in the `package.json` of each package that changed. Before 1.0, apply these rules in order.
+   - Use a minor version for changes to the public API, intended behaviour or the wire protocol of `@pocketrts/net/protocol`.
+   - Use a patch version for a bug fix that restores intended behaviour, even if it changes deterministic results or corrects the documentation. A fix may need extra internal working state.
+   - For other changes, including refactors and optimizations, use a minor version if deterministic results may change and a patch version otherwise.
+
+   Rebuild and release `@pocketrts/grid` when changing the deterministic algorithms it bundles. Installed grid copies keep their bundled algorithms until upgraded.
 2. Commit, then follow the steps above for the packages that changed.
-3. A change in `@pocketrts/determinism` or `@pocketrts/grid` that changes results (any bit of `dmath`, `RNG`, a checksum, a flow field, …) ships as the new default, with no option that brings the old results back: games update to get the improvement. Every peer of a match must run the same version. The release notes say that results changed and describe how behaviour differs, so games know to re-test after updating.
+3. For every release of `@pocketrts/determinism` or `@pocketrts/grid`, including patches, describe any actual or possible result changes in the release notes so games know what to re-test. The new results become the default immediately, with no option to restore earlier results. Every peer in a match must run the same version. Replay recordings with the version that produced them.
 4. A change to `@pocketrts/net/protocol` also concerns the signaling service: deploy `apps/signal` with the same protocol (see its README) before games ship clients that rely on it.

@@ -59,8 +59,9 @@ export interface MotionRules {
    */
   push: number;
   /**
-   * On a default order, a member farther than this from its place without gaining on it for `stuck` seconds
-   * leaves the column and walks on alone. Explicit assembly orders keep the member. Defaults 256 and 2.
+   * On a default order a member farther than `detach` from its place walks on alone if, over `stuck` seconds,
+   * it neither gains on its place nor moves beyond its own radius. Explicit assembly orders keep the member.
+   * Defaults 256 world units and 2 seconds.
    */
   detach: number;
   stuck: number;
@@ -261,7 +262,7 @@ export interface Motion {
     sections: ReturnType<typeof sections>;
     buckets: BucketGrid;
     reach: number;
-    best: Float32Array; since: Int32Array; lagRef: Float32Array; lagSince: Int32Array; stalled: Uint8Array;
+    best: Float32Array; since: Int32Array; lagX: Float32Array; lagY: Float32Array; lagRef: Float32Array; lagSince: Int32Array; stalled: Uint8Array;
     /** Per march: the group it was made for, and whether a member of it is still coming to its place while it gathers. */
     owner: number[]; waited: number[];
     /** At most one pending fallback search per column. */
@@ -321,7 +322,7 @@ export function createMotion(options: MotionOptions): Motion {
       // Buckets two cells across: a unit's neighbours are within its radius and the largest one's
       buckets: new BucketGrid(Math.ceil(gr.w / 2), Math.ceil(gr.h / 2), gr.cellSize * 2, N),
       reach: 0,
-      best: f(), since: new Int32Array(N), lagRef: f(), lagSince: new Int32Array(N), stalled: new Uint8Array(N), owner: [], waited: [], assemblySearch: [], regroup: [], resume: [], rejoin: new Uint8Array(N), passage: [], passages: [], local: [], rallyX: [], rallyY: [], rallyOffset: [],
+      best: f(), since: new Int32Array(N), lagX: f(), lagY: f(), lagRef: f(), lagSince: new Int32Array(N), stalled: new Uint8Array(N), owner: [], waited: [], assemblySearch: [], regroup: [], resume: [], rejoin: new Uint8Array(N), passage: [], passages: [], local: [], rallyX: [], rallyY: [], rallyOffset: [],
       wayX: f(), wayY: f(), wayAt: new Int32Array(N), hasWay: new Uint8Array(N), walkTop: new Float32Array(N).fill(Infinity),
       fromX: f(), fromY: f(), wantX: f(), wantY: f(), pushX: f(), pushY: f(), easeX: f(), easeY: f(), filePush: new Uint8Array(N),
       firm: new Uint8Array(N), path: new Int32Array(4096),
@@ -368,7 +369,7 @@ function freshSlot(mo: Motion, i: number): void {
   mo.row[i] = mo.col[i] = 0;
   mo.lat[i] = mo.fwd[i] = 0;
   mo.steered[i] = mo.inRank[i] = 0;
-  w.best[i] = w.since[i] = w.lagRef[i] = w.lagSince[i] = w.stalled[i] = 0;
+  w.best[i] = w.since[i] = w.lagX[i] = w.lagY[i] = w.lagRef[i] = w.lagSince[i] = w.stalled[i] = 0;
   w.wayX[i] = w.wayY[i] = w.wayAt[i] = w.hasWay[i] = 0;
   w.walkTop[i] = Infinity;
   w.fromX[i] = w.fromY[i] = w.wantX[i] = w.wantY[i] = w.pushX[i] = w.pushY[i] = w.easeX[i] = w.easeY[i] = w.filePush[i] = 0;
@@ -549,22 +550,21 @@ function marchStep(mo: Motion, gr: MarchGround, i: number): void {
       return;
     }
     if (!G.together) {
-      // Left behind for good: further from its place than `detach` and no nearer to it for `stuck` seconds. It walks
-      // on to its spot alone
+      // A member can be moving alongside its file or around an obstacle without gaining on its moving place.
+      // Compare actual positions over the same interval so pushes that cancel out do not count as progress.
       const d = dmath.hypot(SLOT.x - x, SLOT.y - y);
-      if (d < w.lagRef[i] - mo.moves.scale) {
-        w.lagRef[i] = d;
-        w.lagSince[i] = w.tick;
-        w.stalled[i] = 0;
-      } else if ((w.tick - w.lagSince[i]) * w.dt > mo.moves.stuck) {
-        if (d > mo.moves.detach) {
+      const gaining = d < w.lagRef[i] - mo.moves.scale;
+      if (gaining || (w.tick - w.lagSince[i]) * w.dt > mo.moves.stuck) {
+        if (!gaining && d > mo.moves.detach && dmath.hypot(x - w.lagX[i], y - w.lagY[i]) <= mo.radius[i]) {
           walk(mo, i);
           walkStep(mo, gr, i);
           return;
         }
+        w.lagX[i] = x;
+        w.lagY[i] = y;
         w.lagRef[i] = d;
         w.lagSince[i] = w.tick;
-        w.stalled[i] = 1;
+        w.stalled[i] = gaining ? 0 : 1;
       }
       // A column that gathers stands for as long as a member is still coming to its place: off it by more than its
       // radius, and nearer to it than `stuck` seconds ago
