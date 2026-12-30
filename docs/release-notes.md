@@ -1,5 +1,11 @@
 # Package release notes
 
+## December 2026 flow field search performance
+
+`@pocketrts/grid` 0.21.2 reuses distances while removing the shortest route from the heap and checks each
+straight neighbour together with the next diagonal neighbour. Both `finish` and `maintain` keep the same
+visit order, direction choices, heap pop budget and snapshot format.
+
 ## December 2026 flow field and column march performance
 
 `@pocketrts/grid` 0.21.1 skips `canStep` and `canStepDiag` when a route cannot improve a cell's distance.

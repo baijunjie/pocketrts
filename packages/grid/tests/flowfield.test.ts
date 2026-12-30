@@ -60,6 +60,29 @@ describe('FlowFields', () => {
     }
   });
 
+  it('keeps the first route when equal neighbours compete after a heap pop', () => {
+    const g = plain(7), goal = g.cell(3, 3);
+    const east = g.cell(4, 3), south = g.cell(3, 4), west = g.cell(2, 3);
+    const sw = g.cell(2, 4), nw = g.cell(2, 2), beyond = g.cell(2, 1);
+    g.cost.fill(0);
+    for (const c of [goal, east, south, west, sw, nw, beyond]) g.cost[c] = 10;
+    // The goal admits only the northwest diagonal. South and west offer equal routes from southwest.
+    const layer: FlowLayer = { cost: g.cost, canStep: () => true, canStepDiag: (a, b) => a === nw && b === goal };
+    const ff = new FlowFields(7, 7, [layer], { budget: 1 });
+    const f = ff.get(0, 0, 0, seed(goal));
+    ff.maintain(1);
+    ff.maintain(2); // East leaves south and west tied below the more expensive tail.
+    expect(f.dirs[sw]).toBe(DIR_NONE);
+    ff.maintain(3);
+    expect(walk(ff, f.dirs, sw)).toEqual([sw, south, goal]);
+    ff.maintain(4);
+    expect(f.dirs[beyond]).toBe(DIR_NONE);
+    ff.maintain(5);
+    expect(walk(ff, f.dirs, beyond)).toEqual([beyond, nw, goal]);
+    ff.finish(f);
+    expect(walk(ff, f.dirs, sw)).toEqual([sw, south, goal]);
+  });
+
   it('every cell reached leads to the goal along open, allowed steps, and the route length is the shortest', () => {
     const n = 24;
     const g = plain(n, rockyCells(n));

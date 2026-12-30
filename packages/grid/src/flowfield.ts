@@ -105,6 +105,21 @@ function copyField(f: FlowField): FlowField {
   return { ...f, seeds: f.seeds.slice(), dirs: f.dirs.slice() };
 }
 
+function push(job: Job, i: number, cell: number, distance: number, direction: number): void {
+  job.dist[cell] = distance;
+  job.dirs[cell] = direction;
+  const hd = job.hd, hc = job.hc;
+  while (i > 0) {
+    const p = (i - 1) >> 1, parent = hd[p];
+    if (parent <= distance) break;
+    hd[i] = parent;
+    hc[i] = hc[p];
+    i = p;
+  }
+  hd[i] = distance;
+  hc[i] = cell;
+}
+
 export class FlowFields {
   /** Number of cells. */
   readonly n: number;
@@ -268,57 +283,53 @@ export class FlowFields {
   /** Advance one search by at most `budget` heap pops; returns the budget left. */
   private step(job: Job, budget: number): number {
     const layer = this.layers[job.field.layer], cost = layer.cost;
-    const dist = job.dist, dirs = job.dirs;
-    const off = this.off;
+    const dist = job.dist, off = this.off;
     let hd = job.hd, hc = job.hc, hs = job.hs;
     while (hs > 0 && budget-- > 0) {
       const d = hd[0], c = hc[0];
       hs--;
       if (hs > 0) {
-        const ld = hd[hs], lc = hc[hs];
+        const ld = hd[hs], lc = hc[hs], half = hs >>> 1;
         let i = 0;
-        for (;;) {
-          let l = 2 * i + 1;
-          if (l >= hs) break;
-          if (l + 1 < hs && hd[l + 1] < hd[l]) l++;
-          if (hd[l] >= ld) break;
-          hd[i] = hd[l];
-          hc[i] = hc[l];
-          i = l;
+        while (i < half) {
+          let child = 2 * i + 1;
+          // A missing right child reads the popped tail at hd[hs]. Its distance ld can never move up.
+          let best = hd[child];
+          const right = hd[child + 1];
+          if (right < best) {
+            child++;
+            best = right;
+          }
+          if (best >= ld) break;
+          hd[i] = best;
+          hc[i] = hc[child];
+          i = child;
         }
         hd[i] = ld;
         hc[i] = lc;
       }
       if (d > dist[c]) continue;
-      // Cost of entering c; a goal cell always costs 10
+      // Reserve space for all eight neighbours before pushing any of them.
+      if (hs + 8 > hd.length) {
+        const capacity = Math.max(hd.length * 2, hs + 8);
+        const nhd = new Uint32Array(capacity), nhc = new Int32Array(capacity);
+        nhd.set(hd);
+        nhc.set(hc);
+        hd = job.hd = nhd;
+        hc = job.hc = nhc;
+      }
+      // A goal always costs 10 to enter.
       const cc = d === 0 ? 10 : cost[c];
-      const cd = (cc * 1.4142) | 0;
-      for (let dir = 0; dir < 8; dir++) {
-        const nc = c + off[dir];
-        if (cost[nc] === 0) continue;
-        const nd = d + (dir & 1 ? cd : cc);
-        // Ties keep the first direction. Only a shorter route needs the step rule, from nc towards the goal.
-        if (nd < dist[nc]) {
-          if (dir & 1 ? !layer.canStepDiag(nc, c) : !layer.canStep(nc, c)) continue;
-          dist[nc] = nd;
-          dirs[nc] = (dir + 4) & 7;
-          if (hs >= hd.length) {
-            const nhd = new Uint32Array(hd.length * 2), nhc = new Int32Array(hc.length * 2);
-            nhd.set(hd);
-            nhc.set(hc);
-            hd = job.hd = nhd;
-            hc = job.hc = nhc;
-          }
-          let i = hs++;
-          while (i > 0) {
-            const p = (i - 1) >> 1;
-            if (hd[p] <= nd) break;
-            hd[i] = hd[p];
-            hc[i] = hc[p];
-            i = p;
-          }
-          hd[i] = nd;
-          hc[i] = nc;
+      const straight = d + cc, diagonal = d + ((cc * 1.4142) | 0);
+      // Keep clockwise order within each pair. Ties keep the first direction found.
+      for (let dir = 0; dir < 8; dir += 2) {
+        const a = c + off[dir];
+        if (straight < dist[a] && cost[a] !== 0 && layer.canStep(a, c)) {
+          push(job, hs++, a, straight, (dir + 4) & 7);
+        }
+        const b = c + off[dir + 1];
+        if (diagonal < dist[b] && cost[b] !== 0 && layer.canStepDiag(b, c)) {
+          push(job, hs++, b, diagonal, (dir + 5) & 7);
         }
       }
     }
