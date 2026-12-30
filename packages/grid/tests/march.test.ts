@@ -722,6 +722,34 @@ describe('a column with something in its way that it can pass on both sides', ()
     return { north, south, inside, step, least: least / 12, back, divided, game };
   };
 
+  it('keeps the exact place trajectories across a split, an open stretch and a narrow passage', () => {
+    const walls: number[][] = [];
+    for (let y = 1; y < N - 1; y++) {
+      if (![26, 27, 31, 32].includes(y)) walls.push([21, y]);
+      if (y < 28 || y > 30) for (let x = 35; x <= 41; x++) walls.push([x, y]);
+    }
+    const game = new Game(plain(N, walls), 76, mid(8), mid(29), 1, { trailStep: 9.5 });
+    const g = game.order(mid(53), mid(29), false, { aspect: 5 });
+    const members = onPlaces(g, game.f, game.count), hash = new Hasher();
+    let split = false, joined = false;
+    for (let tick = 1; tick <= 900 && !g.arrived; tick++) {
+      game.ground.tick = tick;
+      game.ff.maintain(tick);
+      updateMarches(game.marches, () => game.gr, members, game.M, DT, tick);
+      split ||= g.split === true;
+      joined ||= split && !g.split && g.x < mid(35);
+      hash.typed(g.mX, game.count);
+      hash.typed(g.mY, game.count);
+      hash.typed(g.mB, game.count);
+      hash.num(g.squeeze);
+    }
+    expect(joined).toBe(true);
+    expect(g.arrived).toBe(true);
+    // The full scan at every line head gives this trajectory. Even a single
+    // skipped narrowing can change the squeeze before a place reaches it.
+    expect(hash.digest()).toBe(2566095777);
+  });
+
   it('looks past the ordinary sampling window when a wide front folds into a bend', () => {
     const walls = [];
     for (let y = 1; y < 48; y++) walls.push([28, y], [40, y]);

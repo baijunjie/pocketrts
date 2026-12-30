@@ -90,6 +90,17 @@ function hp(g: March, k: number): number {
   return ((g.head + k) % g.cap) * HOLES;
 }
 
+/** Both endpoints of every interpolated section must be clear throughout the interval. */
+export function unparted(g: March, M: MarchRules, from: number, to: number): boolean {
+  const first = Math.max(0, Math.floor((from - g.rec) / M.trailStep));
+  const end = Math.max(0, Math.floor((to - g.rec) / M.trailStep));
+  // Beyond the ring leave the index conversion and extrapolation to partsAt.
+  if (end >= g.cap - 1) return false;
+  const last = end + 1;
+  for (let k = first; k <= last; k++) if (g.holes[hp(g, k) + H_PART]) return false;
+  return true;
+}
+
 /**
  * Result of `partsAt`: the obstacles the ranks part round at a point of the trail, from the left: how many, and per
  * obstacle the stretch across the trail nobody's middle may stand in less its own radius (`a` to `b`, offsets from
@@ -117,16 +128,22 @@ export function partsAt(g: March, M: MarchRules, b: number): void {
   if (k >= g.cap - 1) return;
   const o = hp(g, k) + H_PART, o2 = hp(g, k + 1) + H_PART, n = h[o], n2 = h[o2];
   if (!n && !n2) return;
-  const f = q - k, w1 = h[hp(g, k) + H_WIDE], w2 = h[hp(g, k + 1) + H_WIDE];
+  const f = q - k, w1 = h[o + (H_WIDE - H_PART)], w2 = h[o2 + (H_WIDE - H_PART)];
   PARTS.wide = w1 + (w2 - w1) * f;
-  let c = 0;
+  // A match closes the search in both directions. Mark every matching entry
+  // on the next section, including repeated IDs, even for a vanishing gap.
+  let c = 0, matched = 0;
   for (let i = 0; i < n; i++) {
     const e = o + 1 + H_E * i;
     let a = h[e], to = h[e + 1], m = h[e + 2], ahead = h[e + 5];
-    let j = 0;
-    while (j < n2 && h[o2 + 1 + H_E * j + 3] !== h[e + 3]) j++;
-    if (j < n2) {
-      const e2 = o2 + 1 + H_E * j;
+    let e2 = 0;
+    for (let j = 0; j < n2; j++) {
+      const next = o2 + 1 + H_E * j;
+      if (h[next + 3] !== h[e + 3]) continue;
+      if (!e2) e2 = next;
+      matched |= 1 << j;
+    }
+    if (e2) {
       a += (h[e2] - a) * f;
       to += (h[e2 + 1] - to) * f;
       m += (h[e2 + 2] - m) * f;
@@ -143,10 +160,8 @@ export function partsAt(g: March, M: MarchRules, b: number): void {
     PARTS.far[c++] = h[e + 4];
   }
   for (let j = 0; j < n2; j++) {
+    if (matched & (1 << j)) continue;
     const e2 = o2 + 1 + H_E * j;
-    let i = 0;
-    while (i < n && h[o + 1 + H_E * i + 3] !== h[e2 + 3]) i++;
-    if (i < n) continue;
     const m = h[e2 + 2], a = m + (h[e2] - m) * f, to = m + (h[e2 + 1] - m) * f;
     if (to - a <= 1e-9) continue;
     PARTS.a[c] = a;
@@ -157,6 +172,7 @@ export function partsAt(g: March, M: MarchRules, b: number): void {
   }
   // From the left
   for (let i = 1; i < c; i++) {
+    if (PARTS.a[i - 1] <= PARTS.a[i]) continue;
     const a = PARTS.a[i], to = PARTS.b[i], m = PARTS.m[i], far = PARTS.far[i], ahead = PARTS.ahead[i];
     let j = i - 1;
     for (; j >= 0 && PARTS.a[j] > a; j--) {
@@ -186,19 +202,30 @@ function pt(g: March, k: number): number {
  * in full after two wall thicknesses. A rank that can pass in two
  * half-rows keeps the usual stagger, as it does at a split or a short gap.
  */
-export function passage(g: March, M: MarchRules, b: number): number {
+export function passage(g: March, M: MarchRules, b: number, clear: { first: number; last: number }): number {
   const q = (b - g.rec) / M.trailStep, n = g.width / (2 * M.trailStep);
   const wall = Math.max(1, M.chokeMin / M.trailStep);
   const limit = g.width * Math.min(0.5, M.narrow);
-  let run = 0, longest = 0;
-  for (let k = Math.max(0, Math.ceil(q - n)); k <= q + n && k < g.cap; k++) {
+  // Successive places usually look at overlapping stretches. Remember only
+  // sections proven clear in this layout. Weights in a passage depend on q.
+  const first = Math.max(0, Math.ceil(q - n)), last = Math.min(g.cap - 1, Math.floor(q + n));
+  let run = 0, longest = 0, start = first;
+  for (let k = first; k <= last; k++) {
+    if (k >= clear.first && k <= clear.last) {
+      k = clear.last;
+      run = 0;
+      continue;
+    }
     const o = pt(g, k);
     if (g.trail[o + T_RL] + g.trail[o + T_RR] < limit && !g.holes[hp(g, k) + H_PART]) {
+      start = k + 1;
       run += Math.min(1, n - Math.abs(k - q));
       if (run >= 2 * wall) return 1;
       if (run > longest) longest = run;
     } else run = 0;
   }
+  clear.first = start;
+  clear.last = last;
   return Math.max(0, longest / wall - 1);
 }
 

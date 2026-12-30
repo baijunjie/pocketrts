@@ -7,7 +7,7 @@
 import { smooth } from '@pocketrts/determinism';
 import type { March, MarchRules } from './marchTypes.js';
 import { blockRank, edge, frontReach, groups, lineOver, rankBehind, zip } from './marchFlow.js';
-import { PARTS, PRESS_ALL, PRESS_MOST, TP, fileAlignment, parallelSpan, partsAt, passage, trailAt } from './marchTrail.js';
+import { PARTS, PRESS_ALL, PRESS_MOST, TP, fileAlignment, parallelSpan, partsAt, passage, trailAt, unparted } from './marchTrail.js';
 
 /**
  * The fractional numbers the layout passes between its functions. They are fields of one object, not module-level
@@ -166,6 +166,11 @@ function fit(room: number, tilt: number, tight: number, sp: number, K: number): 
  * A place thus never moves back or forward abruptly, and nothing is given up where the way keeps its width.
  */
 function seat(g: March, M: MarchRules, rad: number, d: number, tight: number, sp: number, at: number, u: number, base: number, K: number, room: number, tilt: number, behind: number): void {
+  if (K === 1) {
+    NUM.TAU = at;
+    NUM.LEN = 1;
+    return;
+  }
   const own = fit(room, tilt, tight, sp, K), pitchOwn = NUM.PITCH;
   let tau = at, len = 1;
   for (let j = 1; j < BEHIND; j++) {
@@ -187,27 +192,30 @@ function seat(g: March, M: MarchRules, rad: number, d: number, tight: number, sp
       if (head !== scanned) {
         // Use the same cross-section for obstacles and room even when the wings look farther
         // ahead than the table. The head on the next level can be earlier than the last one.
-        const first = FLOWS[head] + behind - (Math.ceil(reach / NUM.WAY_STEP) - 1) * NUM.WAY_STEP;
+        const start = FLOWS[head] + behind;
+        const first = start - (Math.ceil(reach / NUM.WAY_STEP) - 1) * NUM.WAY_STEP;
         extendWay(g, first);
         scanned = head;
         scans = 0;
-        for (let far = 0; far < reach; far += NUM.WAY_STEP) {
-          way(g, M, FLOWS[head] + behind - far, rad);
-          if (scans === SCAN_K.length) {
-            const grow = (t: Float64Array<ArrayBuffer>): Float64Array<ArrayBuffer> => {
-              const to = new Float64Array(scans * 2);
-              to.set(t);
-              return to;
-            };
-            SCAN_K = grow(SCAN_K);
-            SCAN_PITCH = grow(SCAN_PITCH);
+        if (!clearAhead(g, M, start - reach, start, rad, tight, K)) {
+          for (let far = 0; far < reach; far += NUM.WAY_STEP) {
+            way(g, M, start - far, rad);
+            if (scans === SCAN_K.length) {
+              const grow = (t: Float64Array<ArrayBuffer>): Float64Array<ArrayBuffer> => {
+                const to = new Float64Array(scans * 2);
+                to.set(t);
+                return to;
+              };
+              SCAN_K = grow(SCAN_K);
+              SCAN_PITCH = grow(SCAN_PITCH);
+            }
+            SCAN_K[scans] = fit(NUM.WAY_ROOM, NUM.WAY_TILT, tight, sp, K);
+            SCAN_PITCH[scans++] = NUM.PITCH;
           }
-          SCAN_K[scans] = fit(NUM.WAY_ROOM, NUM.WAY_TILT, tight, sp, K);
-          SCAN_PITCH[scans++] = NUM.PITCH;
         }
       }
       let s = 0;
-      for (let far = 0; far < reach; far += NUM.WAY_STEP, s++) {
+      for (let far = 0; s < scans; far += NUM.WAY_STEP, s++) {
         const k = SCAN_K[s];
         if (k >= m) continue;
         const need = drop(k, lo, m, SCAN_PITCH[s]) * (1 - far / reach);
@@ -604,6 +612,7 @@ function staggerStep(g: March, M: MarchRules, from: number, rad: number, K: numb
 
 /** Lay the column out with the front rank `lead` behind the probe: into the march with `real`, else only how far behind the probe and how far across the trail each place stands, into `AHEAD_B` and `AHEAD_T`. */
 function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): void {
+  const clear = { first: 0, last: -1 };
   const { mB, mT, mX, mY, mHx, mHy, mCx, mCy, mHalf, mVx, mVy, mLat, order, flowAt, flowFile } = g;
   const per = dt > 0 && g.laid ? 1 / dt : 0;
   const alignment = fileAlignment(g);
@@ -624,6 +633,8 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
   const slack = M.trailStep / 8, walked = per > 0 ? g.odo - g.laidOdo + slack * 1e-9 : Infinity;
   const grow = real ? walked : Infinity, shift = lead - g.lead;
   // (its points on the trail's own, and halfway between: the widths run straight from one point of the trail to the next)
+  WAY_G = g;
+  WAY_M = M;
   NUM.WAY_STEP = M.trailStep / 2;
   // (from a little ahead of the front rank: the lines look ahead)
   // (winding up, the front rank stands and only the ranks behind come up: the points stay where they are, for the
@@ -784,7 +795,7 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
       }
       // A last, unpaired file forces another full stagger if the ordinary gap leaves
       // it just short of fitting. Close the gap through a sustained passage first.
-      const packed = uneven && room < (K - 1) * tight ? alignment * passage(g, M, flow + back) : 0;
+      const packed = uneven && room < (K - 1) * tight ? alignment * passage(g, M, flow + back, clear) : 0;
       // Use some of the open-ground gap for the stagger. Keep lateral
       // room to steer on the outside of the bend.
       const pitchIn = sp - (sp - diameter) * Math.max(packed, bend / 2);
@@ -856,7 +867,7 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
         open = NUM.FAR;
       }
       let eased = false;
-      if (w <= 0) {
+      if (w <= 0 && canEase(K)) {
         NUM.E_L = L;
         NUM.E_R = R;
         NUM.E_EL = TP.EL - rad;
@@ -1192,6 +1203,26 @@ function extendWay(g: March, first: number): void {
   }
 }
 
+/**
+ * If the whole row fits at the tight pitch, tilt has no effect and no level drops back.
+ * Check both extremes of each interpolated side, using the same subtraction
+ * and addition as the interpolation even at its far end. On an undivided
+ * section easing can only widen the span between the two sides.
+ */
+function clearAhead(g: March, M: MarchRules, from: number, to: number, rad: number, tight: number, K: number): boolean {
+  const first = Math.max(0, Math.floor((from - NUM.WAY_BASE) / NUM.WAY_STEP));
+  const last = Math.max(0, Math.floor((to - NUM.WAY_BASE) / NUM.WAY_STEP));
+  if (last + 4 > WAY_HAVE) wayFill(last + 4);
+  if (!(tight > 0) || !unparted(g, M, from, to)) return false;
+  for (let j = first; j <= last; j++) {
+    const l = WAY_L[j], r = WAY_R[j];
+    const left = Math.min(l, l + (WAY_L[j + 1] - l)) - rad;
+    const right = Math.min(r, r + (WAY_R[j + 1] - r)) - rad;
+    if (!((left + right) / tight + 1 >= K)) return false;
+  }
+  return true;
+}
+
 /** How much the way narrows or widens per unit of trail about point j, on the side where that is more. */
 function wayTilt(j: number): void {
   const a = j > 0 ? j - 1 : 0, b = j + 1;
@@ -1208,27 +1239,24 @@ function wayTilt(j: number): void {
  */
 function way(g: March, M: MarchRules, b: number, rad: number): void {
   const f = (b - NUM.WAY_BASE) / NUM.WAY_STEP, j = f > 0 ? Math.floor(f) : 0, u = f > 0 ? f - j : 0;
-  WAY_G = g;
-  WAY_M = M;
-  wayFill(j + 4);
+  if (j + 4 > WAY_HAVE) wayFill(j + 4);
   const l = WAY_L[j] + (WAY_L[j + 1] - WAY_L[j]) * u - rad, r = WAY_R[j] + (WAY_R[j + 1] - WAY_R[j]) * u - rad;
-  // (a side with less than no room, where the trail runs nearer the edge than a place may stand, takes from the other)
-  NUM.WAY_ROOM = (l > 0 ? l : 0) + (r > 0 ? r : 0);
   partsAt(g, M, b);
-  if (PARTS.n > 0 && WAY_WHOLE) {
-    // (less what the way is wider there for the ranks standing apart)
-    NUM.WAY_ROOM = NUM.WAY_ROOM > PARTS.wide ? NUM.WAY_ROOM - PARTS.wide : 0;
-  } else if (PARTS.n > 0) {
+  if (PARTS.n > 0 && !WAY_WHOLE) {
     NUM.P_LO = -l;
     NUM.P_HI = r;
     NUM.P_SP = NUM.BLOCK_SP;
     NUM.P_RAD = rad;
     parts(BLOCK_K);
     NUM.WAY_ROOM = NUM.P_WHOLE > 0 ? NUM.P_WHOLE : 0;
+  } else {
+    const room = (l > 0 ? l : 0) + (r > 0 ? r : 0);
+    // A deploying rank cannot use the extra width reserved for separate streams.
+    NUM.WAY_ROOM = PARTS.n === 0 ? room : room > PARTS.wide ? room - PARTS.wide : 0;
   }
   WAY_EASED = false;
   // (an end of a row meeting something for a short stretch takes no room from the row: only that end gives way, `ease`)
-  if (PRESS_ON && !WAY_WHOLE) {
+  if (PRESS_ON && !WAY_WHOLE && canEase(BLOCK_K)) {
     const el = WAY_EL[j] + (WAY_EL[j + 1] - WAY_EL[j]) * u - rad, er = WAY_ER[j] + (WAY_ER[j + 1] - WAY_ER[j]) * u - rad;
     NUM.E_L = l;
     NUM.E_R = r;
@@ -1296,6 +1324,14 @@ function least(tight: number, d: number): number {
   return tight > deep ? Math.sqrt(tight * tight - deep * deep) : tight / 2;
 }
 
+/** Among split sections only a lone obstacle outside the open frontage can make one end give way. */
+function canEase(K: number): boolean {
+  if (K < 2 || PARTS.n > 1) return false;
+  if (!PARTS.n) return true;
+  const half = ((K - 1) * NUM.BLOCK_SP) / 2;
+  return !(PARTS.m[0] > -half && PARTS.m[0] < half);
+}
+
 /**
  * Whether a row of K files a spacing `sp` apart keeps its files where an end of it meets something for a short
  * stretch, and only the files at that end give way. `L` and `R` are the room for its centres left and right of the
@@ -1316,18 +1352,12 @@ function least(tight: number, d: number): number {
  * `NUM.E_OPEN`.
  */
 function ease(K: number, split: boolean): boolean {
-  if (K < 2) return false;
   const L = NUM.E_L, R = NUM.E_R, EL = NUM.E_EL, ER = NUM.E_ER, sp = NUM.E_SP, open = NUM.E_OPEN;
   let lo = -L, hi = R;
   if (split) {
     // (all its files in one part: no file passes an obstacle on its far side)
     const part = singlePart(K, K);
     if (part < 0) return false;
-    // (one obstacle by itself, and none of the row's files would pass on its far side in the open either: its
-    // parting offset lies beyond the row's end. One that parts the row's files is passed in parts, whichever side its
-    // files happen to stand on now; and between several, a row is in a narrow place, a gate in a wall)
-    const half = ((K - 1) * sp) / 2;
-    if (PARTS.n !== 1 || (PARTS.m[0] > -half && PARTS.m[0] < half)) return false;
     lo = PART_LO[part];
     hi = PART_HI[part];
   }
@@ -1382,6 +1412,7 @@ function peak(g: March, M: MarchRules, b: number, rad: number, K: number, sp: nu
     const l = WAY_L[j] + (WAY_L[j + 1] - WAY_L[j]) * u - rad, r = WAY_R[j] + (WAY_R[j + 1] - WAY_R[j]) * u - rad;
     const el = WAY_EL[j] + (WAY_EL[j + 1] - WAY_EL[j]) * u - rad, er = WAY_ER[j] + (WAY_ER[j + 1] - WAY_ER[j]) * u - rad;
     partsAt(g, M, at);
+    if (!canEase(K)) continue;
     const split = PARTS.n > 0;
     if (split) {
       NUM.P_LO = -l;

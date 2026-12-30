@@ -1,5 +1,12 @@
 # Package release notes
 
+## December 2026 column layout performance
+
+`@pocketrts/grid` 0.22.2 skips detailed look-ahead where the entire rank fits throughout
+an undivided stretch. It reuses clear sections when checking for narrow passages and
+matches obstacles across adjacent trail points in one pass. March results, probe timing,
+the public API and the save format are unchanged.
+
 ## December 2026 column march performance
 
 `@pocketrts/grid` 0.22.1 reuses obstacle classifications within each probe walk and stops checking
