@@ -7,7 +7,7 @@
 export class BucketGrid {
   /** Run starts per cell, plus the total at the end (`gw * gh + 1` entries). */
   readonly start: Int32Array;
-  /** Scratch space for `build` (per-cell counts); its contents afterwards are unspecified. */
+  /** Scratch space for `build`; its contents afterwards are unspecified. */
   readonly count: Int32Array;
   /** Entity indices grouped by cell. */
   readonly items: Int32Array;
@@ -28,32 +28,66 @@ export class BucketGrid {
 
   /** The cell holding world position (x, y). */
   cellAt(x: number, y: number): number {
-    return ((y / this.cellSize) | 0) * this.gw + ((x / this.cellSize) | 0);
+    // A coordinate just inside the far edge can divide to exactly the grid dimension.
+    const col = (x / this.cellSize) | 0, row = (y / this.cellSize) | 0;
+    return (row < this.gh ? row : this.gh - 1) * this.gw + (col < this.gw ? col : this.gw - 1);
   }
 
   /** Re-sort entities 0 … n − 1 at (`x[i]`, `y[i]`), skipping those whose `alive[i]` is 0. */
   build(n: number, x: ArrayLike<number>, y: ArrayLike<number>, alive: ArrayLike<number>): void {
-    const cs = this.start, cur = this.count, gw = this.gw, size = this.cellSize;
+    const cs = this.start, scratch = this.count, items = this.items;
     this.invalidateGroups();
     this.#extent = this.#move = Infinity;
-    cur.fill(0);
+    cs.fill(0);
+    const cells = scratch.length, size = this.cellSize, gw = this.gw, gh = this.gh;
+    // On sparse grids a native fill across empty cells costs less than a prefix sum in JS.
+    // Reserve the bitmap for fewer than two slots per 32 cells. With more scattered
+    // entries, repeated short fills can cost more than the linear scan on a JIT.
+    const words = n * 16 < cells ? Math.ceil(cells / 32) : 0;
+    scratch.fill(0, 0, words);
     for (let i = 0; i < n; i++) {
       if (!alive[i]) continue;
-      cur[((y[i] / size) | 0) * gw + ((x[i] / size) | 0)]++;
+      // Keep the hot loop free of per-slot calls, including the far-edge correction.
+      let col = (x[i] / size) | 0, row = (y[i] / size) | 0;
+      if (col === gw) col--;
+      if (row === gh) row--;
+      const c = row * gw + col;
+      cs[c]++;
+      if (words) scratch[c >>> 5] |= 1 << (31 - (c & 31));
+      // The sparse path always has room after the bitmap. Denser builds can have
+      // more slots than cells, so only cache the prefix that fits.
+      if (i < cells) scratch[words + i] = c;
     }
+
     let acc = 0;
-    const cells = cur.length;
-    for (let c = 0; c < cells; c++) {
-      cs[c] = acc;
-      acc += cur[c];
-      cur[c] = 0;
+    if (words) {
+      let first = 0;
+      for (let w = 0; w < words; w++) {
+        let bits = scratch[w];
+        while (bits) {
+          const bit = Math.clz32(bits), c = w * 32 + bit;
+          bits ^= 1 << (31 - bit);
+          if (first < c) cs.fill(acc, first, c);
+          acc += cs[c];
+          cs[c] = acc;
+          first = c + 1;
+        }
+      }
+      cs.fill(acc, first);
+    } else {
+      for (let c = 0; c < cells; c++) {
+        acc += cs[c];
+        cs[c] = acc;
+      }
+      cs[cells] = acc;
     }
-    if (acc > this.items.length) throw new RangeError('Live entity count exceeds BucketGrid capacity');
-    cs[cells] = acc;
-    for (let i = 0; i < n; i++) {
+    if (acc > items.length) throw new RangeError('Live entity count exceeds BucketGrid capacity');
+
+    // Scatter backwards so the exclusive ends become run starts and equal cells stay in slot order.
+    for (let i = n - 1; i >= 0; i--) {
       if (!alive[i]) continue;
-      const c = ((y[i] / size) | 0) * gw + ((x[i] / size) | 0);
-      this.items[cs[c] + cur[c]++] = i;
+      const c = i < cells ? scratch[words + i] : this.cellAt(x[i], y[i]);
+      items[--cs[c]] = i;
     }
   }
 
@@ -63,10 +97,10 @@ export class BucketGrid {
    */
   indexGroups(groupOf: (i: number) => number): void {
     this.invalidateGroups();
-    const ends = this.#ends ??= new Int32Array(this.items.length);
+    const items = this.items, ends = this.#ends ??= new Int32Array(items.length);
     let next = NaN, end = this.start[this.count.length];
     for (let k = end - 1; k >= 0; k--) {
-      const key = groupOf(this.items[k]);
+      const key = groupOf(items[k]);
       if (key !== next) end = k + 1;
       ends[k] = end;
       next = key;
@@ -94,10 +128,15 @@ export class BucketGrid {
    * displacement from the indexed position, including any earlier moves in this build.
    */
   includeExtent(radius: number, dx: number, dy: number): void {
-    const move = Math.max(Math.abs(dx), Math.abs(dy));
-    this.#move = move >= 0 ? Math.max(move, this.#move) : Infinity;
-    const extent = radius + move;
-    this.#extent = radius >= 0 && extent >= 0 ? Math.max(this.#extent, extent) : Infinity;
+    if (dx !== dx || dy !== dy) {
+      this.#move = this.#extent = Infinity;
+      return;
+    }
+    const x = dx < 0 ? -dx : dx, y = dy < 0 ? -dy : dy;
+    const move = x > y ? x : y;
+    if (move > this.#move) this.#move = move;
+    const extent = radius >= 0 ? radius + move : Infinity;
+    if (extent > this.#extent) this.#extent = extent;
   }
 
   /** Largest absolute displacement along either axis since build, in world units. Infinity until resetExtent. */
@@ -120,14 +159,22 @@ export class BucketGrid {
    */
   forEachNear(x: number, y: number, range: number, visit: (i: number) => boolean | void): boolean {
     const gw = this.gw, gh = this.gh, size = this.cellSize, cs = this.start, items = this.items;
-    const gx0 = Math.max(0, Math.floor((x - range) / size)), gx1 = Math.min(gw - 1, Math.floor((x + range) / size));
-    const gy0 = Math.max(0, Math.floor((y - range) / size)), gy1 = Math.min(gh - 1, Math.floor((y + range) / size));
+    const gx0 = firstCell(x - range, size, gw), gx1 = Math.min(gw - 1, Math.floor((x + range) / size));
+    const gy0 = firstCell(y - range, size, gh), gy1 = Math.min(gh - 1, Math.floor((y + range) / size));
     for (let gy = gy0; gy <= gy1; gy++) {
       const row = gy * gw;
       for (let k = cs[row + gx0], k1 = cs[row + gx1 + 1]; k < k1; k++) if (visit(items[k])) return true;
     }
     return false;
   }
+}
+
+// Keep an in-grid lower edge in the last cell even if division rounds up. A square
+// entirely beyond the grid still starts past the last cell.
+function firstCell(edge: number, size: number, count: number): number {
+  if (edge <= 0) return 0;
+  const cell = Math.floor(edge / size);
+  return cell === count && edge < count * size ? count - 1 : cell;
 }
 
 // Allow for rounding when adding radii and displacement in a different order from the exact test.
@@ -153,18 +200,14 @@ export class BucketRows {
   reset(x: number, y: number, range = Infinity): void {
     this.x = x;
     this.y = y;
-    this.row = 0;
-    this.last = this.grid.gh - 1;
-    this.narrow(range >= 0 ? range : Infinity);
-  }
-
-  private narrow(range: number): void {
-    const { cellSize, gw } = this.grid;
+    const { cellSize, gw, gh } = this.grid;
+    if (!(range >= 0)) range = Infinity;
     this.range = range;
-    this.left = Math.max(0, Math.floor((this.x - range) / cellSize));
-    this.right = Math.min(gw - 1, Math.floor((this.x + range) / cellSize));
-    this.row = Math.max(this.row, Math.floor((this.y - range) / cellSize));
-    this.last = Math.min(this.last, Math.floor((this.y + range) / cellSize));
+    const right = (x + range) / cellSize, bottom = (y + range) / cellSize;
+    this.left = firstCell(x - range, cellSize, gw);
+    this.right = right < gw ? Math.floor(right) + 1 : gw;
+    this.row = firstCell(y - range, cellSize, gh);
+    this.last = bottom < gh ? Math.floor(bottom) : gh - 1;
   }
 
   /**
@@ -174,22 +217,35 @@ export class BucketRows {
    * Pass the item offset after a skipped run as `from` (default 0) to skip its tail across rows.
    */
   next(bound?: number, from = 0): boolean {
-    if (bound !== undefined && bound >= 0 && bound < this.range) {
+    let row = this.row, last = this.last;
+    if (row > last) return false;
+    const { start, gw, gh, cellSize } = this.grid;
+    if (bound !== undefined && bound < this.range && bound >= 0) {
       const range = bound * ROUND_UP;
-      if (range < this.range) this.narrow(range);
+      if (range < this.range) {
+        this.range = range;
+        const right = (this.x + range) / cellSize, bottom = (this.y + range) / cellSize;
+        this.left = firstCell(this.x - range, cellSize, gw);
+        if (right < this.right) this.right = Math.floor(right) + 1;
+        const top = firstCell(this.y - range, cellSize, gh);
+        if (top > row) row = top;
+        if (bottom < last) this.last = last = Math.floor(bottom);
+      }
     }
-    const { start, gw } = this.grid;
-    while (this.row <= this.last) {
-      const base = this.row++ * gw;
-      const end = start[base + this.right + 1];
+    const left = this.left, right = this.right;
+    while (row <= last) {
+      const base = row++ * gw;
+      const end = start[base + right];
       if (end <= from) continue;
-      const first = base + this.left, begin = start[first];
+      const first = base + left, begin = start[first];
       if (begin >= end) continue;
+      this.row = row;
       this.firstCell = first;
       this.start = begin < from ? from : begin;
       this.end = end;
       return true;
     }
+    this.row = row;
     return false;
   }
 }

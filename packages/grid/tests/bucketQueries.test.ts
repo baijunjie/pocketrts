@@ -113,6 +113,55 @@ describe('bucket bounds', () => {
     expect(query()).toEqual([0, 1, 2]);
   });
 
+  it('falls back to unbounded searches for invalid motion or radii until reset', () => {
+    const g = new BucketGrid(1, 1, 10, 1);
+    g.build(1, [5], [5], [1]);
+    for (const value of [NaN, Infinity, -Infinity]) {
+      g.resetExtent(1);
+      g.includeExtent(1, -3, value);
+      g.includeExtent(1, 0, 0);
+      expect(g.maxDisplacement).toBe(Infinity);
+      expect(g.contactRange(2)).toBe(Infinity);
+    }
+    for (const radius of [NaN, -1, Infinity]) {
+      g.resetExtent(1);
+      g.includeExtent(radius, -2, -5);
+      expect(g.maxDisplacement).toBe(5);
+      expect(g.contactRange(2)).toBe(Infinity);
+    }
+  });
+
+  it('keeps a far edge rounded up by division in the final cell on both axes', () => {
+    // 1.7 is below 17 * 0.1, but 1.7 / 0.1 rounds to 17.
+    for (const [width, height] of [[32, 17], [1, 17], [17, 32], [17, 1]]) {
+      const g = new BucketGrid(width, height, 0.1, 3), rows = new BucketRows(g);
+      const x = width === 17 ? 1.7 : 0, y = height === 17 ? 1.7 : 0;
+      g.build(3, [0, x, 0], [0, y, 0], [1, 1, 1]);
+      expect(g.cellAt(x, y)).toBe(width === 17 ? 16 : 16 * width);
+      expect(g.start[width * height]).toBe(3);
+      expect(collect(g, 0, 0, 0)).toEqual([0, 2]);
+      expect(collect(g, x, y, 0)).toEqual([1]);
+      rows.reset(x, y, 0);
+      expect(scan(g, rows, [], -1)).toEqual([1]);
+      rows.reset(x, y);
+      expect(scan(g, rows, [], -1, 0)).toEqual([1]);
+    }
+  });
+
+  it('clips both axes without revisiting rows or widening after a looser bound', () => {
+    const g = new BucketGrid(7, 7, 10, 49), rows = new BucketRows(g);
+    const cells = Array.from({ length: 49 }, (_, i) => i);
+    g.build(49, cells.map(i => i % 7 * 10), cells.map(i => Math.floor(i / 7) * 10), cells.map(() => 1));
+    rows.reset(35, 35, 2 ** 40);
+    const segments = [];
+    for (const bound of [undefined, 15, 5, Infinity, 1, 100]) {
+      if (rows.next(bound)) segments.push([rows.firstCell, rows.start, rows.end]);
+    }
+    expect(segments).toEqual([[0, 0, 7], [8, 8, 13], [16, 16, 19], [23, 23, 26]]);
+    rows.reset(35, 35, NaN);
+    expect(scan(g, rows, [], -1)).toEqual(cells);
+  });
+
   it('allows rounding in a tangency calculation that would omit the next cell', () => {
     const g = new BucketGrid(2, 1, 1, 1);
     g.build(1, [1], [0], [1]);

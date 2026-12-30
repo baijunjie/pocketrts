@@ -1,5 +1,17 @@
 # Package release notes
 
+## December 2026 bucket performance
+
+`@pocketrts/grid` 0.23.1 skips empty spans when rebuilding sparse grids and reduces
+the work of narrowing rows and tracking motion on engines without a JIT. The API,
+cell and slot order, group rules and contact bounds are unchanged from 0.23.0.
+
+A position just inside the right or bottom edge now stays in the last cell when
+division by the cell size rounds up to the grid dimension. Simulations using such
+positions can find previously missed neighbours and produce different results.
+The save format is unchanged. Keep all peers on one version and use the original
+version for replays.
+
 ## December 2026 bucket queries
 
 `@pocketrts/grid` 0.23.0 adds optional group indexing, contact bounds for moving bodies

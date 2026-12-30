@@ -140,7 +140,7 @@ For movement rules with one-way or diagonal steps, see `docs/product/algorithms-
 
 ## Bucket grid
 
-`BucketGrid(gw, gh, cellSize, capacity)` groups entities by cell for neighbour queries. Positions, radii, displacement and search ranges are in world units.
+`BucketGrid(gw, gh, cellSize, capacity)` groups entities by cell for neighbour queries. Positions, radii, displacement and search ranges are in world units. If dividing an in-grid coordinate by `cellSize` rounds up to `gw` or `gh`, indexing and queries use the last column or row on that axis.
 
 - `build(n, x, y, alive)` indexes slots 0 to n − 1 at (`x[i]`, `y[i]`), skipping those whose `alive[i]` is 0. Positions must lie inside the grid (0 ≤ x < `gw` × `cellSize`, likewise for y). The slot count can exceed `capacity`. `build` throws `RangeError` if the live count exceeds `capacity`. Rebuild before querying after a failed build or slot reuse.
 - `cellAt(x, y)` gives the cell holding a world position. Cell `c` holds entity indices in increasing order at offsets `[start[c], start[c + 1])` in `items`. For a row starting at cell `row`, columns x0 through x1 occupy `[start[row + x0], start[row + x1 + 1])`. The last entry of `start` at `gw × gh` gives the live count. The contents of `count` after a build are unspecified.
