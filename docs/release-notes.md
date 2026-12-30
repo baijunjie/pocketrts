@@ -1,5 +1,13 @@
 # Package release notes
 
+## December 2026 column march performance
+
+`@pocketrts/grid` 0.22.1 reuses obstacle classifications within each probe walk and stops checking
+clearance once both sides are obstructed. At passage exits and when choosing a waypoint, it checks
+side clearance from the furthest visible candidate back. Treat `MarchGround.solid` and `lineBlocked`
+as queries. Their call order and count can change. The route and formation rules, public API and
+save format are unchanged.
+
 ## December 2026 on-demand flow directions
 
 `@pocketrts/grid` 0.22.0 adds `FlowFields.finishOnDemand(field)` and `flowDirection(field, cell)`.

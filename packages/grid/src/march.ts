@@ -17,7 +17,7 @@ import { flowDirection, type FlowField } from './flowfield.js';
 import type { Formation } from './formation.js';
 import { flowOrder, marchDepth, rankBehind, runBehind, slowRun } from './marchFlow.js';
 import { layout } from './marchLayout.js';
-import { BESIDE, besideWalk, forgetMarch, passageWidth, porousWalk } from './marchChoke.js';
+import { BESIDE, besideWalk, endPorousWalk, forgetMarch, passageWidth, porousWalk } from './marchChoke.js';
 import { HOLES, TP, TRAIL, TRAIL_MAX, addPoint, approachRange, cutAhead, fileAlignment, layTrail, nearCell, parallelSpan, routeCut, trailAt, usable, widthAt, wings } from './marchTrail.js';
 import {
   MEMBER_ENGAGED, MEMBER_FREE, MEMBER_OPPOSED, MEMBER_OUT, type March, type MarchGround, type MarchMembers, type MarchRules,
@@ -770,6 +770,36 @@ function wayAt(g: March, M: MarchRules): number {
   return Math.min(g.turnWidth ?? g.width, widthAt(g, M, 0, true));
 }
 
+// Visible waypoints in route order. Side clearance matters only at a passage exit or when choosing the final aim.
+const LOOK_X: number[] = [], LOOK_Y: number[] = [], LOOK_PASSAGE: boolean[] = [];
+
+/**
+ * Test the newest visible waypoints first. A wide one supersedes every earlier choice. Without one,
+ * keep a previous wide choice or take the furthest waypoint. A point too close to define a sideways
+ * offset always takes precedence over earlier points, but does not erase a previous width preference.
+ */
+function chooseAim(gr: MarchGround, x: number, y: number, side: number, start: number, count: number, wide: boolean): boolean {
+  let pick = -1;
+  if (side > 0) {
+    for (let i = count - 1; i >= start; i--) {
+      const px = LOOK_X[i], py = LOOK_Y[i], l = dmath.hypot(px - x, py - y);
+      if (l > 1e-6) {
+        const sx = -(py - y) / l * side, sy = (px - x) / l * side;
+        if (gr.lineBlocked(x + sx, y + sy, px + sx, py + sy) || gr.lineBlocked(x - sx, y - sy, px - sx, py - sy)) continue;
+        wide = true;
+      }
+      if (pick < 0) pick = i;
+      if (wide) break;
+    }
+  }
+  if (pick < 0 && wide) return true;
+  if (!wide) pick = count - 1;
+  AIM.x = LOOK_X[pick];
+  AIM.y = LOOK_Y[pick];
+  AIM.n = pick + 1;
+  return wide;
+}
+
 /**
  * Count cells along the flow field from under the probe and take the furthest one a straight walk reaches (no
  * further than the look-ahead distance), into `AIM`. A flow field has eight directions; walked as it is, the route
@@ -783,7 +813,7 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
   const look = lookDist(g, M);
   const max = lookCells(look, T);
   const side = (laid ? wayAt(g, M) : g.turnWidth ?? g.width) / 4;
-  let c = cell, ok = false, wide = false;
+  let c = cell, ok = false, count = 0;
   // A real passage can overlap a blocked cell with no flow direction. Rejoin the field through a visible
   // neighbour; its centre remains the aim if the following bend hides every point further down the route.
   if (flowDirection(f, c) === DIR_NONE && gr.probeBlocked && gr.blocked(c) && gr.probeBlocked(x, y, x, y) === false) {
@@ -796,7 +826,7 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
       ok = true;
     }
   }
-  let inPassage = false;
+  let passage = false, wide = false, checked = 0;
   for (let k = 0; k < max; k++) {
     const dir = flowDirection(f, c);
     if (dir > 7) {
@@ -804,7 +834,7 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
         AIM.x = g.destX;
         AIM.y = g.destY;
         AIM.n = Infinity;
-        ok = true;
+        return true;
       }
       break;
     }
@@ -824,29 +854,26 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
           py = my;
           centered = true;
         }
-      } else if (inPassage) {
+      } else if (passage) {
         // Keep the exit as the waypoint until it is within one cell. Looking past it draws a straight
         // corridor towards whichever corner happens to reveal the next cell outside.
-        break;
+        wide = chooseAim(gr, x, y, side, checked, count, wide);
+        checked = count;
+        if (LOOK_PASSAGE[AIM.n - 1]) return true;
+        passage = false;
       }
     }
     if ((px - x) ** 2 + (py - y) ** 2 > look * look) break;
-    if (gr.lineBlocked(x, y, px, py)) break;
-    if (side > 0) {
-      const l = dmath.hypot(px - x, py - y);
-      if (l > 1e-6) {
-        const sx = -(py - y) / l * side, sy = (px - x) / l * side;
-        if (!gr.lineBlocked(x + sx, y + sy, px + sx, py + sy) && !gr.lineBlocked(x - sx, y - sy, px - sx, py - sy)) wide = true;
-        else if (wide) continue;
-      }
-    }
-    AIM.x = px;
-    AIM.y = py;
-    AIM.n = k + 1;
-    inPassage = centered && (px - x) ** 2 + (py - y) ** 2 > T * T;
-    ok = true;
+    if (!centered && gr.lineBlocked(x, y, px, py)) break;
+    LOOK_X[k] = px;
+    LOOK_Y[k] = py;
+    LOOK_PASSAGE[k] = centered && (px - x) ** 2 + (py - y) ** 2 > T * T;
+    if (LOOK_PASSAGE[k]) passage = true;
+    count++;
   }
-  return ok;
+  if (!count) return ok;
+  if (checked < count) chooseAim(gr, x, y, side, checked, count, wide);
+  return true;
 }
 
 /** The route may stray this share of the column's width from the straight line the ranks face along. */
@@ -971,9 +998,13 @@ function probeStepBlocked(gr: MarchGround, g: March, cell: number, nc: number, n
  * searched, and in front of a barred cell.
  */
 function probeMove(gr: MarchGround, g: March, M: MarchRules, dist: number, wheelSpan = 0): void {
-  porousWalk();
   ADDED = false;
-  probeWalk(gr, g, M, dist, wheelSpan);
+  porousWalk(gr, g);
+  try {
+    probeWalk(gr, g, M, dist, wheelSpan);
+  } finally {
+    endPorousWalk();
+  }
   if (ADDED) usable(g, M);
 }
 

@@ -6,7 +6,8 @@ import {
   rerouteMarch, STEER, STEER_APART, STEER_IDLE, STEER_KEEP, STEER_LEAVE, STEER_PUSH, steerMember, updateMarches,
   type Formation, type FormationOptions, type FormationUnit, type March, type MarchGround, type MarchMembers, type MarchRules,
 } from '../src/index.js';
-import { BESIDE, CHOKE, END, besideWalk, chokeAt, endAt, onSolid, porousCell } from '../src/marchChoke.js';
+import { continuesAhead } from '../src/march.js';
+import { BESIDE, CHOKE, END, GAPS, besideWalk, chokeAt, endAt, endPorousWalk, gapsAt, onSolid, porousCell, porousWalk } from '../src/marchChoke.js';
 import { SLOT_AHEAD, marchSlotAhead } from '../src/marchFollow.js';
 import { addPoint, layTrail, PARTS, partsAt, TRAIL, usable, widthAt } from '../src/marchTrail.js';
 import { plain, rankSpan, rankSpeeds, type TestGrid } from './helpers.js';
@@ -225,6 +226,38 @@ describe('chokeAt', () => {
     const thin = oneSide.concat(oneSide.map(([x]) => [x, 31]));
     const d = at(plain(N, thin), mid(30), mid(29), 1, 0, 400);
     expect([d.L, d.R]).toEqual([1.5 * CELL - M.chokePad, 1.5 * CELL - M.chokePad]);
+  });
+
+  it('stops measuring through a rock as soon as its far side proves too narrow', () => {
+    const wall = Array.from({ length: N }, (_, x) => [x, 25]);
+    const grid = plain(N, [...wall, [30, 27], [31, 27]]);
+    const { gr } = new Game(grid, 40, mid(10), mid(29));
+    const g = march(6 * CELL);
+    g.destCell = grid.cell(50, 29);
+    g.field = gr.field(g.destCell);
+    gr.finish(g.field);
+    const left = () => {
+      chokeAt(gr, g, M, mid(30), mid(29), 1, 0);
+      return CHOKE.L;
+    };
+    const near = 1.5 * CELL - M.chokePad, far = 3.5 * CELL - M.chokePad;
+    porousWalk(gr, g);
+    try {
+      expect(left()).toBeCloseTo(far, 9);
+      // The same obstacle, met at its other cell. The one-cell gap cannot carry a block.
+      gapsAt(gr, g, M, mid(31), mid(29), 0, -1, 1, 0, g.width);
+      expect(GAPS.n).toBe(1);
+      expect(GAPS.id[0]).toBe(grid.cell(30, 27));
+      expect(GAPS.free[0]).toBe(0);
+      expect(left()).toBe(near);
+      g.field = null;
+      expect(left()).toBeCloseTo(far, 9);
+    } finally {
+      endPorousWalk();
+    }
+    // A wall extension between walks need not change the march or its goal.
+    grid.setBlocked(31, 26, true);
+    expect(left()).toBe(near);
   });
 
   it('a long thin wall blocks its wing like a thick one, and a short stretch of wall is porous ground', () => {
@@ -1261,6 +1294,26 @@ describe('a column rounding the end of a wall', () => {
     expect(scan(-1)).toBeGreaterThan(0);
   });
 
+  it('stops checking clearance when two isolated posts flank the walk', () => {
+    const grid = plain(N, [[10, 28], [10, 32]]);
+    const { gr } = new Game(grid, 40, mid(10), mid(30));
+    const g = { width: 6 * CELL, phx: 1, phy: 0 } as March;
+    const solid = gr.solid.bind(gr);
+    let farthest = 0;
+    gr.solid = c => {
+      farthest = Math.max(farthest, c % N);
+      return solid(c);
+    };
+    const walk = () => besideWalk(gr, g, mid(10), mid(30), 1, 0, 30 * CELL, 3 * CELL);
+    walk();
+    expect(BESIDE.both).toBe(true);
+    expect(farthest).toBeLessThan(20); // No need to sample even the first third of the route.
+    grid.setBlocked(10, 32, false);
+    walk();
+    expect(BESIDE.both).toBe(false);
+    expect(farthest).toBeGreaterThanOrEqual(40);
+  });
+
   it('checks a long wall in one pass as the walk draws clear of it', () => {
     const n = 320, grid = plain(n, Array.from({ length: n }, (_, i) => [29, i]));
     const fields = new FlowFields(n, n, [grid]);
@@ -1269,17 +1322,22 @@ describe('a column rounding the end of a wall', () => {
     const g = game.order(mid(34), mid(48));
     const steps = 256, len = Math.hypot(1, steps);
     const walk = () => besideWalk(gr, g, mid(33), mid(20), 1 / len, steps / len, len * CELL, 4.5 * CELL);
-    walk(); // Warm the separate cache that classifies obstacles as solid or porous.
-    const solid = gr.solid.bind(gr);
-    let checks = 0;
-    gr.solid = c => {
-      checks++;
-      return solid(c);
-    };
-    walk();
-    expect(BESIDE.left + BESIDE.right).toBe(0);
-    // A strip nine cells wide, its end caps and a constant number of checks per wall cell.
-    expect(checks).toBeLessThan(steps * 20);
+    porousWalk(gr, g);
+    try {
+      walk(); // Warm the separate cache that classifies obstacles as solid or porous.
+      const solid = gr.solid.bind(gr);
+      let checks = 0;
+      gr.solid = c => {
+        checks++;
+        return solid(c);
+      };
+      walk();
+      expect(BESIDE.left + BESIDE.right).toBe(0);
+      // A strip nine cells wide, its end caps and a constant number of checks per wall cell.
+      expect(checks).toBeLessThan(steps * 20);
+    } finally {
+      endPorousWalk();
+    }
   });
 
   it('keeps half its width clear of the wall end: no rank moves over as it passes', () => {
@@ -1774,6 +1832,36 @@ describe('a column wider than its corridor round a bend', () => {
 });
 
 describe('rerouteMarch', () => {
+  it('looks past a passage midpoint at the probe when no waypoint has clearance on both sides', () => {
+    const game = new Game(plain(N), 80, mid(30), mid(30));
+    const g = game.order(mid(50), mid(30)), gr = game.gr;
+    const x = mid(30), y = mid(30), goal = mid(5);
+    g.x = x;
+    g.y = y;
+    // The first cell of the return route overlaps a passage centred on the front.
+    gr.crossSection = px => px === x - CELL ? { axisX: 1, axisY: 0, negative: CELL, positive: 3 * CELL } : undefined;
+    gr.lineBlocked = (_ax, ay, bx) => ay !== y || bx === goal;
+    expect(continuesAhead(gr, g, M, goal, y, gr.cellAt(goal, y))).toBe(false);
+  });
+
+  it('only checks the sides of the last visible waypoint on a clear approach', () => {
+    const game = new Game(plain(N), 40, mid(10), mid(30));
+    const g = game.order(mid(40), mid(30)), gr = game.gr;
+    const x = mid(10), y = mid(30), goal = mid(50);
+    g.x = x;
+    g.y = y;
+    let sides = 0, furthest = x;
+    gr.lineBlocked = (_ax, ay, bx) => {
+      if (bx === goal) return true;
+      if (ay !== y) sides++;
+      else furthest = Math.max(furthest, bx);
+      return false;
+    };
+    expect(continuesAhead(gr, g, M, goal, y, gr.cellAt(goal, y))).toBe(true);
+    expect(furthest - x).toBe(M.lookMin);
+    expect(sides).toBe(2); // One clear ray per side settles the choice for the full look-ahead.
+  });
+
   /** A column of two ranks of 40, marching east for ten seconds. */
   function marching(): { game: Game; g: March } {
     const game = new Game(plain(N), 80, mid(10), mid(30));

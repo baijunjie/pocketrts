@@ -114,10 +114,12 @@ export function porousCell(gr: MarchGround, g: March, cx: number, cy: number): b
     SEEN.fill(0);
     STAMP = 1;
   }
-  let x0 = cx, x1 = cx, y0 = cy, y1 = cy, head = 0, tail = 0, id = cy * gr.w + cx;
+  let x0 = cx, x1 = cx, y0 = cy, y1 = cy, head = 0, id = cy * gr.w + cx;
   SEEN[n * side + n] = STAMP;
-  QUEUE[tail++] = n * side + n;
-  while (head < tail) {
+  QUEUE[0] = n * side + n;
+  PORE_SIDE = side;
+  PORE_CELLS = 1;
+  while (head < PORE_CELLS) {
     const q = QUEUE[head++], qx = (q % side) - n, qy = ((q / side) | 0) - n;
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
@@ -135,15 +137,12 @@ export function porousCell(gr: MarchGround, g: March, cx: number, cy: number): b
         if (y > y1) y1 = y;
         if (x1 - x0 >= n || y1 - y0 >= n) return false;
         if (y * gr.w + x < id) id = y * gr.w + x;
-        QUEUE[tail++] = (wy + n) * side + wx + n;
+        QUEUE[PORE_CELLS++] = (wy + n) * side + wx + n;
       }
     }
   }
   // (one the column cannot pass on both sides bounds its way like anything larger)
-  if (tail > 1 && barred(g, id)) return false;
-  PORE_CELLS = tail;
-  PORE_SIDE = side;
-  return true;
+  return PORE_CELLS === 1 || !barred(g, id);
 }
 
 /** Per march: the obstacles narrower than the column that it still cannot pass on both sides (`bar`), by their lowest cell, for the goal and the flow field they were found with. */
@@ -166,7 +165,7 @@ function bar(g: March, id: number): void {
   if (!b || b.cell !== g.destCell || b.version !== version) BARRED.set(g, b = { cell: g.destCell, version, ids: new Set() });
   if (!b.ids.has(id)) {
     BAR_NEW.add(g);
-    BARS++;
+    if (PORE_G === g) nextPoreStamp();
   }
   b.ids.add(id);
 }
@@ -191,7 +190,7 @@ export function forgetMarch(g: March): void {
   BEYOND.delete(g);
 }
 
-/** Set by `porousCell` when it returns true: how many cells the obstacle has (they are the first of `QUEUE`), and the side of the window they are numbered in. */
+/** The connected cells in QUEUE (a partial set on early rejection) and the side of their search window. */
 let PORE_CELLS = 0, PORE_SIDE = 1;
 
 /** The most obstacles `gapsAt` tells of on one side. */
@@ -319,7 +318,7 @@ export function gapsAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: n
       break;
     }
     const cx = HIT_X, cy = HIT_Y;
-    if (!porousCell(gr, g, cx, cy)) {
+    if (!porousKnown(gr, g, cx, cy, true)) {
       GAPS.end = s + d;
       GAPS.wall = true;
       break;
@@ -398,7 +397,7 @@ function wallHit(gr: MarchGround, g: March, x: number, y: number, dx: number, dy
   for (let guard = 0; guard < 256; guard++) {
     const d = rayHit(gr, x + dx * s, y + dy * s, dx, dy, max - s);
     if (d < 0) return -1;
-    if (!porousCell(gr, g, HIT_X, HIT_Y)) return s + d;
+    if (!porousKnown(gr, g, HIT_X, HIT_Y)) return s + d;
     // On through the porous cell: from where the ray enters it to where it leaves it
     const px = x + dx * (s + d), py = y + dy * (s + d);
     const ex = dx > 0 ? ((HIT_X + 1) * T - px) / dx : dx < 0 ? (HIT_X * T - px) / dx : Infinity;
@@ -410,54 +409,66 @@ function wallHit(gr: MarchGround, g: March, x: number, y: number, dx: number, dy
 }
 
 /**
- * What `porousCell` answered per cell, for `besideWalk`, which looks at the same cells many times over as the probe
- * walks on: valid for one walk of the probe (`porousWalk`), and only while the march, its width, its goal, its flow
- * field and the obstacles barred for it (`bar`) stay as they were. The ground does not change while the probe walks.
+ * What the rays and clearance samples found per cell (wall, single cell or larger porous obstacle) as the probe
+ * walks on: valid for one walk of the probe (`porousWalk`).
  */
 let PORE_KNOWN = new Int32Array(0), PORE_WAS = new Uint8Array(0), PORE_STAMP = 0;
-let PORE_G: March | null = null, PORE_GR: MarchGround | null = null, PORE_FIELD: unknown = null;
-let PORE_WIDTH = -1, PORE_DEST = -1, PORE_VERSION = -1, PORE_BARS = -1;
-/** Raised by `bar` whenever an obstacle is barred: what `porousCell` answered before may no longer hold. */
-let BARS = 0;
-
+let PORE_G: March | null = null, PORE_GR: MarchGround | null = null;
+let PORE_VERSION = -1;
 /** Scratch for `besideWalk`: a stamp per map cell it has looked at in this call. */
 let WALK_SEEN = new Int32Array(0), WALK_STAMP = 0;
 
-/** A new walk of the probe: forget what `porousCell` answered (`porousKnown`). */
-export function porousWalk(): void {
-  PORE_G = null;
-}
-
-/** For `besideWalk`: what `porousKnown` remembers holds for march g on gr, or it is forgotten. */
-function porousFor(gr: MarchGround, g: March): void {
-  const f = g.field, version = f ? f.version : -1;
-  if (PORE_G === g && PORE_GR === gr && PORE_FIELD === f && PORE_WIDTH === g.width && PORE_DEST === g.destCell && PORE_VERSION === version && PORE_BARS === BARS) return;
+/** Width, goal and ground stay fixed during one probe walk. A new field version or bar changes which
+ * obstacles can be passed on both sides. Measurements outside the walk must read the ground afresh. */
+export function porousWalk(gr: MarchGround, g: March): void {
   PORE_G = g;
   PORE_GR = gr;
-  PORE_FIELD = f;
-  PORE_WIDTH = g.width;
-  PORE_DEST = g.destCell;
-  PORE_VERSION = version;
-  PORE_BARS = BARS;
-  const n = gr.w * gr.h;
-  if (PORE_KNOWN.length < n) {
-    PORE_KNOWN = new Int32Array(n);
-    PORE_WAS = new Uint8Array(n);
-    PORE_STAMP = 0;
-  }
+  PORE_VERSION = g.field?.version ?? -1;
+  nextPoreStamp();
+}
+
+export function endPorousWalk(): void {
+  PORE_G = null;
+  PORE_GR = null;
+}
+
+function nextPoreStamp(): void {
   if (++PORE_STAMP === 0x7fffffff) {
     PORE_KNOWN.fill(0);
     PORE_STAMP = 1;
   }
 }
 
-/** `porousCell` of the cell (cx, cy) on the map, remembered for the walk (see `porousFor`). */
-function porousKnown(gr: MarchGround, g: March, cx: number, cy: number): boolean {
+/** Only a gap measurement needs the actual cells of a multi-cell obstacle in QUEUE. */
+function porousKnown(gr: MarchGround, g: March, cx: number, cy: number, cells = false): boolean {
+  if (cx < 0 || cy < 0 || cx >= gr.w || cy >= gr.h) return false;
+  if (PORE_G !== g || PORE_GR !== gr) return porousCell(gr, g, cx, cy);
+  const size = gr.w * gr.h;
+  if (PORE_KNOWN.length < size) {
+    PORE_KNOWN = new Int32Array(size);
+    PORE_WAS = new Uint8Array(size);
+  }
+  const version = g.field?.version ?? -1;
+  if (version !== PORE_VERSION) {
+    PORE_VERSION = version;
+    nextPoreStamp();
+  }
   const c = cy * gr.w + cx;
-  if (PORE_KNOWN[c] === PORE_STAMP) return PORE_WAS[c] === 1;
+  if (PORE_KNOWN[c] === PORE_STAMP) {
+    const kind = PORE_WAS[c];
+    if (!kind) return false;
+    if (kind === 1) PORE_CELLS = 1;
+    else if (cells) return porousCell(gr, g, cx, cy);
+    return true;
+  }
   const was = porousCell(gr, g, cx, cy);
-  PORE_KNOWN[c] = PORE_STAMP;
-  PORE_WAS[c] = was ? 1 : 0;
+  // An early rejection already proves that every solid cell reached belongs to the same wall.
+  const n = (PORE_SIDE - 1) / 2, kind = was ? Math.min(2, PORE_CELLS) : 0;
+  for (let k = 0; k < PORE_CELLS; k++) {
+    const q = QUEUE[k], at = c + (q % PORE_SIDE) - n + (((q / PORE_SIDE) | 0) - n) * gr.w;
+    PORE_KNOWN[at] = PORE_STAMP;
+    PORE_WAS[at] = kind;
+  }
   return was;
 }
 
@@ -493,9 +504,9 @@ export const BESIDE = { right: 0, left: 0, both: false };
  * turn where it runs alongside the whole rank. Only continuous obstacles count: porous ground (`porousCell`)
  * lies under the column's lane. `BESIDE.both` is whether anything solid, porous or not, stands that near on both sides,
  * counting what the start has passed by less than `clear` as well (the jambs of a gate it has just come through).
+ * In that case the probe keeps its course and both turns are zero.
  */
 export function besideWalk(gr: MarchGround, g: March, x: number, y: number, dx: number, dy: number, len: number, clear: number): void {
-  porousFor(gr, g);
   const T = gr.cellSize, half = T / 2, n = Math.ceil(clear / half), mw = gr.w, mh = gr.h;
   // The back edge of the rank projected along each wall. A jamb still alongside part of the rank
   // counts as a corner until the whole rank is past it.
@@ -526,16 +537,22 @@ export function besideWalk(gr: MarchGround, g: March, x: number, y: number, dx: 
         const c = cy * mw + cx;
         if (WALK_SEEN[c] === WALK_STAMP) continue;
         WALK_SEEN[c] = WALK_STAMP;
+        if (!gr.solid(c)) continue;
       }
       // (the point of the cell nearest the walk's start)
       const qx = (x < cx * T ? cx * T : x > (cx + 1) * T ? (cx + 1) * T : x) - x, qy = (y < cy * T ? cy * T : y > (cy + 1) * T ? (cy + 1) * T : y) - y;
       const along = qx * dx + qy * dy, off = qx * dy - qy * dx, side = off < 0 ? -off : off;
-      if (along <= -clear || side >= clear || !solidCell(gr, cx, cy)) continue;
+      if (along <= -clear || side >= clear) continue;
       // (off > 0: the point lies to the left of the walk, y pointing down)
       if (off > 0) onLeft = true;
       else onRight = true;
-      if (along <= 0) continue;
-      if (cx >= 0 && cy >= 0 && cx < gr.w && cy < gr.h && porousKnown(gr, g, cx, cy)) continue;
+      // Even a porous cell on the second side rules out a turn.
+      if (onLeft && onRight) {
+        BESIDE.both = true;
+        BESIDE.left = BESIDE.right = 0;
+        return;
+      }
+      if (along <= 0 || porousKnown(gr, g, cx, cy)) continue;
       // Coming out of a bend the probe can already be walking away from the wall beside it. If the
       // waypoint gives the whole rank room, let it walk there: steering round each cell of the same face
       // as if it were another corner would turn the column back across its own heading.
@@ -551,7 +568,7 @@ export function besideWalk(gr: MarchGround, g: March, x: number, y: number, dx: 
   }
   BESIDE.right = right;
   BESIDE.left = left;
-  BESIDE.both = onLeft && onRight;
+  BESIDE.both = false;
 }
 
 /**
@@ -631,7 +648,7 @@ export function chokeAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: 
     // The end on the right of travel counts as positive
     const sg = -ux * ty + uy * tx >= 0 ? 1 : -1, dx = ux * sg, dy = uy * sg;
     const dr = wallAt(gr, g, M, x, y, dx, dy);
-    if (dr < 0) continue;
+    if (dr < 0 || dr >= best) continue;
     const dl = wallAt(gr, g, M, x, y, -dx, -dy);
     if (dl < 0 || dl + dr >= best) continue;
     best = dl + dr;
@@ -668,6 +685,15 @@ const END_NEAR = 0.02;
 /** How many times `endAt` halves the angle when it turns a rank's half onto a wall face. */
 const END_HALVE = 6;
 
+// All ranks sample the same angles behind their ends.
+const END_SAMPLES = Math.round(END_BACK / END_STEP);
+const END_COS: number[] = [], END_SIN: number[] = [];
+for (let i = 1; i < END_SAMPLES; i++) {
+  const a = END_BACK * i / END_SAMPLES;
+  END_COS[i] = dmath.cos(a);
+  END_SIN[i] = dmath.sin(a);
+}
+
 /**
  * Where the end of a rank on one side reaches from the trail point (x, y), into `END`: along the unit vector (ex, ey)
  * (the cross-section on this side) as far as the first obstacle, except just past the end of a wall. There the line
@@ -682,7 +708,7 @@ const END_HALVE = 6;
  * @param sg 1 for the right end (turned back by a positive rotation), −1 for the left end.
  */
 export function endAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: number, ex: number, ey: number, sg: number): void {
-  const T = gr.cellSize, n = Math.round(END_BACK / END_STEP);
+  const T = gr.cellSize, n = END_SAMPLES;
   END.x = ex;
   END.y = ey;
   // Along the line itself: what anything behind it is weighed against
@@ -693,7 +719,7 @@ export function endAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: nu
   for (let i = 0; i < n; i++) {
     const a = END_BACK * i / n;
     if (i) {
-      const c = dmath.cos(a), s = dmath.sin(a) * sg;
+      const c = END_COS[i], s = END_SIN[i] * sg;
       d = wallHit(gr, g, x, y, ex * c - ey * s, ex * s + ey * c, g.width);
     }
     if (d < 0) continue;
@@ -709,7 +735,7 @@ export function endAt(gr: MarchGround, g: March, M: MarchRules, x: number, y: nu
     const px = x < HIT_X * T ? HIT_X * T : x > (HIT_X + 1) * T ? (HIT_X + 1) * T : x;
     const py = y < HIT_Y * T ? HIT_Y * T : y > (HIT_Y + 1) * T ? (HIT_Y + 1) * T : y;
     const vx = px - x, vy = py - y, dist = Math.sqrt(vx * vx + vy * vy);
-    if (dist < 1e-9) continue;
+    if (dist < 1e-9 || dist >= best) continue;
     const b = dmath.atan2((ex * vy - ey * vx) * sg, ex * vx + ey * vy);
     if (b <= 0 || b >= END_BACK) continue;
     const v = 1 - b / END_BACK;
