@@ -26,7 +26,7 @@ March trajectories and checksums may change between grid versions: see `docs/pro
 | `nearestFree(cell, maxR)` | The nearest cell a member can stand in, within `maxR` cells. |
 | `lineReach(ax, ay, bx, by)`, `lineBlocked(…)` | How much of the straight walk between two points is clear (1 = all of it), and whether it is blocked. |
 | `standable(x, y)` | Whether a member can stand at this world position. |
-| `field(cell)`, `finish(field)` | The flow field towards a cell, and finishing its search at once. |
+| `field(cell)`, `finish(field)` | The flow field towards a cell. `finish` makes final directions available immediately. A custom ground can use `FlowFields.finish` or `FlowFields.finishOnDemand`. |
 | `stale(field)` (optional) | Whether a field was searched for the map as it was before it last changed, so that a cell without a direction in it does not prove there is no way. Default: never. |
 | `detour(from, to, limit, out)` (optional) | A way round obstacles from cell `from` to cell `to`, at most `limit` cells long, for a unit walking on its own that cannot see the point it walks to: the cells go into `out`, the target first and the start last, and the count is returned (0: none found). Without it such a unit follows the flow field of its group's goal. `GridGround` searches with a `LocalPathfinder` (at most 2000 cells expanded). |
 | `speedAt(cell)` | How fast the cell is walked, as a factor of normal speed; 0 or less where it cannot be walked. |
@@ -40,7 +40,7 @@ The two optional queries are independent. Omitting either one or returning `unde
 - `solid` and `blocked` are both "non-zero in `block`"; `barred` is always false.
 - `canStep` holds only between neighbouring cells: straight steps always, diagonal steps under the corner rule (`cornerFree`).
 - `lineReach` is `lineReach` sampled every half cell, stopped by blocked cells; `lineBlocked` is reach below 1. `standable` is inside the world and on an open cell. `nearestFree` is `nearestCell` over open cells.
-- `field(cell)` is the flow field cached under key `layer × w × h + cell` with that one goal cell, marked as used on `tick`; `finish` finishes its search.
+- `field(cell)` is the flow field cached under key `layer × w × h + cell` with that one goal cell, marked as used on `tick`. `finish` calls `FlowFields.finishOnDemand`. The march and unit motion read individual cells with `flowDirection`. Synchronous orders can therefore use a layer's `snapshot` without waiting for a later step. See `docs/product/algorithms-grid.md` "On-demand directions".
 - `speedAt` is 0 on a blocked cell, otherwise `speed(cell)` (or 1); `headingScale` is always 1.
 - `tick` (default 0) and `speedScale` (default 1) are writable: the game sets `tick` before each step (fields count as in use on it) and may change `speedScale` between steps.
 

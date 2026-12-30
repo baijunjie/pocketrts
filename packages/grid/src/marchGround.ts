@@ -94,7 +94,7 @@ export class GridGround implements MarchGround {
   }
 
   finish(field: FlowField): void {
-    this.fields.finish(field);
+    this.fields.finishOnDemand(field);
   }
 
   stale(field: FlowField): boolean {

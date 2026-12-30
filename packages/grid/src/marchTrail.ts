@@ -13,6 +13,7 @@
 import { dmath, smooth } from '@pocketrts/determinism';
 import { CHOKE, END, GAPS, GAPS_MAX, barredNew, chokeAt, chokeClear, endAt, gapsAt, onSolid } from './marchChoke.js';
 import { DIRX, DIRY } from './dirs.js';
+import { flowDirection } from './flowfield.js';
 import type { March, MarchCrossSection, MarchGround, MarchRules } from './marchTypes.js';
 
 /**
@@ -493,7 +494,7 @@ function scout(gr: MarchGround, g: March, M: MarchRules, x: number, y: number): 
   let cx = Math.floor(x / T), cy = Math.floor(y / T), hx = g.phx, hy = g.phy;
   for (let k = Math.ceil((SCOUT * g.width) / T); k > 0; k--) {
     if (cx < 0 || cy < 0 || cx >= gr.w || cy >= gr.h) return;
-    const d = f.dirs[cy * gr.w + cx];
+    const d = flowDirection(f, cy * gr.w + cx);
     if (d >= 8) break;
     const l = d & 1 ? Math.SQRT1_2 : 1;
     hx = DIRX[d] * l;

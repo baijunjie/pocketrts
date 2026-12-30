@@ -10,6 +10,7 @@
  */
 import { dmath, smooth } from '@pocketrts/determinism';
 import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
+import { flowDirection } from './flowfield.js';
 import type { March, MarchCrossSection, MarchGround, MarchRules } from './marchTypes.js';
 
 /** The four directions a cross-section is looked for in (east–west, the two diagonals, north–south), two numbers each. */
@@ -277,7 +278,7 @@ function wayBeyond(gr: MarchGround, g: March, x: number, y: number, px: number, 
       wide = 0;
       break;
     }
-    const d = f.dirs[cy * gr.w + cx], w = passageWidth(gr, cx, cy, g.width);
+    const d = flowDirection(f, cy * gr.w + cx), w = passageWidth(gr, cx, cy, g.width);
     if (w < wide) wide = w;
     if (d === DIR_HERE) break;
     if (d === DIR_NONE) {

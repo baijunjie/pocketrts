@@ -1,5 +1,16 @@
 # Package release notes
 
+## December 2026 on-demand flow directions
+
+`@pocketrts/grid` 0.22.0 adds `FlowFields.finishOnDemand(field)` and `flowDirection(field, cell)`.
+Supply `FlowLayer.snapshot()` to capture stable costs and step rules for short synchronous routes.
+`GridGround` uses this automatically on those layers. Leave it out to keep full synchronous searches.
+Both paths use the same direction choices, ties and per-step queue. The save format is unchanged.
+
+`maxOnDemand` defaults to 16 retained searches. Older ones keep settled directions and can restart
+when queried farther away. Reading `dirs` or saving fills in the entire result synchronously.
+Allow time for that work when saving many fields together.
+
 ## December 2026 flow field search performance
 
 `@pocketrts/grid` 0.21.2 reuses distances while removing the shortest route from the heap and checks each

@@ -13,7 +13,7 @@ import { dmath } from '@pocketrts/determinism';
 import { nearestCell } from './cells.js';
 import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
 import { occupiedSection, type Passage } from './motionPassage.js';
-import type { FlowField } from './flowfield.js';
+import { flowDirection, type FlowField } from './flowfield.js';
 import type { Formation } from './formation.js';
 import { flowOrder, marchDepth, rankBehind, runBehind, slowRun } from './marchFlow.js';
 import { layout } from './marchLayout.js';
@@ -316,14 +316,14 @@ function returnSpan(gr: MarchGround, g: March, M: MarchRules, f: FlowField, star
   const span = approachRange(M, g.width), T = gr.cellSize;
   if (span <= 0 || span >= g.width || g.width < g.wide) return;
   let rear = start, front = start, length = 0;
-  for (let i = 0; i < f.dirs.length; i++) {
-    const dir = f.dirs[front];
+  for (let i = 0; i < gr.w * gr.h; i++) {
+    const dir = flowDirection(f, front);
     if (dir >= DIR_HERE) break;
     front += DIRX[dir] + DIRY[dir] * gr.w;
     length += dir & 1 ? Math.SQRT2 * T : T;
     if (length < 2 * span) continue;
     while (rear !== front) {
-      const back = f.dirs[rear], step = back & 1 ? Math.SQRT2 * T : T;
+      const back = flowDirection(f, rear), step = back & 1 ? Math.SQRT2 * T : T;
       if (length - step < 2 * span) break;
       rear += DIRX[back] + DIRY[back] * gr.w;
       length -= step;
@@ -352,8 +352,8 @@ function wayLength(gr: MarchGround, g: March, x: number, y: number, dl: number, 
 function fieldLength(gr: MarchGround, f: FlowField, c: number, enough: number): number {
   const T = gr.cellSize;
   let len = 0;
-  for (let i = 0; i < f.dirs.length && len <= enough; i++) {
-    const dir = f.dirs[c];
+  for (let i = 0; i < gr.w * gr.h && len <= enough; i++) {
+    const dir = flowDirection(f, c);
     if (dir === DIR_NONE || dir === DIR_HERE) break;
     len += DIRX[dir] !== 0 && DIRY[dir] !== 0 ? T * Math.SQRT2 : T;
     c += DIRX[dir] + DIRY[dir] * gr.w;
@@ -371,7 +371,7 @@ export function returnTrail(gr: MarchGround, g: March, M: MarchRules, cell: numb
   const rear = gr.cellAt(TP.x, TP.y), front = gr.cellAt(g.x, g.y);
   const field = gr.field(cell);
   if (field.pending) gr.finish(field);
-  if (field.dirs[rear] === DIR_NONE || field.dirs[front] === DIR_NONE) return;
+  if (flowDirection(field, rear) === DIR_NONE || flowDirection(field, front) === DIR_NONE) return;
   const ahead = fieldLength(gr, field, front, Infinity);
   const behind = fieldLength(gr, field, rear, ahead);
   if (ahead - behind <= (g.rear - g.lead) / 2) return;
@@ -786,8 +786,8 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
   let c = cell, ok = false, wide = false;
   // A real passage can overlap a blocked cell with no flow direction. Rejoin the field through a visible
   // neighbour; its centre remains the aim if the following bend hides every point further down the route.
-  if (f.dirs[c] === DIR_NONE && gr.probeBlocked && gr.blocked(c) && gr.probeBlocked(x, y, x, y) === false) {
-    c = nearestCell(mw, gr.h, cell, 1, candidate => f.dirs[candidate] !== DIR_NONE && !gr.blocked(candidate)
+  if (flowDirection(f, c) === DIR_NONE && gr.probeBlocked && gr.blocked(c) && gr.probeBlocked(x, y, x, y) === false) {
+    c = nearestCell(mw, gr.h, cell, 1, candidate => flowDirection(f, candidate) !== DIR_NONE && !gr.blocked(candidate)
       && !gr.lineBlocked(x, y, (candidate % mw + 0.5) * T, (((candidate / mw) | 0) + 0.5) * T));
     if (c !== cell) {
       AIM.x = (c % mw + 0.5) * T;
@@ -798,7 +798,7 @@ function lookAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
   }
   let inPassage = false;
   for (let k = 0; k < max; k++) {
-    const dir = f.dirs[c];
+    const dir = flowDirection(f, c);
     if (dir > 7) {
       if (dir === DIR_HERE && !gr.lineBlocked(x, y, g.destX, g.destY)) {
         AIM.x = g.destX;
@@ -875,7 +875,7 @@ function faceAhead(gr: MarchGround, g: March, M: MarchRules, f: FlowField, cell:
   // cell passed leaves only those that pass within `tol` of it
   let c = cell, ref = 0, face = 0, n = 0, has = false, lo = -Math.PI, hi = Math.PI;
   for (let k = 0; k < max; k++) {
-    const dir = f.dirs[c];
+    const dir = flowDirection(f, c);
     let px = g.destX, py = g.destY;
     if (dir !== DIR_HERE) {
       if (dir > 7) break;
@@ -1007,7 +1007,7 @@ function probeWalk(gr: MarchGround, g: March, M: MarchRules, dist: number, wheel
     if (f) {
       if (f.dead) f = g.field = gr.field(g.destCell);
       f.lastUse = gr.tick;
-      const dir = f.dirs[cell];
+      const dir = flowDirection(f, cell);
       if (dir < 8) {
         const kk = dir & 1 ? 0.7071 : 1;
         fdx = DIRX[dir] * kk;

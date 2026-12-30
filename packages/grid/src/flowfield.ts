@@ -24,6 +24,12 @@ export interface FlowLayer {
   canStep(a: number, b: number): boolean;
   /** Whether a unit may step diagonally from cell `a` to the diagonal cell `b`. See `cornerFree` for the usual rule. */
   canStepDiag(a: number, b: number): boolean;
+  /**
+   * Opt in to finishOnDemand and synchronous march queries. Capture the current costs and both step rules.
+   * The result must stay unchanged across map edits. Shared by searches on this layer until invalidate or restore.
+   * Omit to finish synchronously over the entire layer.
+   */
+  snapshot?(): FlowLayer;
 }
 
 export interface FlowField {
@@ -34,7 +40,10 @@ export interface FlowField {
   /** The first goal cell. */
   readonly cell: number;
   readonly seeds: Int32Array;
-  /** Per cell: the direction index (`DIRX` / `DIRY`) of the next step, `DIR_HERE` on a goal, `DIR_NONE` if not reached. */
+  /**
+   * Reading the array completes any deferred work. Use flowDirection for individual cells.
+   * Per cell: the direction index (`DIRX` / `DIRY`) of the next step, `DIR_HERE` on a goal, `DIR_NONE` if not reached.
+   */
   dirs: Uint8Array;
   /** The grid version the current `dirs` were computed for. */
   version: number;
@@ -59,15 +68,21 @@ export interface FlowFieldOptions {
   evictEvery: number;
   /** Steps without a request after which a field may be evicted. Default 300. */
   evictAfter: number;
+  /**
+   * Maximum on-demand searches retaining distances and heaps. Older searches keep settled directions and
+   * restart on a miss. Default 16. Set to 0 to disable on-demand searches.
+   */
+  maxOnDemand?: number;
 }
 
-export const DEFAULT_FLOW_FIELD_OPTIONS: Readonly<FlowFieldOptions> = Object.freeze({
+export const DEFAULT_FLOW_FIELD_OPTIONS: Readonly<Required<FlowFieldOptions>> = Object.freeze({
   budget: 22000,
   refreshEvery: 20,
   refreshWithin: 60,
   evictAbove: 48,
   evictEvery: 64,
   evictAfter: 300,
+  maxOnDemand: 16,
 });
 
 /**
@@ -80,13 +95,17 @@ export function cornerFree(block: ArrayLike<number>, w: number, a: number, b: nu
   return !(block[a] || block[b] || block[a + dx] || block[b - dx]);
 }
 
-interface Job {
-  field: FlowField;
-  dirs: Uint8Array;
+interface Buffers {
   dist: Uint32Array;
   hd: Uint32Array;
   hc: Int32Array;
+}
+
+interface Job extends Buffers {
+  field: FlowField;
+  dirs: Uint8Array;
   hs: number;
+  restartSeeds?: Int32Array;
   version: number;
 }
 
@@ -120,6 +139,113 @@ function push(job: Job, i: number, cell: number, distance: number, direction: nu
   hc[i] = cell;
 }
 
+function createJob(f: FlowField, dirs: Uint8Array, seeds: Int32Array, version: number, w: number, pool: Buffers[]): Job {
+  // Start with room for a wavefront across the map. Larger frontiers grow on demand.
+  const capacity = Math.max(w * 4, seeds.length);
+  const buf = pool.pop() ?? { dist: new Uint32Array(dirs.length), hd: new Uint32Array(capacity), hc: new Int32Array(capacity) };
+  if (buf.hd.length < seeds.length) {
+    buf.hd = new Uint32Array(capacity);
+    buf.hc = new Int32Array(capacity);
+  }
+  const job: Job = { field: f, dirs, dist: buf.dist, hd: buf.hd, hc: buf.hc, hs: 0, version };
+  job.dist.fill(0xffffffff);
+  for (let i = 0; i < seeds.length; i++) {
+    const s = seeds[i];
+    job.dist[s] = 0;
+    dirs[s] = DIR_HERE;
+    job.hd[job.hs] = 0;
+    job.hc[job.hs++] = s;
+  }
+  return job;
+}
+
+interface SearchCache {
+  pool: Buffers[];
+  active: Set<FlowField>;
+  limit: number;
+}
+
+interface Deferred {
+  layer: FlowLayer;
+  seeds: Int32Array;
+  dirs: Uint8Array;
+  w: number;
+  off: Int32Array;
+  job?: Job;
+  cache?: SearchCache;
+}
+
+// Keep suspended work out of the enumerable field and its serialized graph, including after eviction.
+const deferred = new WeakMap<FlowField, Deferred>();
+
+function recycle(pool: Buffers[], { dist, hd, hc }: Job): void {
+  pool.push({ dist, hd, hc });
+}
+
+function release(f: FlowField, state: Deferred): void {
+  if (state.job && state.cache) {
+    state.cache.active.delete(f);
+    recycle(state.cache.pool, state.job);
+  }
+  state.job = undefined;
+}
+
+function compact(f: FlowField): void {
+  const state = deferred.get(f)!, job = state.job!;
+  // Every tentative direction still has a heap entry. Stale entries can also name settled cells.
+  // Keep the settled prefix for subsequent walks, and restart only if a later query goes beyond it.
+  for (let i = 0; i < job.hs; i++) {
+    const c = job.hc[i];
+    if (job.dist[c] > job.hd[0]) job.dirs[c] = DIR_NONE;
+  }
+  release(f, state);
+}
+
+function activate(f: FlowField, cache: SearchCache): void {
+  if (cache.active.size >= cache.limit) compact(cache.active.values().next().value!);
+  cache.active.add(f);
+}
+
+function replaceDirs(this: FlowField, dirs: Uint8Array): void {
+  const state = deferred.get(this);
+  if (state) {
+    release(this, state);
+    deferred.delete(this);
+  }
+  Object.defineProperty(this, 'dirs', { value: dirs, writable: true, configurable: true, enumerable: true });
+}
+
+function resume(f: FlowField, state: Deferred): Job {
+  // Seeds are captured at search start and the layer at synchronous completion. A restart is private work,
+  // independent of the logical search count, queue and simulation budget.
+  return state.job ??= createJob(f, state.dirs.fill(DIR_NONE), state.seeds, f.version, state.w, state.cache?.pool ?? []);
+}
+
+function complete(this: FlowField): Uint8Array {
+  const state = deferred.get(this)!;
+  step(resume(this, state), Infinity, state.layer, state.off);
+  this.dirs = state.dirs;
+  return state.dirs;
+}
+
+/** Like field.dirs[cell], expanding only as far as needed for a synchronous on-demand result. */
+export function flowDirection(field: FlowField, cell: number): number {
+  const state = deferred.get(field);
+  if (!state) return field.dirs[cell];
+  const { dirs, layer, off, cache } = state;
+  let job = state.job;
+  // No unvisited path can improve a distance at or below the heap minimum. Equal routes keep the first direction.
+  if (!layer.cost[cell] || (job ? job.dist[cell] <= job.hd[0] : dirs[cell] !== DIR_NONE)) return dirs[cell];
+  if (!job) {
+    if (!cache) return field.dirs[cell];
+    activate(field, cache);
+    job = resume(field, state);
+  }
+  step(job, Infinity, layer, off, cell);
+  if (!job.hs) field.dirs = dirs;
+  return dirs[cell];
+}
+
 export class FlowFields {
   /** Number of cells. */
   readonly n: number;
@@ -137,17 +263,24 @@ export class FlowFields {
   /** Searches started so far (statistics). */
   computed = 0;
 
+  private readonly snapshots = new Map<number, FlowLayer>();
+  private readonly cache: SearchCache;
   private readonly jobs: Job[] = [];
-  private readonly pool: { dist: Uint32Array; hd: Uint32Array; hc: Int32Array }[] = [];
   private readonly off: Int32Array;
 
   constructor(readonly w: number, readonly h: number, readonly layers: readonly FlowLayer[], options: Partial<FlowFieldOptions> = {}) {
+    const limit = options.maxOnDemand;
+    if (limit !== undefined && typeof limit !== 'number') throw new TypeError('maxOnDemand must be a number');
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 0)) {
+      throw new RangeError('maxOnDemand must be a non-negative integer');
+    }
+    this.cache = { pool: [], active: new Set(), limit: limit ?? DEFAULT_FLOW_FIELD_OPTIONS.maxOnDemand };
     this.n = w * h;
     this.options = { ...DEFAULT_FLOW_FIELD_OPTIONS, ...options };
     this.off = Int32Array.from(DIRX.map((dx, i) => dx + DIRY[i] * w));
   }
 
-  /** Detached copy including unfinished searches. Only the live heap prefix influences future steps. */
+  /** Detached copy including queued searches. Materializes full directions for every on-demand field. */
   save(): FlowFieldsSnapshot {
     return {
       w: this.w, h: this.h, version: this.version, computed: this.computed,
@@ -175,14 +308,17 @@ export class FlowFields {
       const field = fields.get(j.key);
       if (!field || !pending.delete(j.key) || j.hd.length !== j.hc.length || j.dist.length !== this.n
         || (j.dirs !== null && j.dirs.length !== this.n)) throw new RangeError('snapshot must match pending searches');
-      const hs = j.hd.length, capacity = Math.max(this.n * 2, hs);
+      const hs = j.hd.length, capacity = Math.max(this.w * 4, hs);
       const hd = new Uint32Array(capacity), hc = new Int32Array(capacity);
       hd.set(j.hd);
       hc.set(j.hc);
-      return { field, dirs: j.dirs?.slice() ?? field.dirs, dist: j.dist.slice(), hd, hc, hs, version: j.version };
+      const job = { field, dirs: j.dirs?.slice() ?? field.dirs, dist: j.dist.slice(), hd, hc, hs, version: j.version };
+      return job;
     });
     if (pending.size) throw new RangeError('snapshot must include all pending searches');
-    for (const f of this.fields.values()) f.dead = true;
+    for (const f of this.fields.values()) this.retire(f);
+    this.cache.pool.length = 0;
+    this.snapshots.clear();
     this.fields.clear();
     for (const [key, field] of fields) this.fields.set(key, field);
     this.jobs.length = 0;
@@ -194,6 +330,7 @@ export class FlowFields {
 
   /** Call after changing any layer's costs or step rules. */
   invalidate(): void {
+    this.snapshots.clear();
     this.version++;
     this.revision++;
   }
@@ -217,14 +354,51 @@ export class FlowFields {
     return f;
   }
 
-  /** Finish a field's pending search at once (tests and the few callers that need a synchronous result). */
+  /** Finish the queued search or materialize the entire on-demand result at once. */
   finish(f: FlowField): void {
     const i = this.jobs.findIndex(j => j.field === f);
-    if (i < 0) return;
+    if (i < 0) {
+      if (deferred.get(f)?.cache === this.cache) complete.call(f);
+      return;
+    }
+    this.finishJob(i);
+  }
+
+  private finishJob(i: number): void {
     const job = this.jobs[i];
-    this.step(job, Infinity);
+    step(job, Infinity, this.layers[job.field.layer], this.off);
     this.done(job);
     this.jobs.splice(i, 1);
+  }
+
+  /**
+   * Make a queued result available immediately through flowDirection. Reading dirs or saving completes the search.
+   * Falls back to finish without a layer snapshot, after exposing the first partial array,
+   * for restored jobs and for searches spanning a map edit.
+   */
+  finishOnDemand(f: FlowField): void {
+    const i = this.jobs.findIndex(j => j.field === f);
+    if (i < 0) return;
+    const job = this.jobs[i], layer = this.layers[f.layer];
+    // Restored jobs lack the seed order at search start, and a cross-version prefix cannot be replayed.
+    if (!layer.snapshot || !job.restartSeeds || job.version !== this.version || !job.hs) {
+      this.finishJob(i);
+      return;
+    }
+    let snapshot = this.snapshots.get(f.layer);
+    if (!snapshot) {
+      snapshot = layer.snapshot();
+      this.snapshots.set(f.layer, snapshot);
+    }
+    // A refresh supersedes the previous result even when nobody ever requested its full directions.
+    const previous = deferred.get(f);
+    if (previous) release(f, previous);
+    activate(f, this.cache);
+    this.jobs.splice(i, 1);
+    deferred.set(f, { job, layer: snapshot, seeds: job.restartSeeds, dirs: job.dirs, w: this.w, off: this.off, cache: this.cache });
+    Object.defineProperty(f, 'dirs', { get: complete, set: replaceDirs });
+    f.version = job.version;
+    f.pending = false;
   }
 
   /** Call once per simulation step: advance queued searches, refresh outdated fields, evict unused ones. */
@@ -233,7 +407,7 @@ export class FlowFields {
     let budget = o.budget;
     while (budget > 0 && this.jobs.length) {
       const job = this.jobs[0];
-      budget = this.step(job, budget);
+      budget = step(job, budget, this.layers[job.field.layer], this.off);
       if (job.hs > 0) break;
       this.done(job);
       this.jobs.shift();
@@ -249,24 +423,44 @@ export class FlowFields {
     if (this.fields.size > o.evictAbove && tick % o.evictEvery === 0) {
       for (const [k, f] of this.fields) {
         if (f.lastUse < tick - o.evictAfter && !f.pending) {
-          f.dead = true;
+          this.retire(f);
           this.fields.delete(k);
         }
       }
     }
   }
 
+  private retire(f: FlowField): void {
+    f.dead = true;
+    const state = deferred.get(f);
+    if (state) {
+      if (state.job) compact(f);
+      state.cache = undefined;
+    } else if (f.pending) {
+      // Detach the first buffer's getter from the abandoned search on restore.
+      void f.dirs;
+    }
+  }
+
+  private trackBuffer(job: Job): void {
+    // A caller holding the first search's partial array must see it filled in at synchronous completion.
+    Object.defineProperty(job.field, 'dirs', {
+      get() {
+        job.restartSeeds = undefined;
+        job.field.dirs = job.dirs;
+        return job.dirs;
+      },
+      set: replaceDirs,
+    });
+  }
+
   private start(f: FlowField, dirs: Uint8Array): void {
     this.computed++;
-    const buf = this.pool.pop() ?? { dist: new Uint32Array(this.n), hd: new Uint32Array(this.n * 2), hc: new Int32Array(this.n * 2) };
-    const job: Job = { field: f, dirs, dist: buf.dist, hd: buf.hd, hc: buf.hc, hs: 0, version: this.version };
-    job.dist.fill(0xffffffff);
-    for (let i = 0; i < f.seeds.length; i++) {
-      const s = f.seeds[i];
-      job.dist[s] = 0;
-      dirs[s] = DIR_HERE;
-      job.hd[job.hs] = 0;
-      job.hc[job.hs++] = s;
+    const job = createJob(f, dirs, f.seeds, this.version, this.w, this.cache.pool);
+    if (this.cache.limit && this.layers[f.layer].snapshot) {
+      // The seed array belongs to the caller and may be reused before synchronous completion.
+      job.restartSeeds = f.seeds.slice();
+      if (f.pending) this.trackBuffer(job);
     }
     f.pending = true;
     this.jobs.push(job);
@@ -277,63 +471,63 @@ export class FlowFields {
     f.dirs = job.dirs;
     f.version = job.version;
     f.pending = false;
-    this.pool.push({ dist: job.dist, hd: job.hd, hc: job.hc });
+    recycle(this.cache.pool, job);
   }
+}
 
-  /** Advance one search by at most `budget` heap pops; returns the budget left. */
-  private step(job: Job, budget: number): number {
-    const layer = this.layers[job.field.layer], cost = layer.cost;
-    const dist = job.dist, off = this.off;
-    let hd = job.hd, hc = job.hc, hs = job.hs;
-    while (hs > 0 && budget-- > 0) {
-      const d = hd[0], c = hc[0];
-      hs--;
-      if (hs > 0) {
-        const ld = hd[hs], lc = hc[hs], half = hs >>> 1;
-        let i = 0;
-        while (i < half) {
-          let child = 2 * i + 1;
-          // A missing right child reads the popped tail at hd[hs]. Its distance ld can never move up.
-          let best = hd[child];
-          const right = hd[child + 1];
-          if (right < best) {
-            child++;
-            best = right;
-          }
-          if (best >= ld) break;
-          hd[i] = best;
-          hc[i] = hc[child];
-          i = child;
+/** Advance one search by at most `budget` heap pops; returns the budget left. */
+function step(job: Job, budget: number, layer: FlowLayer, off: Int32Array, target = -1): number {
+  const cost = layer.cost, dist = job.dist;
+  let hd = job.hd, hc = job.hc, hs = job.hs;
+  while (hs > 0 && budget-- > 0) {
+    const d = hd[0], c = hc[0];
+    hs--;
+    if (hs > 0) {
+      const ld = hd[hs], lc = hc[hs], half = hs >>> 1;
+      let i = 0;
+      while (i < half) {
+        let child = 2 * i + 1;
+        // A missing right child reads the popped tail at hd[hs]. Its distance ld can never move up.
+        let best = hd[child];
+        const right = hd[child + 1];
+        if (right < best) {
+          child++;
+          best = right;
         }
-        hd[i] = ld;
-        hc[i] = lc;
+        if (best >= ld) break;
+        hd[i] = best;
+        hc[i] = hc[child];
+        i = child;
       }
-      if (d > dist[c]) continue;
-      // Reserve space for all eight neighbours before pushing any of them.
-      if (hs + 8 > hd.length) {
-        const capacity = Math.max(hd.length * 2, hs + 8);
-        const nhd = new Uint32Array(capacity), nhc = new Int32Array(capacity);
-        nhd.set(hd);
-        nhc.set(hc);
-        hd = job.hd = nhd;
-        hc = job.hc = nhc;
+      hd[i] = ld;
+      hc[i] = lc;
+    }
+    if (d > dist[c]) continue;
+    // Reserve space for all eight neighbours before pushing any of them.
+    if (hs + 8 > hd.length) {
+      const capacity = Math.max(hd.length * 2, hs + 8);
+      const nhd = new Uint32Array(capacity), nhc = new Int32Array(capacity);
+      nhd.set(hd);
+      nhc.set(hc);
+      hd = job.hd = nhd;
+      hc = job.hc = nhc;
+    }
+    // A goal always costs 10 to enter.
+    const cc = d === 0 ? 10 : cost[c];
+    const straight = d + cc, diagonal = d + ((cc * 1.4142) | 0);
+    // Keep clockwise order within each pair. Ties keep the first direction found.
+    for (let dir = 0; dir < 8; dir += 2) {
+      const a = c + off[dir];
+      if (straight < dist[a] && cost[a] !== 0 && layer.canStep(a, c)) {
+        push(job, hs++, a, straight, (dir + 4) & 7);
       }
-      // A goal always costs 10 to enter.
-      const cc = d === 0 ? 10 : cost[c];
-      const straight = d + cc, diagonal = d + ((cc * 1.4142) | 0);
-      // Keep clockwise order within each pair. Ties keep the first direction found.
-      for (let dir = 0; dir < 8; dir += 2) {
-        const a = c + off[dir];
-        if (straight < dist[a] && cost[a] !== 0 && layer.canStep(a, c)) {
-          push(job, hs++, a, straight, (dir + 4) & 7);
-        }
-        const b = c + off[dir + 1];
-        if (diagonal < dist[b] && cost[b] !== 0 && layer.canStepDiag(b, c)) {
-          push(job, hs++, b, diagonal, (dir + 5) & 7);
-        }
+      const b = c + off[dir + 1];
+      if (diagonal < dist[b] && cost[b] !== 0 && layer.canStepDiag(b, c)) {
+        push(job, hs++, b, diagonal, (dir + 5) & 7);
       }
     }
-    job.hs = hs;
-    return budget;
+    if (c === target) break;
   }
+  job.hs = hs;
+  return budget;
 }

@@ -1,6 +1,7 @@
 /** Assign people to stationary ranks before the column steps off. */
 import { dmath } from '@pocketrts/determinism';
 import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
+import { flowDirection } from './flowfield.js';
 import type { Formation } from './formation.js';
 import { anchor, createMarch, gatherOffset, type occupiedTrail } from './march.js';
 import { sweepBlocked } from './marchFollow.js';
@@ -190,17 +191,17 @@ export function gatherAlongRoute(mo: Motion, gr: MarchGround, g: March, units: I
   function remaining(cell: number): number {
     chain.length = 0;
     while (!lengths.has(cell)) {
-      if (cell < 0 || cell >= field.dirs.length) return Infinity;
-      const dir = field.dirs[cell];
+      if (cell < 0 || cell >= gr.w * gr.h) return Infinity;
+      const dir = flowDirection(field, cell);
       if (dir === DIR_HERE) break;
-      if (dir === DIR_NONE || chain.length >= field.dirs.length) return Infinity;
+      if (dir === DIR_NONE || chain.length >= gr.w * gr.h) return Infinity;
       chain.push(cell);
       cell += DIRX[dir] + DIRY[dir] * gr.w;
     }
     let d = lengths.get(cell) ?? 0;
     for (let k = chain.length - 1; k >= 0; k--) {
       const c = chain[k];
-      d += field.dirs[c] & 1 ? Math.SQRT2 * T : T;
+      d += flowDirection(field, c) & 1 ? Math.SQRT2 * T : T;
       lengths.set(c, d);
     }
     return d;
@@ -242,7 +243,7 @@ export function gatherAlongRoute(mo: Motion, gr: MarchGround, g: March, units: I
     }
   }
   while (remaining(start) > rear + T / 2) {
-    const dir = field.dirs[start];
+    const dir = flowDirection(field, start);
     if (dir >= DIR_HERE) break;
     start += DIRX[dir] + DIRY[dir] * gr.w;
   }

@@ -1,6 +1,6 @@
 # Algorithms: grid algorithms (@pocketrts/grid)
 
-`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies and computed under a fixed per-step budget, bounded local A*, A* over per-cell float costs within an area, 4-connected regions, directed reachability, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view and fog of war per side, polygons, 8-connected wall chains, formations in ranks (line, column, wedge, loose) and a column march system. The published ES module includes TypeScript types and has no DOM access or runtime dependencies. It bundles the math, noise and random number helpers it uses from `@pocketrts/determinism` at build time.
+`@pocketrts/grid` provides grid algorithms for real-time strategy games on an 8-connected cell grid: flow fields shared by whole armies with budgeted and synchronous searches, bounded local A*, A* over per-cell float costs within an area, 4-connected regions, directed reachability, straight-line reach, nearest acceptable cell, distance fields, bucket grids for neighbour queries, field of view and fog of war per side, polygons, 8-connected wall chains, formations in ranks (line, column, wedge, loose) and a column march system. The published ES module includes TypeScript types and has no DOM access or runtime dependencies. It bundles the math, noise and random number helpers it uses from `@pocketrts/determinism` at build time.
 
 ## Grid conventions
 
@@ -51,14 +51,28 @@ A `FlowField` exposes `key`, `layer`, `cell` (the first goal cell), `seeds`, `di
 3. **Evict unused fields.** When the cache holds more than `evictAbove` fields and `tick` is a multiple of `evictEvery`, every non-pending field not requested for more than `evictAfter` steps is removed and marked `dead` (this may take the cache below `evictAbove`). Requesting a dead field's key again starts a new field.
 
 - `invalidate()` must be called after changing any layer's costs or step rules: it raises the grid version, which makes every field outdated. Outdated fields keep their old directions until refreshed one at a time as above; an outdated field not requested within `refreshWithin` steps is refreshed only after it is requested again.
-- `finish(field)` completes the field's queued search (first or refresh) at once; it does nothing when the field has no queued search.
+- `finish(field)` completes the field's queued search (first or refresh) at once. With no queued search, it fills in any remaining directions of a live on-demand field in this cache.
 - `fields` (the cache by key, in creation order), `version`, `computed` (searches started so far) and `options` are readable.
+
+### On-demand directions
+
+When an order needs a route immediately, call `finishOnDemand(field)` before reading cells with `flowDirection(field, cell)`. It removes the first search or refresh from the queue and clears `pending` immediately. Each cell then gives the same final direction as `finish`, including ties. A settled cell needs no further search. A distant or unreachable cell can require searching the entire reachable area. These reads consume no `maintain` budget and leave `computed` and `lastUse` unchanged. With no queued search, `finishOnDemand` does nothing.
+
+To enable this, supply `FlowLayer.snapshot(): FlowLayer` when defining the layer. The returned costs and both step rules must match the live layer at capture and stay fixed through later edits, including any data the callbacks read. On-demand searches share one capture per layer per `revision`. After `invalidate()`, reads still use the original capture until a refresh replaces the result, even for cells first read after the edit.
+
+`finishOnDemand` completes the whole search immediately if the layer lacks `snapshot`, `maxOnDemand` is zero, the queued search was restored or spans a grid change, or the first search's partial array has already been read. This keeps existing array references up to date. Calling `flowDirection` before finishing a first search also reads that partial array and can return a tentative direction. During a pending refresh, reads give the previous result.
+
+At the `maxOnDemand` limit, the oldest active search gives up its distance and heap buffers. Its settled directions remain available. A query beyond them can restart the search with the original goal order and captured layer. The limit applies only to active search buffers. Each deferred field can retain its layer capture, including across revisions and while a caller holds a dead field after eviction or restore.
+
+Reading `field.dirs`, even for its length, fills in the entire deferred result synchronously. An old on-demand field marked `dead` still gives its original directions. A read outside its settled area can fill the whole array. Request a new field for current routes.
 
 ### Saving and restoring flow fields
 
 `FlowFields.revision` starts at 1 and increases on every `invalidate()` and successful `restore()`. It stays outside snapshots, so restoring an old `version` still invalidates results cached by revision.
 
 `FlowFields.save()` returns an independent `FlowFieldsSnapshot` for the same grid package version. It preserves the dimensions, grid version, search count, cached fields in creation order and queued searches in execution order, including progress within each search. A job with `dirs: null` writes directly into the field’s visible directions. A refresh has its own directions until it finishes.
+
+Saving reads every cached field's `dirs`. Allow time for all deferred results to finish in that call. They are saved as complete direction arrays without layer captures or deferred search state. Queued searches keep their progress.
 
 `restore(snapshot)` replaces the cache and queue from copies. Supply the same layers, costs, step rules and options separately. Old field objects become `dead`. Rebind references to each live field through `fields.get(key)` on the restored cache map so that all users share the same object. Calling the four-argument `get` would change its last-use tick.
 
@@ -76,6 +90,9 @@ A dimension mismatch, duplicate or dead field, missing layer, inconsistent direc
 | `evictAbove` | 48 | Eviction runs only while the cache holds more fields than this. |
 | `evictEvery` | 64 | Steps between eviction passes. |
 | `evictAfter` | 300 | Steps without a request after which a field may be evicted. |
+| `maxOnDemand` | 16 | On-demand searches retaining distance and heap buffers across all layers. Zero disables deferral. |
+
+The constructor throws `TypeError` for a supplied `maxOnDemand` of the wrong type and `RangeError` for a number that is not a non-negative integer.
 
 ## Local pathfinding
 

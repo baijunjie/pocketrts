@@ -2,7 +2,7 @@
 import { dmath } from '@pocketrts/determinism';
 import { DIR_HERE, DIRX, DIRY } from './dirs.js';
 import type { March, MarchGround, MarchCrossSection } from './marchTypes.js';
-import type { FlowField } from './flowfield.js';
+import { flowDirection, type FlowField } from './flowfield.js';
 
 /** A straight reach between two walls, up to the first opening on either side. */
 export interface Passage {
@@ -43,7 +43,7 @@ export function leadsOn(gr: MarchGround, p: Passage, field: FlowField, start: nu
   let cell = start, along = x * p.dx + y * p.dy, across = y * p.dx - x * p.dy;
   const limit = (p.exit - p.entry + p.right - p.left) / T;
   for (let k = 0; k < limit && along >= p.entry && across >= p.left && across < p.right; k++) {
-    const dir = field.dirs[cell];
+    const dir = flowDirection(field, cell);
     if (dir >= DIR_HERE) break;
     along += T * (DIRX[dir] * p.dx + DIRY[dir] * p.dy);
     across += T * (DIRY[dir] * p.dx - DIRX[dir] * p.dy);

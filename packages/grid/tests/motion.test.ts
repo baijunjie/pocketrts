@@ -1334,3 +1334,23 @@ it('keeps separate columns on the requested side when their own goals cross the 
   expect(g.columns).toHaveLength(2);
   for (const column of g.columns) expect(column.destX).toBeGreaterThan(mid(50));
 });
+
+it('steps every member identically with synchronous on-demand directions around a wall', () => {
+  const wall = Array.from({ length: 9 }, (_, i) => [30, 26 + i]);
+  const a = world([12, 8], 24, 30, wall), b = world([12, 8], 24, 30, wall);
+  let checks = 0;
+  b.grid.snapshot = () => ({ ...b.grid, canStep: () => { checks++; return true; } });
+  for (const w of [a, b]) orderMove(w.mo, w.all, { x: mid(36), y: mid(30) });
+  expect(checks).toBeGreaterThan(0);
+  const start = b.mo.x[0];
+  for (let tick = 0; tick < 120; tick++) {
+    a.run(1);
+    b.run(1);
+    for (const key of ['x', 'y', 'vx', 'vy', 'state'] as const) expect(b.mo[key]).toEqual(a.mo[key]);
+  }
+  expect(b.mo.x[0]).toBeGreaterThan(start);
+  const before = checks;
+  expect(b.ff.save()).toEqual(a.ff.save());
+  // Walking the route left distant parts of the layer untouched until the snapshot.
+  expect(checks).toBeGreaterThan(before);
+});

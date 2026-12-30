@@ -40,6 +40,7 @@ ES module, TypeScript types included. The build bundles the math, noise and rand
 | `SideVision` | Track visible cells and separately detected entities for each side sharing vision in the simulation. |
 | `LastSeen`, `Sighting` | Keep local exploration and copies of observed entity data separate for each side when switching views. |
 | `FlowFields`, `FlowField`, `FlowLayer`, `FlowFieldOptions`, `DEFAULT_FLOW_FIELD_OPTIONS` | Flow-field cache over one or more layers (`cost` in tenths, 0 = impassable, outer ring must be 0; `canStep`, `canStepDiag`). `get(key, layer, tick, seeds)` returns the cached field or starts one; `maintain(tick)` once per step advances searches within `budget` heap pops, recomputes fields still in use after `invalidate()` and swaps them in whole, and evicts unused ones; `finish(field)` completes one at once. A field's `dirs[cell]` is a direction, `DIR_HERE` on a goal, `DIR_NONE` where not reached yet. |
+| [`flowDirection` and `FlowFields.finishOnDemand`](src/flowfield.ts) | Read individual directions synchronously on layers that supply `FlowLayer.snapshot()`. |
 | [`FlowFields.revision`](src/flowfield.ts) | Track changes to the flow fields and restores for caches derived from the grid. |
 | [`GridReach`, `ReachArea`, `ReachResult`, `ReachWalk`](src/reach.ts) | Query directed reachability on a movement layer and find a reachable alternative to a blocked destination. |
 | [`RevisionMemo`, `GridRevision`](src/reach.ts) | Cache derived values for the current revision of a movement grid. |
@@ -107,6 +108,12 @@ function step(tick: number) {
 setWall(cell);
 fields.invalidate();
 ```
+
+For a short route that needs directions immediately, supply `FlowLayer.snapshot()` when defining the layer.
+Return costs and both step rules backed by data that stays fixed after capture. Call `fields.finishOnDemand(field)`
+and read individual cells with `flowDirection(field, cell)`. `GridGround` uses this path for its synchronous queries.
+Continue calling `maintain(tick)` for queued searches and refreshes. Reading `field.dirs` or calling `fields.save()`
+computes all remaining directions for the on-demand fields it reads.
 
 A group marches in its chosen formation at the pace of its slowest unit. Ranks close up before tight bends and narrow passages, share nearby openings and spread out as room allows. Members step around scattered trees and boulders, catch up at their own full speed and overlap softly with friendly units.
 

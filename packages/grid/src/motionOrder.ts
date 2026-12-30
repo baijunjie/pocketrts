@@ -4,6 +4,7 @@
  */
 import { dmath } from '@pocketrts/determinism';
 import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
+import { flowDirection } from './flowfield.js';
 import { lineFormation, type Formation, type FormationOptions, type FormationUnit } from './formation.js';
 import { fitFormation, type FormationFit } from './formationFit.js';
 import { centreRanks, continueMarch, continuesAhead, createMarch, occupiedTrail, reformOnTrail, rerouteMarch, returnTrail } from './march.js';
@@ -159,7 +160,7 @@ function arrivalHeading(gr: MarchGround, M: MarchRules, mx: number, my: number, 
   const way: number[] = [];
   for (let k = 0; k < gr.w * gr.h; k++) {
     way.push(q);
-    const dir = f.dirs[q];
+    const dir = flowDirection(f, q);
     if (dir === DIR_NONE || dir === DIR_HERE) break;
     q += DIRX[dir] + DIRY[dir] * gr.w;
   }
@@ -764,7 +765,7 @@ function fitAssembly(mo: Motion, gr: MarchGround, g: March, members: FormationUn
   const sx = Float32Array.from(slots, j => g.mX[j]), sy = Float32Array.from(slots, j => g.mY[j]);
   const field = gr.field(g.destCell);
   if (field.pending) gr.finish(field);
-  const fits = (x: number, y: number): boolean => gr.standable(x, y) && field.dirs[gr.cellAt(x, y)] !== DIR_NONE;
+  const fits = (x: number, y: number): boolean => gr.standable(x, y) && flowDirection(field, gr.cellAt(x, y)) !== DIR_NONE;
   const fit = fitFormation({ sx, sy }, members, g.x, g.y, g.hx, g.hy, fits,
     { gap, body: (x, y, r) => bodyClear(gr, x, y, r) });
   for (let k = 0; k < slots.length; k++) {

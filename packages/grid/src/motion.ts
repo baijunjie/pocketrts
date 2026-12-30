@@ -22,7 +22,7 @@ import { dmath } from '@pocketrts/determinism';
 import type { Body } from './body.js';
 import { BucketGrid } from './buckets.js';
 import { DIR_NONE } from './dirs.js';
-import type { FlowField } from './flowfield.js';
+import { flowDirection, type FlowField } from './flowfield.js';
 import type { FormationOptions, FormationUnit } from './formation.js';
 import { leadsOn, occupies, onwardPassage, type Passage } from './motionPassage.js';
 import { readSections, sections, travel } from './motionCohesion.js';
@@ -406,7 +406,7 @@ export function haltUnits(mo: Motion, units: ArrayLike<number>): void {
 function noWay(gr: MarchGround, f: FlowField | null, x: number, y: number): boolean {
   if (!f || f.pending || f.dead || gr.stale?.(f)) return false;
   const c = gr.cellAt(x, y);
-  return !gr.blocked(c) && f.dirs[c] === DIR_NONE;
+  return !gr.blocked(c) && flowDirection(f, c) === DIR_NONE;
 }
 
 /** One step of unit i as a member of its march: the march system says whether it keeps its place, finds its own way, or leaves. */

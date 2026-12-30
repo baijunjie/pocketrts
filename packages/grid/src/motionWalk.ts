@@ -6,6 +6,7 @@
 import { bodyContact } from './body.js';
 import { dmath } from '@pocketrts/determinism';
 import { DIR_HERE, DIR_NONE, DIRX, DIRY } from './dirs.js';
+import { flowDirection } from './flowfield.js';
 import type { MarchGround } from './marchTypes.js';
 import { sweepBlocked } from './marchFollow.js';
 import type { Motion } from './motion.js';
@@ -236,7 +237,7 @@ export function seek(mo: Motion, gr: MarchGround, i: number, top: number, tx: nu
   // a cell. Follow its result until a direct or local route opens up,
   // or until we reach the old waypoint and need a new one.
   if (regroup && route && !route.dead && !gr.stale?.(route) && route.cell !== cell
-    && (route.pending || route.dirs[cell] !== DIR_NONE)) {
+    && (route.pending || flowDirection(route, cell) !== DIR_NONE)) {
     f = route;
     w.regroup[i] = route;
   } else if (g) {
@@ -253,7 +254,7 @@ export function seek(mo: Motion, gr: MarchGround, i: number, top: number, tx: nu
     w.assemblySearch[g.id] = f.pending ? f : undefined;
     if (regroup && f.pending) w.regroup[i] = f;
   }
-  const dir = f && !(g && f.pending) ? f.dirs[cell] : DIR_NONE;
+  const dir = f && !(g && f.pending) ? flowDirection(f, cell) : DIR_NONE;
   if (dir !== DIR_NONE && dir !== DIR_HERE) {
     const c = cell + DIRX[dir] + DIRY[dir] * gr.w;
     walkTo(mo, gr, i, (c % gr.w + 0.5) * T, (((c / gr.w) | 0) + 0.5) * T, top, false);
