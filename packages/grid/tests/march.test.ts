@@ -1405,6 +1405,37 @@ function onPlaces(g: March, f: Formation, count: number): MarchMembers {
   };
 }
 
+it('lays out the same long column through a gate when another march uses different trail samples between steps', () => {
+  const run = (interleave: boolean): number => {
+    // Keep the slope below the 0.5 cap so a missing sample cannot silently give the same pitch.
+    const game = new Game(gate(25, [30, 31]), 180, mid(17), mid(30), 1, { trailStep: 2, narrowIn: 0.3, narrowOut: 0.3 });
+    const g = game.order(mid(48), mid(30), false, { aspect: 1 });
+    const members = onPlaces(g, game.f, game.count);
+    const other = new Game(gate(20, [29]), 48, mid(14), mid(29));
+    other.order(mid(45), mid(29));
+    const hash = new Hasher();
+    let deepest = 0;
+    for (let tick = 1; tick <= 180; tick++) {
+      if (interleave) other.step();
+      game.ground.tick = tick;
+      game.ff.maintain(tick);
+      updateMarches(game.marches, () => game.gr, members, game.M, DT, tick);
+      deepest = Math.max(deepest, g.rear - g.lead);
+      hash.typed(g.mX, game.count);
+      hash.typed(g.mY, game.count);
+    }
+    expect(g.x).toBeGreaterThan(mid(25));
+    // The gate stretches the column beyond the initial 256 half-step samples.
+    expect(deepest).toBeGreaterThan(256 * game.M.trailStep / 2);
+    return hash.digest();
+  };
+  const alone = run(false);
+  // Reference trajectory with slopes computed on demand. A stale sample after a wider look-ahead
+  // can change the places in both runs identically.
+  expect(alone).toBe(2380034809);
+  expect(run(true)).toBe(alone);
+});
+
 describe('the room beside a wall', () => {
   const ground = (grid: TestGrid): GridGround => new GridGround({ w: N, h: N, cellSize: CELL, block: grid.block, fields: new FlowFields(N, N, [grid]) });
   const march = (width: number): March => ({ width, open: width + 6 }) as March;

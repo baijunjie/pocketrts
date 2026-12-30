@@ -29,7 +29,9 @@ A flow field holds, for every cell, the direction of the next step towards a set
 - `canStep(a, b)`: whether a unit may step straight from cell `a` to the adjacent cell `b`.
 - `canStepDiag(a, b)`: whether a unit may step diagonally from `a` to `b` (usually `cornerFree`).
 
-A straight step into cell `c` costs `cost[c]`, a diagonal step ⌊`cost[c]` × 1.4142⌋; a step into a goal cell always counts as 10. Distances are integer sums, so results do not depend on floating-point rounding. Cells with cost 0 are never entered. The step rules are asked in the direction a unit moves (from `a` towards the goal).
+A straight step into cell `c` costs `cost[c]` and a diagonal step costs ⌊`cost[c]` × 1.4142⌋. A goal cell always has a base cost of 10, so entering it costs 10 for a straight step and 14 for a diagonal step. Distances are integer sums, so results do not depend on floating-point rounding. Cells with cost 0 are never entered. The step rules are asked in the direction a unit moves (from `a` towards the goal).
+
+`FlowFields` calls `canStep(a, b)` or `canStepDiag(a, b)` only when going through `b` would lower the best known cost from `a` to a goal. Equal-cost routes keep the first direction. Treat the callbacks as passability queries and avoid relying on how often they run.
 
 ### Requesting a field
 

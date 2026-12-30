@@ -13,7 +13,7 @@ import { PARTS, PRESS_ALL, PRESS_MOST, TP, fileAlignment, parallelSpan, partsAt,
  * The fractional numbers the layout passes between its functions. They are fields of one object, not module-level
  * variables: an engine may box a fractional number anew each time a module-level variable is set (V8 in Node 22
  * does), and the layout sets these thousands of times a step, which made it the bulk of the garbage a step leaves.
- * For the same reason the functions the layout calls most often in its inner loops (`parts`, `ease`, `wayTilt`)
+ * For the same reason the functions the layout calls most often in its inner loops (`parts`, `ease`)
  * take their fractional arguments and give their fractional results here: an engine that does not inline a call
  * boxes each fractional number passed to it or returned by it.
  */
@@ -57,8 +57,6 @@ const NUM = {
   PRESS_RHO: 1,
   /** Set by `far`. */
   FAR: 0,
-  /** Set by `wayTilt`: how much the way narrows or widens per unit of trail about a point of the table. */
-  WT: 0,
   /** Arguments of `parts` (see there) and what it returns. */
   P_LO: 0,
   P_HI: 0,
@@ -1177,6 +1175,8 @@ function lay(g: March, M: MarchRules, dt: number, lead: number, real: boolean): 
  * behind the probe, as far as the layout has asked so far (WAY_HAVE points).
  */
 let WAY_L = new Float64Array(256), WAY_R = new Float64Array(256), WAY_HAVE = 0;
+/** Each slope needs the next width, so only the first WAY_HAVE - 1 slopes are valid. */
+let WAY_SLOPE = new Float64Array(256);
 /** The same of the widths the rows keep their files by (`TP.EL`, `TP.ER`). */
 let WAY_EL = new Float64Array(256), WAY_ER = new Float64Array(256);
 /** And `far` of each of those points. */
@@ -1192,13 +1192,13 @@ function extendWay(g: March, first: number): void {
   }
 }
 
-/** How much the way narrows or widens per unit of trail about point j of the table, on the side where that is more, into `NUM.WT`. */
+/** How much the way narrows or widens per unit of trail about point j, on the side where that is more. */
 function wayTilt(j: number): void {
   const a = j > 0 ? j - 1 : 0, b = j + 1;
   let dl = WAY_L[b] - WAY_L[a], dr = WAY_R[b] - WAY_R[a];
   if (dl < 0) dl = -dl;
   if (dr < 0) dr = -dr;
-  NUM.WT = (dl > dr ? dl : dr) / ((b - a) * NUM.WAY_STEP);
+  WAY_SLOPE[j] = (dl > dr ? dl : dr) / ((b - a) * NUM.WAY_STEP);
 }
 
 /**
@@ -1241,14 +1241,8 @@ function way(g: March, M: MarchRules, b: number, rad: number): void {
       WAY_EASED = true;
     }
   }
-  wayTilt(j);
-  const t0 = NUM.WT;
-  wayTilt(j + 1);
-  const t1 = NUM.WT;
-  wayTilt(j > 0 ? j - 1 : 0);
-  const tb = NUM.WT;
-  wayTilt(j + 2);
-  const tilt = ((tb + 2 * t0 + t1) * (1 - u) + (t0 + 2 * t1 + NUM.WT) * u) / 4;
+  const t0 = WAY_SLOPE[j], t1 = WAY_SLOPE[j + 1], tb = WAY_SLOPE[j > 0 ? j - 1 : 0];
+  const tilt = ((tb + 2 * t0 + t1) * (1 - u) + (t0 + 2 * t1 + WAY_SLOPE[j + 2]) * u) / 4;
   NUM.WAY_TILT = tilt < TILT ? tilt : TILT;
 }
 
@@ -1263,6 +1257,7 @@ function wayFill(n: number): void {
     };
     WAY_L = grow(WAY_L);
     WAY_R = grow(WAY_R);
+    WAY_SLOPE = grow(WAY_SLOPE);
     WAY_EL = grow(WAY_EL);
     WAY_ER = grow(WAY_ER);
     WAY_FAR = grow(WAY_FAR);
@@ -1271,6 +1266,7 @@ function wayFill(n: number): void {
     trailAt(WAY_G, WAY_M, NUM.WAY_BASE + WAY_HAVE * NUM.WAY_STEP);
     WAY_L[WAY_HAVE] = TP.L;
     WAY_R[WAY_HAVE] = TP.R;
+    if (WAY_HAVE > 0) wayTilt(WAY_HAVE - 1);
     WAY_EL[WAY_HAVE] = TP.EL;
     WAY_ER[WAY_HAVE] = TP.ER;
     far(WAY_G);

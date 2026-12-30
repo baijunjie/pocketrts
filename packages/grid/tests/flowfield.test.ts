@@ -40,6 +40,26 @@ describe('cornerFree: the diagonal step rule', () => {
 });
 
 describe('FlowFields', () => {
+  it('keeps the first equal route across budget slices and skips step checks that cannot improve it', () => {
+    // Both middle cells are tied between the two seeds, one by straight steps and one by diagonals.
+    const grid = plain(5), left = grid.cell(1, 2), right = grid.cell(3, 2);
+    const straight = grid.cell(2, 2), diagonal = grid.cell(2, 1);
+    grid.cost.fill(0);
+    for (const c of [left, right, straight, diagonal]) grid.cost[c] = 10;
+    let checks = 0;
+    const allow = (): boolean => { checks++; return true; };
+    const ff = new FlowFields(5, 5, [{ cost: grid.cost, canStep: allow, canStepDiag: allow }], { budget: 1 });
+    const f = ff.get(0, 0, 0, () => Int32Array.of(left, right));
+    for (let tick = 1; tick <= 4; tick++) {
+      ff.maintain(tick);
+      expect(walk(ff, f.dirs, straight)).toEqual([straight, left]);
+      expect(walk(ff, f.dirs, diagonal)).toEqual([diagonal, left]);
+      expect(f.pending).toBe(tick < 4);
+      // Only the first seed offers a shorter path. The later pops offer ties or longer paths.
+      expect(checks).toBe(2);
+    }
+  });
+
   it('every cell reached leads to the goal along open, allowed steps, and the route length is the shortest', () => {
     const n = 24;
     const g = plain(n, rockyCells(n));

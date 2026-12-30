@@ -296,16 +296,10 @@ export class FlowFields {
       for (let dir = 0; dir < 8; dir++) {
         const nc = c + off[dir];
         if (cost[nc] === 0) continue;
-        let nd: number;
-        // The search spreads out from the goal: this edge is a unit stepping from nc to c
-        if (dir & 1) {
-          if (!layer.canStepDiag(nc, c)) continue;
-          nd = d + cd;
-        } else {
-          if (!layer.canStep(nc, c)) continue;
-          nd = d + cc;
-        }
+        const nd = d + (dir & 1 ? cd : cc);
+        // Ties keep the first direction. Only a shorter route needs the step rule, from nc towards the goal.
         if (nd < dist[nc]) {
+          if (dir & 1 ? !layer.canStepDiag(nc, c) : !layer.canStep(nc, c)) continue;
           dist[nc] = nd;
           dirs[nc] = (dir + 4) & 7;
           if (hs >= hd.length) {

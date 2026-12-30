@@ -1,5 +1,14 @@
 # Package release notes
 
+## December 2026 flow field and column march performance
+
+`@pocketrts/grid` 0.21.1 skips `canStep` and `canStepDiag` when a route cannot improve a cell's distance.
+Treat these callbacks as passability queries. Their call count can decrease even though directions, tie-breaking
+and the search budget stay the same.
+
+Column marches reuse the slope of each sampled passage width within a layout. The calculation keeps the same
+precision and arithmetic order. The public API and snapshot formats are unchanged.
+
 ## December 2026 finger pan and zoom modes
 
 `@pocketrts/input` 0.17.0 adds [`pinchMode`](../packages/input/README.md#choosing-how-two-fingers-move-the-camera)
