@@ -52,6 +52,9 @@ ES module, TypeScript types included. The build bundles the math, noise and rand
 | `nearestCell(w, h, cell, maxR, ok)` | Find the accepted cell closest by Euclidean distance across all square rings up to `maxR`. |
 | `chamferDistance(src, w, h)` | Two-pass distance to the nearest source cell. |
 | `BucketGrid` | Counting-sort bucket grid rebuilt each step: `build(n, x, y, alive)`, `start` / `items` runs per cell, `cellAt`, `forEachNear(x, y, range, visit)`. |
+| `BucketGrid.indexGroups`, `groupEnd`, `invalidateGroups` | Index consecutive items with the same caller-supplied key so a query can skip an entire run across cells and rows. |
+| `BucketGrid.resetExtent`, `includeExtent`, `contactRange`, `maxDisplacement` | Track radii and displacement from indexed positions to bound contact and centre-distance searches between builds. |
+| `BucketRows` | Reuse a cursor to scan nonempty row segments in grid order and narrow the remaining search with a conservative distance bound. |
 | `stampDisc(vis, stamped, w, h, cx, cy, r)` | Reveal a disc of cells; repeated stamps from one cell cost nothing. |
 | `FogOfWar(w, h, sides, side?)` | Fog of war for sides 1 to `sides` (0 = the whole map): `update(vis, version)` takes each side's visible cells once per version and adds them to that side's explored cells; `watch(side)` switches the view; `visible` / `explored` are the viewed side's arrays (a different array after `watch`, so read them through the getters) and `isVisible` / `isExplored` ask about the viewed side; `visibleOf` / `exploredOf` give any side's arrays; `reset()` forgets everything. |
 | `inPolygon(points, x, y)`, `polygonDist(points, x, y)` | Even–odd containment and distance to the outline of a flat `[x0, y0, x1, y1, …]` polygon. |

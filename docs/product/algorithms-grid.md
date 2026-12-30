@@ -140,12 +140,33 @@ For movement rules with one-way or diagonal steps, see `docs/product/algorithms-
 
 ## Bucket grid
 
-`BucketGrid(gw, gh, cellSize, capacity)` groups entities by cell for neighbour queries and is rebuilt every step.
+`BucketGrid(gw, gh, cellSize, capacity)` groups entities by cell for neighbour queries. Positions, radii, displacement and search ranges are in world units.
 
-- `build(n, x, y, alive)` sorts entities 0 to n − 1 at (`x[i]`, `y[i]`) into cells, skipping those whose `alive[i]` is 0. Positions must lie inside the grid (0 ≤ x < `gw` × `cellSize`, same for y) and at most `capacity` entities may be alive.
-- The entities in cell `c` are `items[start[c]]` up to (not including) `items[start[c + 1]]`, in increasing index order; `start` has `gw × gh + 1` entries. Because cells are row-major, one row segment from column x0 to x1 is the single run `start[row + x0]` to `start[row + x1 + 1]`. `count` is scratch space whose contents after `build` are unspecified.
-- `cellAt(x, y)` is the cell holding a world position.
-- `forEachNear(x, y, range, visit)` calls `visit(i)` for every entity in the cells overlapping the square of half-size `range` around (x, y), clamped to the grid, row by row; entities are not filtered by distance. `visit` returning true stops the walk; the call returns whether it was stopped.
+- `build(n, x, y, alive)` indexes slots 0 to n − 1 at (`x[i]`, `y[i]`), skipping those whose `alive[i]` is 0. Positions must lie inside the grid (0 ≤ x < `gw` × `cellSize`, likewise for y). The slot count can exceed `capacity`. `build` throws `RangeError` if the live count exceeds `capacity`. Rebuild before querying after a failed build or slot reuse.
+- `cellAt(x, y)` gives the cell holding a world position. Cell `c` holds entity indices in increasing order at offsets `[start[c], start[c + 1])` in `items`. For a row starting at cell `row`, columns x0 through x1 occupy `[start[row + x0], start[row + x1 + 1])`. The last entry of `start` at `gw × gh` gives the live count. The contents of `count` after a build are unspecified.
+- `forEachNear(x, y, range, visit)` calls `visit(i)` in grid order for the cells overlapping the square of half-size `range` around (x, y), clamped to the grid. `Infinity` covers the whole grid. Returning true from `visit` stops the walk. The call returns whether it stopped early. The caller checks exact distances and current liveness.
+
+### Skipping groups
+
+`indexGroups(groupOf)` asks for a numeric key once per indexed entity. Consecutive equal keys in `items` form a run that can cross cells and rows. At any item offset `k`, `groupEnd[k]` is the exclusive end offset of that run. A caller that can exclude the entire group can continue at that offset. The grid preserves item order.
+
+The grid lends out `groupEnd` as an `Int32Array` until the next build, reindex or `invalidateGroups()`. It is `undefined` without a valid index, including when the key callback throws. If a key changes, the caller must reindex or invalidate before the next query.
+
+### Motion between builds
+
+Immediately after building, call `resetExtent(maxRadius)` with an upper bound on every indexed radius. This starts `maxDisplacement` at zero. After each move, push or radius change, call `includeExtent(radius, dx, dy)` before querying again. Supply the current radius and total displacement from the centre at build time, including any earlier moves in this step.
+
+- `maxDisplacement` is the largest reported `max(|dx|, |dy|)`. Add it to a bound on current centre distance to cover the corresponding indexed centres.
+- `contactRange(radius, extra = 0)` gives a conservative square half-size around the querying body's current centre. It covers the query radius, any extra surface separation and the largest of the initial `maxRadius` and each reported radius plus that body's axis displacement. It includes a rounding allowance for touching bodies.
+- Both bounds can only grow until reset. Every build sets both to `Infinity` until tracking starts. A nonfinite displacement makes both infinite. A negative or nonfinite radius or extra separation leaves the corresponding contact search unbounded.
+
+### Row queries
+
+`new BucketRows(grid)` creates a reusable cursor. `reset(x, y, range = Infinity)` starts with the same search square as `forEachNear`. A negative or `NaN` initial range selects the whole grid. Finish the walk before rebuilding the grid or resetting the cursor.
+
+`next(bound?, from = 0)` returns true for each nonempty row segment in grid order and false when exhausted. Read `grid.items` at offsets `[rows.start, rows.end)` for cursor `rows`. Passing the end of a skipped run as `from` excludes earlier offsets, even across rows. `firstCell` still identifies the leftmost cell of the clipped row segment even when `from` advances `start` into a later cell.
+
+A smaller nonnegative finite `bound` narrows the remaining square with a rounding allowance. A later call cannot widen it. Omitted, negative or nonfinite bounds leave the current square intact. Omit the bound throughout to scan the full initial square. Each bound must cover the indexed positions of all candidates still relevant to any result, including movement and ties. The caller decides how to break ties.
 
 ## Field of view
 

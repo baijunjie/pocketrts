@@ -33,6 +33,7 @@ worlds, 0.6.0 or later for batched simulations, or `@pocketrts/net` 0.10.0 or la
 
 | Task | Entry point |
 | --- | --- |
+| [Skip groups and bound neighbour searches](#bucket-queries) | `BucketGrid` and `BucketRows` from `@pocketrts/grid` |
 | [Compare routes and pick a fallback](#directed-reachability) | `GridReach` from `@pocketrts/grid` |
 | [Keep a choice stable during a press](#dynamic-action-menus) | `mountActionMenu` from `@pocketrts/input/hud/kit` |
 | [Undo page zoom and absorb accidental back navigation](#keep-the-browser-from-interrupting-a-match) | `mountZoomReset`, `mountBackGuard` and `mountEdgeSwipeGuard` from `@pocketrts/input/page/kit` |
@@ -422,6 +423,93 @@ slot and state together, including paused slots. On a fresh simulation verify th
 slot and field schema, restore AI, control, random state, navigation and march memory, then
 verify the world checksum. Reject the entire attempt on failure. Supply these calls to the
 scheduler's snapshot provider. Old application-specific bytes need their original reader.
+
+## Bucket queries
+
+With `@pocketrts/grid` 0.23.0, build once per step. Keep the indexed centres available
+while the simulation changes the live positions. This example uses the game's existing
+previous-position arrays and a stable numeric group per slot.
+
+```ts
+import { BucketGrid, BucketRows } from '@pocketrts/grid';
+
+const grid = new BucketGrid(width, height, cellSize, capacity);
+const rows = new BucketRows(grid);
+const groupOf = (i: number) => group[i];
+
+function beginStep(n: number, maxRadius: number) {
+  grid.build(n, buildX, buildY, alive);
+  grid.indexGroups(groupOf);
+  grid.resetExtent(maxRadius);
+}
+
+function moved(i: number) {
+  grid.includeExtent(radius[i], x[i] - buildX[i], y[i] - buildY[i]);
+}
+
+function contacts(i: number, extra: number) {
+  rows.reset(x[i], y[i], grid.contactRange(radius[i], extra));
+  while (rows.next()) {
+    for (let k = rows.start; k < rows.end; k++) {
+      const j = grid.items[k];
+      if (j === i || !alive[j]) continue;
+      const dx = x[j] - x[i], dy = y[j] - y[i], reach = radius[i] + radius[j] + extra;
+      if (dx * dx + dy * dy <= reach * reach) recordPair(i, j);
+    }
+  }
+}
+```
+
+Use an upper bound on every indexed radius for `maxRadius`. Report each move, push or
+radius change before the next query. After several pushes, `moved` still measures from the
+same build position. Include any additional interaction distance in `extra`. Collect pairs
+before moving bodies again. A smaller hard cap on the search square can exclude contacts
+unless it independently covers all relevant build positions.
+
+This nearest-centre search keeps the first equal-distance match in grid order. It checks
+the group only at the start of a run or when entering one midway. Each skipped run can
+carry the item offset `k` into later rows. For included runs the example still checks
+individual entities for liveness.
+
+```ts
+function nearestOutsideGroup(i: number, range: number) {
+  const ends = grid.groupEnd, mine = groupOf(i);
+  let best = range, found = -1, k = 0, check = 0;
+  rows.reset(x[i], y[i]);
+  while (rows.next(best + grid.maxDisplacement, k)) {
+    for (k = rows.start; k < rows.end; k++) {
+      const j = grid.items[k];
+      if (k >= check) {
+        check = ends ? ends[k] : k + 1;
+        if (groupOf(j) === mine) {
+          k = check - 1;
+          continue;
+        }
+      }
+      if (!alive[j]) continue;
+      const dx = x[j] - x[i], dy = y[j] - y[i];
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < best || (found < 0 && d === best)) {
+        found = j;
+        best = d;
+      }
+    }
+  }
+  return found;
+}
+```
+
+If a key changes, call `invalidateGroups()` or `indexGroups(groupOf)` before the next
+search. Rebuild for new or reused slots. Indexing takes one pass over live items and
+allocates four bytes per capacity slot on first use. Alternating groups give little
+opportunity to skip. Movement tracking and a reusable cursor need constant space.
+Both loops read item offsets directly and allocate nothing per candidate.
+
+Keep a distance bound large enough for every result, including equal scores, movement
+and any scoring bonuses. A query seeking two answers needs the larger of their bounds.
+For a score with no safe distance bound, use `rows.next(undefined, k)` throughout.
+Narrowing is permanent until `reset`. Filtering and tie-breaking belong to the caller.
+`@pocketrts/units`'s `acquireTarget` chooses the smaller stable ID on equal scores.
 
 ## Oriented contacts
 

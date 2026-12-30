@@ -1,5 +1,18 @@
 # Package release notes
 
+## December 2026 bucket queries
+
+`@pocketrts/grid` 0.23.0 adds optional group indexing, contact bounds for moving bodies
+and a reusable `BucketRows` cursor. See [Bucket queries](rts-integration.md#bucket-queries)
+for the update order and examples. Rebuild the index after slot reuse and report displacement
+from the indexed position after every move. Check that any distance bound includes ties
+and all applicable bonuses before using it to prune later rows.
+
+Ordinary in-grid queries retain their order and results. `forEachNear` now clamps very large
+ranges, including Infinity, without 32-bit wraparound. Building with more live entities than
+capacity throws `RangeError`. Re-test simulations that used oversized ranges or exceeded
+capacity. Use one grid version on all peers and replay recordings with their original version.
+
 ## December 2026 fixed-step simulation batches
 
 `@pocketrts/sync` 0.3.0 adds [`planStepBatch`](../packages/sync/README.md#optional-fixed-step-batching) for local simulations.
