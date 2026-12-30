@@ -5,6 +5,7 @@ import {
   SimFailure,
   SimHost,
   defineSync,
+  planStepBatch,
   type CommandSource,
   type FromSim,
   serveSim,
@@ -92,9 +93,10 @@ class ManualTransport implements SimTransport<Opts, Cmd> {
     this.queue.push(structuredClone(msg));
   }
   /** Handle and deliver the next `n` requests. */
-  deliver(n = 1): void {
+  deliver(n = 1, simMs?: number): void {
     for (let k = 0; k < n; k++) {
       const r = this.host.handle(this.queue.shift()!);
+      if (r.msg.k === 'ran' && simMs !== undefined) r.msg.ms = simMs * r.msg.ticks;
       this.onmessage?.({ data: structuredClone(r.msg, { transfer: r.transfer }) });
     }
   }
@@ -517,5 +519,120 @@ describe('SimClient failures', () => {
     const { c } = client(t);
     t.deliver();
     await expect(c.ready).rejects.toMatchObject({ phase: 'init', reason: 'replica', message: expect.stringContaining('layout differs') });
+  });
+});
+
+describe('fixed-step scheduling with SimClient', () => {
+  function session(script: Script = {}) {
+    const transport = new ManualTransport();
+    const { c, commands } = client(transport, script);
+    transport.deliver();
+    let acc = 0;
+    let draining = false;
+
+    function submit(refill: boolean) {
+      if (c.busy || !c.alive) return;
+      const plan = planStepBatch({
+        pendingSteps: Math.floor(acc / DT), tickMs: DT, simMs: c.simMs, shortSteps: 2, draining,
+        needsReply: !!script[c.frame + 1]?.some(cmd => cmd.k === 'spawn'),
+      });
+      if (refill && !plan.canRefill) return;
+      for (let i = 0; i < plan.steps; i++) {
+        expect(c.step()).toBe(true);
+        acc -= DT;
+      }
+      draining = plan.draining;
+      c.flush(true);
+    }
+
+    function frame(elapsed: number) {
+      if (c.replica.paused) {
+        acc = 0;
+        draining = false;
+        if (!c.busy && c.step(true)) c.flush(true);
+        return;
+      }
+      acc = Math.min(8 * DT, acc + elapsed);
+      submit(false);
+    }
+
+    function reply(simMs: number, allowRefill = true) {
+      transport.deliver(1, simMs);
+      if (allowRefill && !c.replica.paused && !c.replica.events.length) submit(true);
+    }
+
+    const sizes = () => transport.posted.flatMap(m => m.k === 'run' ? [m.frames.length] : []);
+    return { c, commands, frame, reply, sizes, remaining: () => acc };
+  }
+
+  it('caps time while busy and yields to the host before a refill and after a receipt', () => {
+    const script: Script = { 4: [{ k: 'spawn', x: 3, y: 5 }] };
+    const { c, commands, frame, reply, sizes, remaining } = session(script);
+    frame(DT);
+    frame(10 * DT);
+    expect(sizes()).toEqual([1]);
+    reply(DT, false);
+    expect(remaining()).toBe(8 * DT);
+    expect(sizes()).toEqual([1]);
+    frame(0);
+    reply(DT - 1);
+    expect(sizes()).toEqual([1, 2, 1]);
+    reply(DT - 1);
+    expect(c.replica.events.splice(0)).toEqual([{ k: 'spawn', tick: 3, id: OPTS.dots + 1 }]);
+    expect(sizes()).toEqual([1, 2, 1]);
+    expect(remaining()).toBe(5 * DT);
+    frame(0);
+    reply(DT - 1);
+    reply(DT - 1);
+    expect(sizes()).toEqual([1, 2, 1, 2, 2]);
+    expect(remaining()).toBe(DT);
+    frame(0);
+    reply(DT - 1);
+    expect(sizes()).toEqual([1, 2, 1, 2, 2, 1]);
+    expect(remaining()).toBe(0);
+    expect(commands.asked).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expectReplica(c.replica, direct(script, 9).world);
+  });
+
+  it('defers fast catch-up to a frame, retaining fractional time and respecting another request in flight', async () => {
+    const { c, frame, reply, sizes, remaining } = session();
+    frame(DT);
+    frame(7.5 * DT);
+    reply(DT);
+    const count = c.call('count');
+    reply(DT - 1);
+    expect(sizes()).toEqual([1, 2]);
+    reply(DT - 1, false);
+    expect(await count).toBe(OPTS.dots);
+    frame(0);
+    reply(DT / 2 - 1);
+    expect(sizes()).toEqual([1, 2, 2]);
+    frame(0);
+    expect(sizes()).toEqual([1, 2, 2, 3]);
+    expect(remaining()).toBe(DT / 2);
+    reply(DT);
+    expect(c.tick).toBe(8);
+  });
+
+  it('lets the host clear the backlog on pause and send the resume command in the next frame slot', () => {
+    const script: Script = { 2: [{ k: 'pause', on: true }] };
+    const { c, frame, reply, sizes, remaining } = session(script);
+    frame(DT);
+    frame(8 * DT);
+    reply(DT);
+    reply(DT);
+    expect(c.replica.paused).toBe(true);
+    expect(c.frame).toBe(2);
+    script[3] = [{ k: 'pause', on: false }];
+    frame(10 * DT);
+    expect(remaining()).toBe(0);
+    reply(DT - 1);
+    expect(c.replica.paused).toBe(false);
+    expect(c.tick).toBe(2);
+    frame(6 * DT);
+    expect(sizes()).toEqual([1, 2, 1, 6]);
+    reply(DT);
+    expect(c.frame).toBe(9);
+    expect(c.tick).toBe(8);
   });
 });

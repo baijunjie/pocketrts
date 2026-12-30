@@ -1,3 +1,4 @@
+export * from './batch.js';
 export * from './client.js';
 export * from './host.js';
 export * from './queue.js';

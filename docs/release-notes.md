@@ -1,5 +1,12 @@
 # Package release notes
 
+## December 2026 fixed-step simulation batches
+
+`@pocketrts/sync` 0.3.0 adds [`planStepBatch`](../packages/sync/README.md#optional-fixed-step-batching) for local simulations.
+It uses recent tick cost to split a backlog, lets a command get an earlier reply and
+reports when another batch can start on a worker reply. Existing clients keep their
+scheduling behaviour. The snapshot format and session messages are unchanged.
+
 ## December 2026 member steering and line reach
 
 `@pocketrts/grid` 0.22.4 measures the walk from a place to its destination once and skips

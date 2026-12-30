@@ -182,6 +182,29 @@ On the host:
 
 Replies are applied in posting order. Requests (`run` and `call`) may be posted before `ready`.
 
+### Optional fixed-step batching
+
+`planStepBatch(options: StepBatchOptions)` returns a `StepBatchPlan` for one batch. It has no internal state and consumes no time or commands. The game chooses when to use it, accumulates elapsed time and sets any backlog cap.
+
+- `pendingSteps` counts whole ticks available after excluding work already submitted. It must be a non-negative safe integer.
+- `tickMs` is the fixed duration of one tick, finite and positive. `simMs` is the recent cost per tick in milliseconds, finite and non-negative. `SimClient.simMs` starts at zero.
+- `shortSteps` is an optional positive safe integer. Omit it to take all pending steps with both `draining` and `canRefill` false.
+- `draining` and `needsReply` default to false. The game supplies `draining` from the last completed submission and sets `needsReply` when a command in the first step awaits a reply.
+
+A non-number for a numeric option throws `TypeError`. A number outside its allowed range or an invalid step count throws `RangeError`.
+
+With `shortSteps` set, short batches start when `simMs >= tickMs`. While `draining`, they continue as long as `simMs × shortSteps >= tickMs`. This keeps a small drop in tick cost from releasing the entire backlog.
+
+| Result | Meaning |
+|--------|---------|
+| `steps` | All pending steps, capped in a short batch at `shortSteps` or at one if `needsReply` is true. |
+| `draining` | True if submitting all `steps` would leave at least one whole tick pending. |
+| `canRefill` | True if this is a short batch and at least `shortSteps` ticks are available before submission, even when a reply limits `steps` to one. |
+
+After the client applies a `ran` reply, the game can plan again using the latest cost and only the time already accumulated. It can submit immediately if `canRefill` is true, the client is alive and idle, and the game allows it. Visibility, pause, pending events and lockstep scheduling remain under the game's control.
+
+Deduct only the steps accepted by `step()` and keep fractional time. Carry the returned `draining` forward only after submitting the full plan. Deferring a batch leaves the backlog and flag intact. When discarding the backlog on pause, clear `draining` too.
+
 ### Frame numbering
 
 Frames are numbered from 1 after setup. A frame counts once the simulation has run it, advanced or paused, so in a lockstep match a frame is a slot (see `docs/product/netplay-overview.md` "Lockstep with the simulation in a worker"). `step` asks for the number after every frame run, in flight and in the current batch.

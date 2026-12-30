@@ -50,6 +50,7 @@ ES module, TypeScript types included.
 | `LocalTransport(host)` | Run a host on the calling thread, with the same asynchronous delivery and structured cloning as a worker. |
 | `SimTransport` | How a client talks to the simulation; a browser `Worker` fits as it is. Replies must arrive asynchronously. |
 | `SimClient(options)` | The main thread's end of a session (below). |
+| `planStepBatch`, `StepBatchOptions`, `StepBatchPlan` | Choose how many fixed steps to submit together and whether a worker reply can trigger the batch. |
 | `SimFailure` | Why a session ended: `phase` (`init` or `run`), `reason` (`transport`, `simulation` or `replica`), `message`. |
 | `ToSim`, `FromSim`, `Frame`, `CommandSource` | The session messages, a frame, and where commands come from. |
 
@@ -138,3 +139,47 @@ function frame(dt: number) {
   render(sim.replica, sim.alpha(acc));
 }
 ```
+
+### Optional fixed-step batching
+
+For local play, replace the stepping loop above with a call to `advance(dtMs)` on each running frame.
+While the simulation is paused, call `advance(0)` each frame to allow resume commands.
+Here the game caps the backlog at eight ticks and chooses two ticks per short batch. Omit
+`shortSteps` to take all whole ticks on the next frame. Keep fractional ticks for interpolation
+with `sim.alpha(pending * TICK_MS)`.
+
+```ts
+import { planStepBatch } from '@pocketrts/sync';
+
+let pending = 0;
+let draining = false;
+
+function advance(dtMs: number, refill = false) {
+  if (!sim.alive) return;
+  if (sim.replica.paused) {
+    pending = 0;
+    draining = false;
+    if (!refill && !sim.busy && sim.step(true)) sim.flush(true);
+    return;
+  }
+  pending = Math.min(8, pending + dtMs / TICK_MS);
+  if (sim.busy) return;
+
+  const plan = planStepBatch({
+    pendingSteps: Math.floor(pending), tickMs: TICK_MS, simMs: sim.simMs,
+    shortSteps: 2, draining, needsReply: queue.needsReply,
+  });
+  if (refill && !plan.canRefill) return;
+  let sent = 0;
+  while (sent < plan.steps && sim.step()) sent++;
+  pending -= sent;
+  if (sent === plan.steps) draining = plan.draining;
+  sim.flush(true);
+}
+```
+
+The local queue supplies commands on the first step and reports whether any need a reply
+through a read-only `needsReply` flag. A short batch then submits just that step.
+Call `advance(0, true)` after the client applies a worker's `ran` reply only if the game
+is running, visible and has no events to handle first. This rechecks the latest tick cost
+and spends only time already accumulated. Leave lockstep scheduling to the match.
