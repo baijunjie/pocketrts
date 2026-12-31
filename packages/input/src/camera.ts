@@ -74,9 +74,9 @@ export interface CameraOptions {
   wheelZoomRate?: number;
   /** Ctrl+wheel (trackpad pinch) zoom, per pixel, with each event's delta capped at ±50. Default 0.01. */
   pinchWheelRate?: number;
-  /** Finger pinches pan and zoom together (default) or lock to one action until the pair breaks. */
+  /** Finger pinches combine pan, zoom and enabled turns (default) or lock to one until the pair breaks. */
   pinchMode?: 'combined' | 'exclusive';
-  /** Screen units of midpoint or per-finger radial travel before an exclusive pinch locks. Default 6. */
+  /** Screen units of midpoint, radial or arc travel before an exclusive pinch locks. Default 6. */
   pinchSlop?: number;
   /** Held zoom (`holdZoom`) speed: the zoom is multiplied by `exp(zoomSpeed)` per second. Default 1.5. */
   zoomSpeed?: number;
@@ -118,13 +118,12 @@ const TWIST_SLOP = 0.04;
 
 /** Filter finger motion before the camera accounts for pan drift or applies an anchor. */
 class ExclusivePinch {
-  private mode: 'pan' | 'zoom' | null = null;
+  private mode: 'pan' | 'zoom' | 'turn' | null = null;
   private scale = 1;
   private spanDelta: number | null = 0;
   private rotation = 0;
-  private readonly travel = { a: { x: 0, y: 0 }, b: { x: 0, y: 0 } };
-  private soloReports = 0;
-  private twisting = false;
+  private readonly travelA = { x: 0, y: 0 };
+  private radius?: number;
 
   constructor(private readonly x: number, private readonly y: number) {}
 
@@ -138,36 +137,38 @@ class ExclusivePinch {
       this.spanDelta = this.spanDelta === null || step.spanDelta === undefined ? null : this.spanDelta + step.spanDelta;
       this.rotation = twist ? this.rotation + rotation : 0;
 
-      const pan = Math.hypot(step.x1 - x0, step.y1 - y0);
-      // Half the span change is each finger's radial travel. Hand-built steps without spacing use
-      // a nominal radius of 100 screen units (one unit per percent of zoom).
-      const zoom = this.spanDelta === null ? 100 * Math.abs(scale - 1) : Math.abs(this.spanDelta) / 2;
-      const moving = Math.max(pan, zoom) > slop;
-      const turning = this.twisting || Math.abs(this.rotation) >= TWIST_SLOP;
+      if (step.span0 !== undefined) this.radius ??= step.span0 / 2;
 
-      if (step.singlePointer) {
-        // Only one finger moved, so it travelled twice as far as the midpoint. A jitter report
-        // from its partner must not count as the other half of a simultaneous move.
-        const finger = this.travel[step.singlePointer];
-        finger.x += 2 * (step.x1 - step.x0);
-        finger.y += 2 * (step.y1 - step.y0);
-        const { a, b } = this.travel;
-        const paired = Math.min(Math.hypot(a.x, a.y), Math.hypot(b.x, b.y)) > slop;
-        // Allow two staggered updates before treating sustained motion as a stationary-finger pinch.
-        if (paired || (!moving && !turning)) this.soloReports = 0;
-        else if (++this.soloReports <= 2) return null;
-      } else this.soloReports = 0;
-      if (moving) {
-        // With one finger fixed, even a slight deviation from a radial spread makes pan larger.
-        const radial = this.soloReports > 0 && zoom > slop && pan - zoom <= slop;
-        this.mode = zoom >= pan || radial ? 'zoom' : 'pan';
-      } else if (!turning) return null;
-      this.twisting = true;
-      rotation = this.rotation;
-      this.rotation = 0;
+      const dx = step.x1 - x0, dy = step.y1 - y0;
+      if (step.singlePointer || step.deltaA) {
+        // The two displacements sum to twice the midpoint displacement. Any number of
+        // one-sided reports could still be the first half of a pan along the finger line.
+        const a = this.travelA;
+        a.x += step.deltaA?.x ?? (step.singlePointer === 'a' ? 2 * (step.x1 - step.x0) : 0);
+        a.y += step.deltaA?.y ?? (step.singlePointer === 'a' ? 2 * (step.y1 - step.y0) : 0);
+        if (Math.min(Math.hypot(a.x, a.y), Math.hypot(2 * dx - a.x, 2 * dy - a.y)) <= slop) return null;
+      }
+
+      // Compare all three motions in screen units at the initial radius. Hand-built steps
+      // without spacing use a nominal radius of 100 (one unit per percent of zoom).
+      const pan = Math.hypot(dx, dy);
+      const radius = this.radius ?? 100;
+      const zoom = this.spanDelta === null ? radius * Math.abs(scale - 1) : Math.abs(this.spanDelta) / 2;
+      // Staggered reports can reverse the finger line twice during a straight pan.
+      // Only the net angle matters until the turn locks.
+      rotation = this.rotation % (2 * Math.PI);
+      if (rotation > Math.PI) rotation -= 2 * Math.PI;
+      else if (rotation <= -Math.PI) rotation += 2 * Math.PI;
+      const turn = Math.abs(rotation) >= TWIST_SLOP ? radius * Math.abs(rotation) : 0;
+      if (Math.max(pan, zoom, turn) <= slop) return null;
+      this.mode = turn > Math.max(pan, zoom) ? 'turn' : zoom >= pan ? 'zoom' : 'pan';
     }
-    if (this.mode === 'pan') return { x0, y0, x1: step.x1, y1: step.y1, scale: 1, rotation };
-    return { x0: this.x, y0: this.y, x1: this.x, y1: this.y, scale: this.mode ? scale : 1, rotation };
+    if (this.mode === 'pan') return { x0, y0, x1: step.x1, y1: step.y1, scale: 1, rotation: 0 };
+    return {
+      x0: this.x, y0: this.y, x1: this.x, y1: this.y,
+      scale: this.mode === 'zoom' ? scale : 1,
+      rotation: this.mode === 'turn' ? rotation : 0,
+    };
   }
 }
 
@@ -425,8 +426,8 @@ export class CameraController {
   /**
    * A finger pinch step (`GestureHandlers.pinch`), between `pinchStart` and `pinchEnd`: zoom by `scale` and turn by
    * `rotation` (when `rotate` and `twist`) about the midpoint, and pan by the midpoint's move, so the ground under the
-   * fingers stays under them. In exclusive mode only the chosen motion applies. Zoom keeps the initial midpoint
-   * fixed, so incidental drift cannot end following. Twist remains independent.
+   * fingers stays under them. In exclusive mode only the chosen motion applies. Zoom and turn keep the initial midpoint
+   * fixed, so incidental drift cannot end following.
    *
    * While following, the camera zooms and turns about the centre and keeps following, until the midpoint has drifted
    * more than `followBreak` from where the pinch began: that is panning, and ends following. The drift is counted

@@ -1,5 +1,17 @@
 # Package release notes
 
+## January 2027 exclusive camera gestures
+
+`@pocketrts/input` 0.18.0 changes [`pinchMode: 'exclusive'`](../packages/input/README.md#choosing-how-two-fingers-move-the-camera)
+to lock each pair to a pan, zoom or turn. Turning requires `rotate: true` and `camera.twist` enabled.
+A zoom or turn stays anchored at the starting midpoint, or at the view centre while following.
+
+Both fingers must move beyond `pinchSlop` before the camera acts in exclusive mode.
+Use the default `'combined'` mode for simultaneous gestures or a pinch with one stationary finger.
+Forward the full `pinchStep` result. The optional `span0` and `deltaA` fields help the controller
+compare turning with other motion in screen units and track both fingers across frames.
+Wheel and trackpad controls are unchanged.
+
 ## December 2026 animated unit culling
 
 `@pocketrts/three` 0.7.0 adds optional frustum filtering for direct batch submissions.

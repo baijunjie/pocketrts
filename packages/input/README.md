@@ -25,7 +25,7 @@ ES module, TypeScript types included.
 |--------|----------------|
 | [`src/index.ts`](src/index.ts) | The package root exposes gesture and camera logic, including the recognizer in [`src/gestures.ts`](src/gestures.ts), the pinch step in [`src/pinch.ts`](src/pinch.ts) and the `Point` type in [`src/point.ts`](src/point.ts). |
 | [`src/battlefield.ts`](src/battlefield.ts) and [`src/battlefieldKit.ts`](src/battlefieldKit.ts) | `BattlefieldInput` interprets presses and `mountBattlefield` routes browser input to it. |
-| [`src/camera.ts`](src/camera.ts) and [`src/browser.ts`](src/browser.ts) | `CameraController` drives a caller-supplied `CameraRig` and applies the configured finger pan and zoom mode. `attachCamera` wires browser events through `@pocketrts/input/browser`. |
+| [`src/camera.ts`](src/camera.ts) and [`src/browser.ts`](src/browser.ts) | `CameraController` drives a caller-supplied `CameraRig` and chooses how finger pans, zooms and turns affect it. `attachCamera` wires browser events through `@pocketrts/input/browser`. |
 | [`src/wheel.ts`](src/wheel.ts), [`src/edge.ts`](src/edge.ts), [`src/focus.ts`](src/focus.ts) and [`src/devices.ts`](src/devices.ts) | Camera and input helpers cover wheel classification, edge scrolling, unit focus, and device and layout routing. |
 | [`src/controls.ts`](src/controls.ts) and [`src/controlsKit.ts`](src/controlsKit.ts) | Core holds the press state and geometry of on-screen controls, and the Kit binds a joystick, slider, held button, compass or press to elements of the page. |
 | [`src/minimap.ts`](src/minimap.ts) and [`src/minimapKit.ts`](src/minimapKit.ts) | Core projects minimap geometry and the Kit mounts a Canvas panel. |
@@ -127,7 +127,7 @@ by checking `event.defaultPrevented` in a listener registered after mounting.
 | `GestureRecognizer` | Recognizes taps, drags and pinches from pointer events (below). |
 | `GestureHandlers` | The callbacks it reports to; all optional. |
 | `GestureOptions` | `tapSlop` (default `TAP_SLOP`, 10) and `minPinchSpan` (default `MIN_PINCH_SPAN`, 1), in coordinate units. |
-| `pinchStep(a0, b0, a1, b1, minSpan?)` | How two pointers moved: `PinchStep` with `scale`, `rotation` and the midpoints before (`x0`, `y0`) and after (`x1`, `y1`). It also supplies `spanDelta` (signed spacing change, zero below the minimum span) and `singlePointer` (`'a'` or `'b'` when just that pointer moved). |
+| `pinchStep(a0, b0, a1, b1, minSpan?)` | How two pointers moved: `PinchStep` with `scale`, `rotation` and the midpoints before (`x0`, `y0`) and after (`x1`, `y1`). Spacing is measured by `span0` (before the step) and `spanDelta` (signed change). If either span is below the minimum, `span0` is omitted and `spanDelta` is zero. When only one pointer moved, `singlePointer` identifies it (`'a'` or `'b'`). Otherwise `deltaA` gives the first pointer’s displacement. |
 | `Point`, `PinchStep` | `{ x, y }`; the step above. |
 
 #### `GestureRecognizer`
@@ -431,8 +431,8 @@ See [Keep the browser from interrupting a match](../../docs/rts-integration.md#k
 | `panSpeed` | one view height a second | Speed of held pans (keys, joystick) and edge scrolling at full push, in screen units a second: a number, or `(width, height) => number`, read each `update`, so the speed follows the view's size (`(w, h) => 1.5 * h` is one and a half view heights a second at any window size or pixel ratio). Keys, joystick and edge share it: pass `holdPan` directions unscaled. |
 | `wheelZoomRate` | 0.0015 | Mouse wheel: zoom × `exp(−deltaY × rate)`, deltas in pixels. |
 | `pinchWheelRate` | 0.01 | Ctrl+wheel, each event's delta capped at ±50. |
-| `pinchMode` | `'combined'` | Pan and zoom together, or choose `'exclusive'` to lock each finger pinch to one of the two. |
-| `pinchSlop` | 6 | Screen units of midpoint travel or half the change in finger spacing to exceed before locking in exclusive mode. |
+| `pinchMode` | `'combined'` | Combine pan, zoom and turn, or choose `'exclusive'` to lock each pair to one action. |
+| `pinchSlop` | 6 | Screen units each finger and the dominant motion must exceed before an exclusive pinch locks. |
 | `zoomSpeed` | 1.5 | Held zoom: zoom × `exp(zoomSpeed)` a second. |
 | `turnSpeed`, `turnTapTime`, `turnStep` | 1.5, 0.25, π/4 | Turn keys: radians a second, the tap time in seconds, the tap's turn. |
 | `orbitTurn`, `orbitTilt` | 0.006, 0.004 | Radians per screen unit of an orbit drag. |
@@ -455,7 +455,7 @@ Rules:
 ### Choosing how two fingers move the camera
 
 ```ts
-const camera = new CameraController(rig, { pinchMode: 'exclusive' });
+const camera = new CameraController(rig, { pinchMode: 'exclusive', rotate: true });
 ```
 
 Pass this camera to `mountBattlefield` or keep the [gesture handlers](#gestures) above.
@@ -463,10 +463,18 @@ If you track the pair yourself, call `camera.pinchStart()` once when it forms,
 `camera.pinch(pinchStep(a0, b0, a1, b1))` for each move and `camera.pinchEnd()` when it breaks or is cancelled.
 Keep the same pointer order across steps.
 
-Exclusive mode filters initial jitter and allows time for the second pointer to report.
-A pan ignores changes in spacing. A zoom keeps the starting midpoint fixed, or the view centre while following,
-so drift cannot break the follow. The choice lasts until the pair ends or `release()` clears it.
-Turning still follows `rotate` and `twist` in both modes. Trackpad and wheel controls are unchanged.
+In `'exclusive'` mode the camera waits for both fingers to move beyond `pinchSlop` from their starting
+positions. It compares midpoint travel (pan), half the change in spacing (zoom) and arc length at
+the starting radius (turn). A turn requires at least 0.04 radians. Once the largest motion exceeds
+`pinchSlop`, the camera applies it from the start and ignores the other two until the pair breaks
+or you call `release()`.
+
+A pan follows the moving midpoint. A zoom or turn keeps the starting midpoint fixed, or the view
+centre while following, so drift cannot break the follow. For example, spreading the fingers first
+locks zoom even if they twist later. Lift a finger and touch again to choose another action.
+
+Use the default `'combined'` to mix motions or keep one finger stationary. In both modes, turning
+requires `rotate: true` and `camera.twist` (on by default). Trackpad and wheel controls are unchanged.
 
 ### Browser adapter
 

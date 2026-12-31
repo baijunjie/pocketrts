@@ -39,7 +39,7 @@ There are three anchors:
 | Anchor | Used by |
 |--------|---------|
 | The pointer | `zoomAt(x, y, …)`: a mouse wheel, Ctrl+wheel and Safari's trackpad pinch zoom about the mouse. |
-| The two fingers' midpoint | Finger pinches use the moving midpoint when panning and the starting midpoint for an exclusive zoom or a twist before locking (see "Finger pinches"). |
+| The two fingers' midpoint | Combined pinches and exclusive pans use the moving midpoint. Exclusive zooms and turns use the starting midpoint (see "Finger pinches"). |
 | The view centre | `zoomCenter`, the zoom slider, held zoom, `turn`, `tilt`, `orbit`, turn keys and `reset`; and every zoom and turn while following (see "Following"). |
 
 ### Pan and grab
@@ -76,7 +76,7 @@ The home orientation is `homeYaw` / `homePitch`, defaulting to the rig's `yaw` a
 Either reset drops held turn keys and replaces any unfinished tap or reset. Releasing a dropped key has no effect.
 
 - **Smooth reset.** Each update takes the shortest turn to the nearest equivalent of `homeYaw`, even when the rig wraps its yaw. The final yaw can differ from `homeYaw` by a whole number of turns. Each enabled axis closes `1 − exp(−12 × dt)` of its remaining gap about the view centre. When all enabled gaps are below 0.002 radians at the start of an update, the angles snap to their targets. If the rig blocks further tilt, the reset finishes at the pitch limit once the yaw is within that tolerance.
-- **Interruption.** A non-zero turn, tilt or finger twist on an enabled axis cancels the reset on both axes, as does a new turn key press with `rotate` enabled. A finger twist requires `twist` to be on. A new tap starts at the current yaw with no carry from the reset. Tilting leaves a tapped turn easing in.
+- **Interruption.** A non-zero turn or tilt applied on an enabled axis cancels the reset on both axes, as does a new turn key press with `rotate` enabled. A finger twist interrupts the reset only when it turns the camera (see "Finger pinches"). A new tap starts at the current yaw with no carry from the reset. Tilting leaves a tapped turn easing in.
 
 ### Turn keys
 
@@ -86,7 +86,7 @@ Either reset drops held turn keys and replaces any unfinished tap or reset. Rele
 - While held, each `update` turns at `turnSpeed` radians a second in the direction of the held keys added up (both directions held cancel out).
 - **Tap step.** A key released less than `turnTapTime` seconds after it was pressed (counted in updates) completes a turn of `turnStep` in its direction: the rest of the step not yet turned (never negative) is turned by easing in. A key held longer stops where it is when released.
 - **Carry.** When a key is pressed while an earlier tap is still easing in, what was left of that turn is carried into the new tap's target, so two quick taps make two full steps.
-- **Easing.** While no turn key is held, each `update` closes `min(1, 12 × dt)` of the gap to the eased turn's target, and snaps to it once within 0.002 radians. `turn`, `reset`, `release` and a twisting finger pinch drop it.
+- **Easing.** While no turn key is held, each `update` closes `min(1, 12 × dt)` of the gap to the eased turn's target, and snaps to it once within 0.002 radians. `turn`, `reset`, `release` and a finger pinch that turns the camera drop it.
 - `releaseTurn` for a direction not held does nothing.
 
 ### Finger pinches
@@ -95,14 +95,20 @@ Forward `GestureRecognizer`'s pinch callbacks to `pinchStart()`, `pinch(step)` a
 
 Call `pinchStart()` when the pair forms. It resets drift and the choice of motion, and stops any current Safari trackpad pinch from driving the camera. Call `pinchEnd()` when the pair breaks or is cancelled. Both `pinchEnd()` and `release()` discard the choice and any pending motion. The finger settings leave wheel and trackpad controls unchanged.
 
-- **`pinchMode: 'combined'` (default).** Each step multiplies the zoom by `scale` within the zoom limits and brings the ground under the previous midpoint to the new midpoint. The camera can pan and zoom at once.
-- **`pinchMode: 'exclusive'`.** The camera waits for a clear movement, then applies the chosen motion from the start of the pinch and keeps that choice until the pair ends. A pan follows the midpoint and ignores changes in spacing. A zoom applies the scale about the starting midpoint and ignores drift. See "Following" for the centre anchor while following.
+- **`pinchMode: 'combined'` (default).** A step can pan, zoom and turn at once, even with one finger stationary. The camera multiplies the zoom by `scale` within the zoom limits, applies any enabled `rotation` and brings the ground under the previous midpoint to the new midpoint.
+- **`pinchMode: 'exclusive'`.** The camera waits, then locks to a pan, zoom or turn until the pair breaks. It applies the chosen motion from the start of the pinch, then only that motion on each subsequent step. A pan follows the midpoint. A zoom or turn keeps the starting midpoint fixed even if the fingers drift. See "Following" for the view centre anchor while following.
 
-**Choosing an exclusive motion.** Compare the midpoint's net displacement with half the absolute net change in spacing, both in screen units. At least one must exceed `pinchSlop`. The larger movement wins, with ties going to zoom. If any step before the choice omits `spanDelta`, the zoom distance for this decision is the absolute percentage change in scale since the start, counting one screen unit per percent.
+**Choosing an exclusive motion.** Each finger must be more than `pinchSlop` screen units from its own starting point. Repeated reports from one finger and stationary frames cannot trigger a choice while the other finger stays within that distance. The largest of the following distances must also exceed `pinchSlop`. It wins, with ties resolved in the order zoom, pan, turn.
 
-A step marked with `singlePointer` can be half of a simultaneous move. Until both fingers have moved more than `pinchSlop` from their starting positions, the camera waits through two consecutive such reports of significant motion or twist. A third can act even with one finger stationary. In this case zoom also wins when its distance exceeds `pinchSlop` and trails the pan distance by at most `pinchSlop`. Steps without `singlePointer` need no wait for a second report.
+| Motion | Distance in screen units since the pinch began |
+|--------|-----------------------------------------------|
+| Zoom | Half the absolute net change in spacing. |
+| Pan | Straight-line displacement of the midpoint. |
+| Turn | Arc length at the starting radius (half the first available `span0`). Use the absolute net angle after wrapping to (−π, π]. Angles smaller than 0.04 radians in magnitude count as zero for this choice. |
 
-**Twist.** In either mode, `rotate` and the writable `twist` property (default true) together enable turning by `rotation`. An applied turn stops turn easing. In exclusive mode a twist can accompany either motion. Before the choice, a net turn of at least 0.04 radians can start a twist about the initial midpoint on its own, leaving pan and zoom undecided.
+**Twist.** In both modes a turn requires `rotate` and the writable `twist` property (default true). An applied turn stops turn easing. While an exclusive pinch is undecided, a step with twisting disabled clears any pending angle. Only pan or zoom can win on that step. Disabling `twist` during a locked turn pauses it without unlocking the pair. Re-enabling it resumes turning from the next step and skips the rotation missed during the pause.
+
+**Hand-built steps.** Forward the full `pinchStep` result to preserve the measurements above. A step with neither `singlePointer` nor `deltaA` skips the individual finger distance check. Without a `span0` measurement the radius defaults to 100 screen units. If any step up to and including the locking step omits `spanDelta`, the zoom distance is the radius times the absolute difference between the cumulative scale and 1.
 
 ### Safari trackpad pinches
 
@@ -168,7 +174,7 @@ Each `update` adds the sources up with edge scrolling and pans by the sum × the
 
 `follow(target)` follows a target: each `update`, the ground at the view centre closes in on the world point `target()` returns, by `1 − exp(−followRate × dt)` of the gap. `following` tells whether something is followed.
 
-- **Kept.** While following, zooms and turns from every source use the view centre so the target stays there. An undecided exclusive pinch or one locked to zoom keeps following regardless of midpoint drift.
+- **Kept.** While following, zooms and turns from every source use the view centre so the target stays there. An exclusive pinch keeps following while undecided or locked to zoom or turn, regardless of midpoint drift.
 - **Ended by the player moving the camera** (`onFollowEnd('moved')`). A pan or grab with a non-zero ground offset ends following (see "Pan and grab"), as does `focus` or a non-empty `focusOn`. For a combined pinch or an exclusive pinch locked to pan, the midpoint's net displacement since `pinchStart` must exceed `followBreak` screen units. The camera suppresses panning while following and starts panning on the step that ends it.
 - **Ended because the target is gone** (`onFollowEnd('lost')`): `target()` returns `null` in an `update`.
 - **Ended by the game** (`onFollowEnd('stopped')`): `stopFollow()`. With nothing followed it does nothing and reports nothing.
@@ -200,8 +206,8 @@ Without `rotate` and `tilt`, `yaw` and `pitch` are never written. Turn keys, `tu
 | `panSpeed` | One view height a second (`(width, height) => height`) | The speed of held pans and edge scrolling at full push, in screen units a second: a number, or a function of the view's `width` and `height` (`PanSpeed`), so the speed can follow the view's size. Sets the initial `panSpeed` property. |
 | `wheelZoomRate` | 0.0015 | Mouse wheel zoom per pixel: zoom × `exp(−deltaY × wheelZoomRate)`. |
 | `pinchWheelRate` | 0.01 | Ctrl+wheel zoom per pixel, each event's delta capped at ±50. |
-| `pinchMode` | `'combined'` | Pan and zoom together or use `'exclusive'` to choose one motion per finger pinch. |
-| `pinchSlop` | 6 | Screen units of midpoint or radial travel to exceed before choosing an exclusive motion (see "Finger pinches"). |
+| `pinchMode` | `'combined'` | Combine pan, zoom and enabled turns or use `'exclusive'` to lock each finger pinch to one motion. |
+| `pinchSlop` | 6 | Screen units each finger and the largest motion must exceed before an exclusive pinch locks (see "Finger pinches"). |
 | `zoomSpeed` | 1.5 | Held zoom: zoom × `exp(zoomSpeed)` a second. |
 | `turnSpeed` | 1.5 | Turn keys, radians a second. |
 | `turnTapTime` | 0.25 | Seconds within which a released turn key completes a step. |

@@ -159,9 +159,9 @@ describe('CameraController: following', () => {
 });
 
 describe('CameraController: exclusive finger pinches', () => {
-  function setup() {
+  function setup(rotate = true) {
     const rig = topDown({ yaw: 0 }), ends: FollowEnd[] = [];
-    const cam = new CameraController(rig, { pinchMode: 'exclusive', rotate: true, onFollowEnd: r => ends.push(r) });
+    const cam = new CameraController(rig, { pinchMode: 'exclusive', rotate, onFollowEnd: r => ends.push(r) });
     const g = new GestureRecognizer({
       pinchStart: () => cam.pinchStart(),
       pinch: s => cam.pinch(s),
@@ -169,6 +169,147 @@ describe('CameraController: exclusive finger pinches', () => {
     });
     return { rig, cam, ends, g };
   }
+
+  function pair(rotate = true) {
+    const input = setup(rotate);
+    input.g.down(1, 350, 300);
+    input.g.down(2, 450, 300);
+    return input;
+  }
+
+  it('zooms alone through a later twist', () => {
+    const { rig, g } = pair();
+    g.move(1, 325, 295);
+    g.move(2, 475, 305);
+    expect(rig.zoom).toBeCloseTo(Math.hypot(150, 10) / 100);
+    expect(rig.yaw).toBe(0);
+    g.move(1, 315, 260);
+    expect(rig.yaw).toBe(0);
+    g.move(2, 485, 340);
+    expect(rig.zoom).toBeCloseTo(Math.hypot(170, 80) / 100);
+    expect(rig).toMatchObject({ x: 5000, y: 5000, yaw: 0 });
+  });
+
+  it('turns alone through later spreading, then chooses again after a lift', () => {
+    const { rig, g } = pair();
+    g.move(1, 350, 275);
+    g.move(2, 450, 325);
+    expect(rig.yaw).toBeCloseTo(Math.atan2(50, 100));
+    g.move(1, 320, 240);
+    expect(rig.zoom).toBe(1);
+    g.move(2, 480, 360);
+    expect(rig.yaw).toBeCloseTo(Math.atan2(120, 160));
+    expect(rig).toMatchObject({ x: 5000, y: 5000, zoom: 1 });
+    g.up(2, 480, 360);
+    g.down(3, 420, 240);
+    g.move(1, 300, 240);
+    g.move(3, 440, 240);
+    expect(rig.zoom).toBeCloseTo(1.4);
+    expect(rig.yaw).toBeCloseTo(Math.atan2(120, 160));
+  });
+
+  it('pans alone through later spreading and twisting', () => {
+    const { rig, g } = pair();
+    g.move(1, 380, 302);
+    g.move(2, 480, 298);
+    expect(rig).toMatchObject({ x: 4970, y: 5000, zoom: 1, yaw: 0 });
+    g.move(1, 380, 280);
+    g.move(2, 540, 320);
+    expect(rig).toMatchObject({ x: 4940, y: 5000, zoom: 1, yaw: 0 });
+  });
+
+  it('waits through jitter and repeated one-sided reports before applying the full pan', () => {
+    const { rig, g } = pair();
+    for (const dx of [14, 20, 26]) {
+      g.move(2, 450 + dx, 300);
+      expect(rig).toMatchObject({ x: 5000, y: 5000, zoom: 1, yaw: 0 });
+    }
+    g.move(1, 376, 300);
+    expect(rig).toMatchObject({ x: 4974, y: 5000, zoom: 1, yaw: 0 });
+  });
+
+  it.each(['zoom', 'turn'])('keeps the initial off-centre anchor for a %s even after drift', action => {
+    const { cam, rig } = setup();
+    const anchor = rig.toWorld(200, 150);
+    cam.pinchStart();
+    if (action === 'zoom') {
+      cam.pinch(step([150, 150], [250, 150], [125, 145], [285, 155]));
+      cam.pinch(step([125, 145], [285, 155], [220, 100], [380, 220]));
+      expect(rig.zoom).toBeCloseTo(2);
+      expect(rig.yaw).toBe(0);
+    } else {
+      cam.pinch(step([150, 150], [250, 150], [160, 120], [240, 180]));
+      cam.pinch(step([160, 120], [240, 180], [300, 60], [300, 260]));
+      expect(rig.zoom).toBe(1);
+      expect(rig.yaw).toBeCloseTo(Math.PI / 2);
+    }
+    close(rig.toWorld(200, 150), anchor);
+  });
+
+  it.each(['rotate', 'twist'])('excludes disabled %s from the choice', setting => {
+    const { cam, rig, g } = pair(setting !== 'rotate');
+    if (setting === 'twist') cam.twist = false;
+    g.move(1, 350, 275);
+    g.move(2, 450, 325);
+    expect(rig).toMatchObject({ zoom: 1, yaw: 0 });
+    g.move(1, 320, 240);
+    g.move(2, 480, 360);
+    expect(rig.zoom).toBeCloseTo(2);
+    expect(rig.yaw).toBe(0);
+  });
+
+  it('counts both fingers across simultaneous and separate reports', () => {
+    const { rig, cam } = setup();
+    cam.pinchStart();
+    cam.pinch(step([350, 300], [450, 300], [355, 300], [455, 300]));
+    cam.pinch(step([355, 300], [455, 300], [358, 300], [455, 300]));
+    expect(rig.x).toBe(5000);
+    cam.pinch(step([358, 300], [455, 300], [358, 300], [458, 300]));
+    expect(rig).toMatchObject({ x: 4992, zoom: 1, yaw: 0 });
+  });
+
+  it('keeps waiting when a stationary frame follows a one-sided report', () => {
+    const { rig, cam } = setup();
+    cam.pinchStart();
+    cam.pinch(step([350, 300], [450, 300], [350, 300], [476, 300]));
+    cam.pinch(step([350, 300], [476, 300], [350, 300], [476, 300]));
+    expect(rig).toMatchObject({ x: 5000, zoom: 1, yaw: 0 });
+    cam.pinch(step([350, 300], [476, 300], [376, 300], [476, 300]));
+    expect(rig).toMatchObject({ x: 4974, zoom: 1, yaw: 0 });
+  });
+
+  it('pans when separate reports briefly reverse the fingers', () => {
+    const { rig, g } = pair();
+    g.move(1, 460, 300);
+    g.move(2, 560, 300);
+    expect(rig).toMatchObject({ x: 4890, zoom: 1, yaw: 0 });
+  });
+
+  it('compares turn travel at the original finger spacing and filters angular jitter', () => {
+    const { cam, rig } = setup();
+    cam.pinchStart();
+    // The turn starts above 0.04 radians but moves each fingertip only three screen units.
+    cam.pinch(step([350, 300], [450, 300], [350, 297], [450, 303]));
+    expect(rig).toMatchObject({ zoom: 1, yaw: 0 });
+    // About eight units of pan beat the six-unit arc at the original radius of 50.
+    cam.pinch(step([350, 297], [450, 303], [358, 294], [458, 306]));
+    expect(rig).toMatchObject({ x: 4992, y: 5000, zoom: 1, yaw: 0 });
+  });
+
+  it('pauses a locked turn when twist is disabled without switching to zoom', () => {
+    const { rig, cam, g } = pair();
+    g.move(1, 350, 275);
+    g.move(2, 450, 325);
+    cam.twist = false;
+    g.move(1, 320, 240);
+    g.move(2, 480, 360);
+    expect(rig.yaw).toBeCloseTo(Math.atan2(50, 100));
+    expect(rig.zoom).toBe(1);
+    cam.twist = true;
+    g.move(2, 480, 400);
+    expect(rig.yaw).toBeCloseTo(Math.atan2(50, 100) + Math.PI / 4 - Math.atan2(120, 160));
+    expect(rig.zoom).toBe(1);
+  });
 
   it('filters jitter and waits for both reports of a pan along the finger line', () => {
     const { rig, g } = setup();
@@ -208,12 +349,14 @@ describe('CameraController: exclusive finger pinches', () => {
     expect(rig.zoom).toBe(1);
   });
 
-  it('allows a sustained spread with one finger stationary', () => {
+  it('waits for both fingers even after sustained one-sided motion', () => {
     const { rig, g } = setup();
     g.down(1, 200, 300);
     g.down(2, 400, 300);
     for (let i = 1; i <= 5; i++) g.move(2, 400 + i * 20, 301);
-    expect(rig.zoom).toBeCloseTo(1.5);
+    expect(rig).toMatchObject({ x: 5000, y: 5000, zoom: 1, yaw: 0 });
+    g.move(1, 180, 299);
+    expect(rig.zoom).toBeCloseTo(Math.hypot(320, 2) / 200);
   });
 
   it('locks a staggered spread to its starting anchor until cancellation, even as both fingers drift', () => {
@@ -256,7 +399,7 @@ describe('CameraController: exclusive finger pinches', () => {
     expect(rig.x).toBeCloseTo(4980);
   });
 
-  it('accumulates slow direct steps, retains independent twist and resets on release', () => {
+  it('accumulates slow zoom steps and ignores subsequent twists', () => {
     const { rig, cam } = setup();
     cam.pinchStart();
     for (let i = 0; i < 10; i++) {
@@ -264,23 +407,24 @@ describe('CameraController: exclusive finger pinches', () => {
     }
     expect(rig.zoom).toBeCloseTo(1.1);
     cam.pinch(step([290, 300], [510, 300], [400, 190], [400, 410]));
-    expect(rig.yaw).toBeCloseTo(Math.PI / 2);
-    cam.release();
-    cam.pinchStart();
-    cam.twist = false;
-    cam.pinch(step([300, 300], [500, 300], [430, 190], [430, 410]));
-    expect(rig.yaw).toBeCloseTo(Math.PI / 2);
-    expect(rig.zoom).toBeCloseTo(1.1);
-    expect(rig.y).not.toBeCloseTo(5000);
+    expect(rig.yaw).toBe(0);
   });
 
-  it('allows a pure twist before a pan or zoom has been chosen', () => {
+  it('keeps following through a turn and ignores spreading until release', () => {
     const { rig, cam } = setup();
+    cam.follow(() => ({ x: 5000, y: 5000 }));
     cam.pinchStart();
     cam.pinch(step([200, 200], [400, 200], [300, 100], [300, 300]));
+    cam.pinch(step([300, 100], [300, 300], [350, 80], [350, 320]));
     expect(rig.yaw).toBeCloseTo(Math.PI / 2);
-    cam.pinch(step([300, 100], [300, 300], [300, 80], [300, 320]));
+    expect(rig.zoom).toBe(1);
+    close(rig, { x: 5000, y: 5000 });
+    expect(cam.following).toBe(true);
+    cam.release();
+    cam.pinchStart();
+    cam.pinch(step([200, 200], [400, 200], [180, 200], [420, 200]));
     expect(rig.zoom).toBeCloseTo(1.2);
+    expect(cam.following).toBe(true);
   });
 
   it('uses the configured slop with hand-built steps that omit pointer measurements', () => {
